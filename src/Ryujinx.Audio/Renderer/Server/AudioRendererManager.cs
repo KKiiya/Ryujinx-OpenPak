@@ -80,11 +80,11 @@ namespace Ryujinx.Audio.Renderer.Server
         /// Create a new <see cref="AudioRendererManager"/>.
         /// </summary>
         /// <param name="tickSource">Tick source used to measure elapsed time.</param>
-        // [Nextendo, HOME Menu work] Every manager, to end the renderers of a program that ended.
+        // [OpenPak, HOME Menu work] Every manager, to end the renderers of a program that ended.
         private static readonly System.Collections.Generic.List<AudioRendererManager> _managers = [];
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] Ends the renderers of a program that ended (by its memory):
+        /// [OpenPak, HOME Menu work] Ends the renderers of a program that ended (by its memory):
         /// a game closed from the HOME Menu left its renderer running, which kept reading the
         /// buffers it had borrowed from the game, so that memory never went back to the pool.
         /// </summary>
@@ -117,7 +117,7 @@ namespace Ryujinx.Audio.Renderer.Server
                 }
                 catch (Exception e)
                 {
-                    Logger.Warning?.Print(LogClass.AudioRenderer, $"[Nextendo] renderer of an ended program not disposed: {e.Message}");
+                    Logger.Warning?.Print(LogClass.AudioRenderer, $"[OpenPak] renderer of an ended program not disposed: {e.Message}");
                 }
             }
 

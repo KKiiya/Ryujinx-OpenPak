@@ -58,7 +58,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
         public string Name { get; private set; }
 
         /// <summary>
-        /// [Nextendo, diagnostics] The guest threads of the process: where each one is (its state,
+        /// [OpenPak, diagnostics] The guest threads of the process: where each one is (its state,
         /// its stack trace), to see what a frozen program waits for.
         /// </summary>
         public string DescribeGuestThreads()
@@ -110,7 +110,33 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
 
         public ulong TitleId { get; private set; }
 
-        /// <summary>[Nextendo] The last request of the program to a service (Stopwatch ticks), and their number.</summary>
+        public readonly record struct ServiceAccessEntry(string Name, bool IsHost);
+
+        public IReadOnlyList<ServiceAccessEntry> ServiceAccessList { get; private set; }
+
+        public void SetServiceAccessList(ReadOnlySpan<byte> data)
+        {
+            List<ServiceAccessEntry> list = [];
+
+            for (int index = 0; index < data.Length;)
+            {
+                byte control = data[index++];
+                int length = (control & 7) + 1;
+
+                if (index + length > data.Length)
+                {
+                    break;
+                }
+
+                string name = System.Text.Encoding.ASCII.GetString(data.Slice(index, length));
+                list.Add(new ServiceAccessEntry(name, (control & 0x80) != 0));
+                index += length;
+            }
+
+            ServiceAccessList = list;
+        }
+
+        /// <summary>[OpenPak] The last request of the program to a service (Stopwatch ticks), and their number.</summary>
         public long LastRequestAt { get; set; }
         public long Requests { get; set; }
         public bool IsApplication { get; private set; }
@@ -575,7 +601,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
         }
 
         // ---------------------------------------------------------------------------------
-        // [Nextendo] The loader side of the homebrew ABI (switchbrew, "Homebrew ABI").
+        // [OpenPak] The loader side of the homebrew ABI (switchbrew, "Homebrew ABI").
         // A program started with HomebrewArguments set receives a list of configuration entries
         // instead of the bare arguments of a system program; among them two buffers where it
         // writes, before it exits, the program to start next (how the homebrew menu launches
@@ -611,7 +637,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
             }
 
             byte[] arguments = System.Text.Encoding.UTF8.GetBytes(HomebrewArguments);
-            byte[] info = System.Text.Encoding.ASCII.GetBytes("Nextendo homebrew loader");
+            byte[] info = System.Text.Encoding.ASCII.GetBytes("OpenPak homebrew loader");
 
             arguments.AsSpan(0, Math.Min(arguments.Length, 0x2FF)).CopyTo(area.AsSpan((int)HomebrewArgvOffset));
             info.CopyTo(area.AsSpan((int)HomebrewInfoOffset));
@@ -790,7 +816,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
 
                 mainThread = new KThread(KernelContext);
 
-                // [Nextendo] A homebrew program started the way the homebrew loader starts it:
+                // [OpenPak] A homebrew program started the way the homebrew loader starts it:
                 // the top of its stack holds the configuration of the loader (see HomebrewArguments).
                 ulong threadStackTop = stackTop;
 
@@ -1211,7 +1237,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
 
             KernelContext.CriticalSection.Leave();
 
-            // [Nextendo, HOME Menu work] With the HOME Menu, applets and games come and go in one
+            // [OpenPak, HOME Menu work] With the HOME Menu, applets and games come and go in one
             // emulation: an exited process is never destroyed (references stay behind), and its
             // address space kept two of the regions the fault handler can watch until none were
             // left ("Number of allowed tracked regions exceeded" when the next applet started).
@@ -1301,7 +1327,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
 
             Logger.Flush();
 
-            // [Nextendo, HOME Menu work] An applet of the HOME Menu that crashes ends alone: the
+            // [OpenPak, HOME Menu work] An applet of the HOME Menu that crashes ends alone: the
             // HOME Menu sees it exit and comes back, as on the console, instead of the whole
             // emulator closing. The thread that faulted cannot go on (it is in the middle of an
             // instruction): its program is ended from here and the thread never runs again.
@@ -1322,15 +1348,14 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
             return false;
         }
 
-        // [Nextendo] Addresses for which a self-heal re-translation has already been attempted.
+        // [OpenPak] Addresses for which a self-heal re-translation has already been attempted.
         private readonly HashSet<ulong> _undefRetried = new();
         private readonly object _undefRetryLock = new();
 
         private void UndefinedInstructionHandler(IExecutionContext context, ulong address, int opCode)
         {
-            // [Nextendo] Self-heal for the CTGPDX online crash. Root cause (proven): the NEX/crypto
+            // [OpenPak] Self-heal for the CTGPDX online crash. Root cause (proven): the NEX/crypto
             // thread mis-translates a block in AArch32 mode, so a valid AArch64 instruction (an ANDS at
-            // nn::crypto Sha1Impl, opcode 0xf274ec6c) decodes to "undefined" — that opcode is a valid
             // ANDS in A64 but Und in A32. A 64-bit Switch process must never run A32 code, so on the
             // first hit we force the thread back to AArch64, invalidate the stale (A32) translation and
             // return; InstEmit.Und returns to the dispatcher at this same address, which re-translates
@@ -1343,7 +1368,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
 
             if (firstTry)
             {
-                Logger.Warning?.Print(LogClass.Cpu, $"[Nextendo] undefined-heal @ 0x{address:X16} opcode=0x{(uint)opCode:X8} isAarch32={context.IsAarch32} is64Bit={Flags.HasFlag(ProcessCreationFlags.Is64Bit)}");
+                Logger.Warning?.Print(LogClass.Cpu, $"[OpenPak] undefined-heal @ 0x{address:X16} opcode=0x{(uint)opCode:X8} isAarch32={context.IsAarch32} is64Bit={Flags.HasFlag(ProcessCreationFlags.Is64Bit)}");
 
                 // We only run 64-bit Switch titles, so any AArch32 decode is a bug. Force AArch64
                 // unconditionally, invalidate the stale translation, and let the dispatcher

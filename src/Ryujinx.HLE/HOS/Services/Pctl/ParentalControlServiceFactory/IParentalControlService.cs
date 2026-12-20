@@ -7,7 +7,7 @@ namespace Ryujinx.HLE.HOS.Services.Pctl.ParentalControlServiceFactory
 {
     class IParentalControlService : IpcService
     {
-        // [Nextendo, HOME Menu work] No restriction is set.
+        // [OpenPak, HOME Menu work] No restriction is set.
         [CommandCmif(1003)]
         // ConfirmResumeApplicationPermission(nn::ncm::ApplicationId, ...)
         public ResultCode ConfirmResumeApplicationPermission(ServiceCtx context)
@@ -306,7 +306,7 @@ namespace Ryujinx.HLE.HOS.Services.Pctl.ParentalControlServiceFactory
                 return ResultCode.Success;
             }
         }
-        // [Nextendo, HOME Menu work] Parental controls are off: nothing is restricted, no play
+        // [OpenPak, HOME Menu work] Parental controls are off: nothing is restricted, no play
         // timer runs, the console is not linked to the mobile app.
 
         [CommandCmif(1006)]
@@ -358,6 +358,27 @@ namespace Ryujinx.HLE.HOS.Services.Pctl.ParentalControlServiceFactory
         public ResultCode IsPlayTimerAlarmDisabled(ServiceCtx context)
         {
             context.ResponseData.Write(false);
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(1459)]
+        // GetPlayTimerRemainingTimeDisplayInfo() -> nn::pctl::PlayTimerRemainingTimeDisplayInfo
+        public ResultCode GetPlayTimerRemainingTimeDisplayInfo(ServiceCtx context)
+        {
+            byte[] info = new byte[0x18];
+            info[0] = 7;
+
+            context.ResponseData.Write(info);
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(145601)]
+        // GetPlayTimerSettings() -> nn::pctl::PlayTimerSettings
+        public ResultCode GetPlayTimerSettings(ServiceCtx context)
+        {
+            context.ResponseData.Write(new byte[0x44]);
 
             return ResultCode.Success;
         }

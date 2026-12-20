@@ -172,7 +172,7 @@ namespace Ryujinx.Ava.Common
                 string channel = Text(r, "channel", 64), platform = Text(r, "platform", 64), architecture = Text(r, "architecture", 64);
                 bool recommended = r.GetProperty("recommended").GetBoolean();
                 string url = Text(r, "release_url", 512);
-                if (sequence < 1 || !sequences.Add(sequence) || !url.StartsWith("https://github.com/NextendoNetwork/Ryujinx-Nextendo/releases/", StringComparison.Ordinal) || Date(r, "published_at") > DateTimeOffset.UtcNow || recommended && !recommendations.Add(channel + ":" + platform + ":" + architecture))
+                if (sequence < 1 || !sequences.Add(sequence) || !url.StartsWith("https://github.com/OpenPakNetwork/Ryujinx-OpenPak/releases/", StringComparison.Ordinal) || Date(r, "published_at") > DateTimeOffset.UtcNow || recommended && !recommendations.Add(channel + ":" + platform + ":" + architecture))
                     throw new FormatException("Invalid release.");
                 result.Add(new(Text(r, "version", 64), sequence, channel, platform, architecture, Caps(r, "capabilities"), recommended, url));
             }

@@ -60,6 +60,11 @@ namespace Ryujinx.Graphics.GAL
 
         IProgram LoadProgramBinary(byte[] programBinary, bool hasFragmentShader, ShaderInfo info);
 
+        /// <summary>
+        /// Writes the backend pipeline cache of the given shader cache tag to disk, if supported.
+        /// </summary>
+        void FlushPipelineCache(string tag) { }
+
         void SetBufferData(BufferHandle buffer, int offset, ReadOnlySpan<byte> data);
 
         void UpdateCounters();

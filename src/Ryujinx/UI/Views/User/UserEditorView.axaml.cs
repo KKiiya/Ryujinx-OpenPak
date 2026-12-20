@@ -21,7 +21,7 @@ namespace Ryujinx.Ava.UI.Views.User
         private bool _isNewUser;
 
         public static uint MaxProfileNameLength => 0x20;
-        // [Nextendo] RyuPlayer can go too, as long as another user is left (the emulator only
+        // [OpenPak] RyuPlayer can go too, as long as another user is left (the emulator only
         // makes it again when there is no user at all).
         public bool IsDeletable => _profile.UserId != AccountManager.DefaultUserId || (_parent?.AccountManager?.GetAllUsers().Skip(1).Any() ?? false);
 
@@ -131,30 +131,26 @@ namespace Ryujinx.Ava.UI.Views.User
 
             if (_profile != null && !_isNewUser)
             {
-                // [Nextendo] The account is the SOURCE OF TRUTH for a linked profile's name + picture.
+                // [OpenPak] The account is the SOURCE OF TRUTH for a linked profile's name + picture.
                 // Editing it must reach the server, else the local change would silently diverge from
                 // the site (and the in-game identity) with no way to reconcile. So for a linked profile
                 // we PUSH FIRST (the name push doubles as the online probe) and only apply locally if
-                // it succeeds — offline / server down => the edit is rejected.  (#2 sync-up + #3 offline gate.)
-                if (_profile.IsNextendoLinked)
+                if (_profile.IsOpenPakLinked)
                 {
-                    (bool ok, string err) = await NextendoApi.SetUsernameAsync(ViewModel.Name);
+                    (bool ok, string err) = await OpenPakApi.SetUsernameAsync(ViewModel.Name);
                     if (!ok)
                     {
-                        bool fr = LocaleManager.Instance.CurrentLanguageCode?.StartsWith("fr", System.StringComparison.OrdinalIgnoreCase) ?? false;
                         string msg = !string.IsNullOrEmpty(err)
                             ? err
-                            : (fr
-                                ? "Tu dois être en ligne pour modifier ton profil Nextendo : le changement doit être synchronisé avec ton compte."
-                                : "You must be online to change your Nextendo profile: the change has to sync with your account.");
+                            : "You must be online to change your OpenPak profile: the change has to sync with your account.";
                         await ContentDialogHelper.CreateErrorDialog(msg);
-                        return; // rejected — nothing applied locally, so no divergence with the account
+                        return;
                     }
 
                     // Online (the name push went through): push the new picture too (best-effort).
                     if (ViewModel.Image is { Length: > 0 })
                     {
-                        _ = NextendoApi.SetProfileImageAsync(ViewModel.Image);
+                        _ = OpenPakApi.SetProfileImageAsync(ViewModel.Image);
                     }
                 }
 

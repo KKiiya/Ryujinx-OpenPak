@@ -72,25 +72,25 @@ namespace Ryujinx.Ava.UI.Windows
 
         public SettingsWindow SettingsWindow { get; set; }
 
-        public bool IsNextendoDashboardOpen => NextendoDashboardOverlay.IsVisible || _nextendoGameDashboardWindow?.IsVisible == true;
+        public bool IsOpenPakDashboardOpen => OpenPakDashboardOverlay.IsVisible || _openpakGameDashboardWindow?.IsVisible == true;
 
-        private Point _nextendoDashboardResizeStart;
-        private double _nextendoDashboardResizeWidth;
-        private double _nextendoDashboardResizeHeight;
-        private double _nextendoDashboardResizeOffsetX;
-        private double _nextendoDashboardResizeOffsetY;
-        private int _nextendoDashboardResizeDirectionX;
-        private int _nextendoDashboardResizeDirectionY;
-        private bool _isResizingNextendoDashboard;
-        private Point _nextendoDashboardMoveStart;
-        private double _nextendoDashboardMoveOffsetX;
-        private double _nextendoDashboardMoveOffsetY;
-        private bool _isMovingNextendoDashboard;
+        private Point _openpakDashboardResizeStart;
+        private double _openpakDashboardResizeWidth;
+        private double _openpakDashboardResizeHeight;
+        private double _openpakDashboardResizeOffsetX;
+        private double _openpakDashboardResizeOffsetY;
+        private int _openpakDashboardResizeDirectionX;
+        private int _openpakDashboardResizeDirectionY;
+        private bool _isResizingOpenPakDashboard;
+        private Point _openpakDashboardMoveStart;
+        private double _openpakDashboardMoveOffsetX;
+        private double _openpakDashboardMoveOffsetY;
+        private bool _isMovingOpenPakDashboard;
         private bool _dashboardBlockedGameInput;
-        private bool _nextendoDashboardTakesFocus;
-        private NextendoProfileView _activeNextendoDashboard;
-        private Avalonia.Controls.Window _nextendoGameDashboardWindow;
-        private Border _nextendoGameDashboardFrame;
+        private bool _openpakDashboardTakesFocus;
+        private OpenPakProfileView _activeOpenPakDashboard;
+        private Avalonia.Controls.Window _openpakGameDashboardWindow;
+        private Border _openpakGameDashboardFrame;
         private Point _gameDashboardResizeStart;
         private double _gameDashboardResizeWidth;
         private double _gameDashboardResizeHeight;
@@ -104,24 +104,24 @@ namespace Ryujinx.Ava.UI.Windows
         private double _gameDashboardMoveOffsetY;
         private bool _isMovingGameDashboard;
 
-        /// <summary>Shows or hides the Nextendo dashboard in the main window over the renderer.</summary>
-        public void ToggleNextendoDashboard()
+        /// <summary>Shows or hides the OpenPak dashboard in the main window over the renderer.</summary>
+        public void ToggleOpenPakDashboard()
         {
-            if (IsNextendoDashboardOpen)
+            if (IsOpenPakDashboardOpen)
             {
-                CloseNextendoDashboard();
+                CloseOpenPakDashboard();
 
                 return;
             }
 
-            NextendoProfileView dashboard = new(ViewModel.IsGameRunning);
-            _activeNextendoDashboard = dashboard;
-            dashboard.CloseRequested += (_, _) => CloseNextendoDashboard();
+            OpenPakProfileView dashboard = new(ViewModel.IsGameRunning);
+            _activeOpenPakDashboard = dashboard;
+            dashboard.CloseRequested += (_, _) => CloseOpenPakDashboard();
             AttachDashboardMoveHandlers(dashboard);
             SuspendGameControllerInputForDashboard();
 
-            int savedWidth = ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardWidth.Value;
-            int savedHeight = ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardHeight.Value;
+            int savedWidth = ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardWidth.Value;
+            int savedHeight = ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardHeight.Value;
 
             if (ViewModel.IsGameRunning)
             {
@@ -129,51 +129,51 @@ namespace Ryujinx.Ava.UI.Windows
                 return;
             }
 
-            NextendoDashboardContent.Content = dashboard;
+            OpenPakDashboardContent.Content = dashboard;
             if (savedWidth >= 700 && savedHeight >= 400)
             {
-                NextendoDashboardFrame.Width = savedWidth;
-                NextendoDashboardFrame.Height = savedHeight;
-                NextendoDashboardFrame.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
-                NextendoDashboardFrame.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+                OpenPakDashboardFrame.Width = savedWidth;
+                OpenPakDashboardFrame.Height = savedHeight;
+                OpenPakDashboardFrame.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+                OpenPakDashboardFrame.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
             }
             else
             {
                 // Fit the default dashboard to the requested 3-column by 2-row
                 // friend layout, including the navigation rail and outer margins.
-                NextendoDashboardFrame.Width = 1100;
-                NextendoDashboardFrame.Height = 780;
-                NextendoDashboardFrame.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
-                NextendoDashboardFrame.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+                OpenPakDashboardFrame.Width = 1100;
+                OpenPakDashboardFrame.Height = 780;
+                OpenPakDashboardFrame.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+                OpenPakDashboardFrame.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
             }
 
-            NextendoDashboardFrame.RenderTransform = new Avalonia.Media.TranslateTransform();
-            NextendoDashboardOverlay.IsVisible = true;
+            OpenPakDashboardFrame.RenderTransform = new Avalonia.Media.TranslateTransform();
+            OpenPakDashboardOverlay.IsVisible = true;
 
             // Persist the initial friend-grid size on first use.
             if (savedWidth < 700 || savedHeight < 400)
             {
-                Dispatcher.UIThread.Post(SaveInitialNextendoDashboardSize, DispatcherPriority.Loaded);
+                Dispatcher.UIThread.Post(SaveInitialOpenPakDashboardSize, DispatcherPriority.Loaded);
             }
         }
 
-        public void OpenNextendoInvitesDashboard()
+        public void OpenOpenPakInvitesDashboard()
         {
             if (!Dispatcher.UIThread.CheckAccess())
             {
-                Dispatcher.UIThread.Post(OpenNextendoInvitesDashboard);
+                Dispatcher.UIThread.Post(OpenOpenPakInvitesDashboard);
                 return;
             }
 
-            if (!IsNextendoDashboardOpen)
+            if (!IsOpenPakDashboardOpen)
             {
-                ToggleNextendoDashboard();
+                ToggleOpenPakDashboard();
             }
 
-            _activeNextendoDashboard?.ShowInvitesTab();
-            if (_nextendoGameDashboardWindow?.IsVisible == true)
+            _activeOpenPakDashboard?.ShowInvitesTab();
+            if (_openpakGameDashboardWindow?.IsVisible == true)
             {
-                _nextendoGameDashboardWindow.Activate();
+                _openpakGameDashboardWindow.Activate();
             }
             else
             {
@@ -190,28 +190,28 @@ namespace Ryujinx.Ava.UI.Windows
                 return;
             }
 
-            NextendoProfileView dashboard = _activeNextendoDashboard;
+            OpenPakProfileView dashboard = _activeOpenPakDashboard;
             if (dashboard == null)
             {
-                dashboard = new NextendoProfileView(isGameRunning: true);
-                _activeNextendoDashboard = dashboard;
-                dashboard.CloseRequested += (_, _) => CloseNextendoDashboard();
+                dashboard = new OpenPakProfileView(isGameRunning: true);
+                _activeOpenPakDashboard = dashboard;
+                dashboard.CloseRequested += (_, _) => CloseOpenPakDashboard();
                 AttachDashboardMoveHandlers(dashboard);
                 SuspendGameControllerInputForDashboard();
                 OpenGameDashboardWindow(dashboard,
-                    ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardWidth.Value,
-                    ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardHeight.Value);
+                    ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardWidth.Value,
+                    ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardHeight.Value);
             }
 
             dashboard.BeginGameInvitation(request, sent =>
             {
                 completed?.Invoke(sent);
                 // Let the synchronous applet caller resume and return focus to the game.
-                Dispatcher.UIThread.Post(CloseNextendoDashboard);
+                Dispatcher.UIThread.Post(CloseOpenPakDashboard);
             });
         }
 
-        private void OpenGameDashboardWindow(NextendoProfileView dashboard, int savedWidth, int savedHeight)
+        private void OpenGameDashboardWindow(OpenPakProfileView dashboard, int savedWidth, int savedHeight)
         {
             double overlayWidth = Math.Max(700, ClientSize.Width);
             double overlayHeight = Math.Max(400, ClientSize.Height);
@@ -277,17 +277,17 @@ namespace Ryujinx.Ava.UI.Windows
                 Content = overlay,
             };
 
-            _nextendoGameDashboardWindow = window;
-            _nextendoGameDashboardFrame = frame;
-            _nextendoDashboardTakesFocus = true;
-            window.Deactivated += (_, _) => _nextendoDashboardTakesFocus = false;
+            _openpakGameDashboardWindow = window;
+            _openpakGameDashboardFrame = frame;
+            _openpakDashboardTakesFocus = true;
+            window.Deactivated += (_, _) => _openpakDashboardTakesFocus = false;
             window.Closed += (_, _) =>
             {
-                if (ReferenceEquals(_nextendoGameDashboardWindow, window))
+                if (ReferenceEquals(_openpakGameDashboardWindow, window))
                 {
-                    _nextendoGameDashboardWindow = null;
-                    _nextendoGameDashboardFrame = null;
-                    _nextendoDashboardTakesFocus = false;
+                    _openpakGameDashboardWindow = null;
+                    _openpakGameDashboardFrame = null;
+                    _openpakDashboardTakesFocus = false;
                     RestoreGameControllerInputAfterDashboard();
                 }
             };
@@ -303,9 +303,9 @@ namespace Ryujinx.Ava.UI.Windows
             }
             catch
             {
-                _nextendoGameDashboardWindow = null;
-                _nextendoGameDashboardFrame = null;
-                _nextendoDashboardTakesFocus = false;
+                _openpakGameDashboardWindow = null;
+                _openpakGameDashboardFrame = null;
+                _openpakDashboardTakesFocus = false;
                 RestoreGameControllerInputAfterDashboard();
                 throw;
             }
@@ -324,7 +324,7 @@ namespace Ryujinx.Ava.UI.Windows
             };
         }
 
-        private void AttachDashboardMoveHandlers(NextendoProfileView dashboard)
+        private void AttachDashboardMoveHandlers(OpenPakProfileView dashboard)
         {
             Grid handle = dashboard.DashboardDragHandle;
             handle.PointerPressed += DashboardMove_PointerPressed;
@@ -347,17 +347,17 @@ namespace Ryujinx.Ava.UI.Windows
                 return;
             }
 
-            if (_nextendoGameDashboardWindow?.IsVisible == true && _nextendoGameDashboardFrame is not null)
+            if (_openpakGameDashboardWindow?.IsVisible == true && _openpakGameDashboardFrame is not null)
             {
-                _gameDashboardMoveStart = e.GetPosition(_nextendoGameDashboardWindow);
-                (_gameDashboardMoveOffsetX, _gameDashboardMoveOffsetY) = GetDashboardFrameOffset(_nextendoGameDashboardFrame);
+                _gameDashboardMoveStart = e.GetPosition(_openpakGameDashboardWindow);
+                (_gameDashboardMoveOffsetX, _gameDashboardMoveOffsetY) = GetDashboardFrameOffset(_openpakGameDashboardFrame);
                 _isMovingGameDashboard = true;
             }
-            else if (NextendoDashboardOverlay.IsVisible)
+            else if (OpenPakDashboardOverlay.IsVisible)
             {
-                _nextendoDashboardMoveStart = e.GetPosition(this);
-                (_nextendoDashboardMoveOffsetX, _nextendoDashboardMoveOffsetY) = GetDashboardFrameOffset(NextendoDashboardFrame);
-                _isMovingNextendoDashboard = true;
+                _openpakDashboardMoveStart = e.GetPosition(this);
+                (_openpakDashboardMoveOffsetX, _openpakDashboardMoveOffsetY) = GetDashboardFrameOffset(OpenPakDashboardFrame);
+                _isMovingOpenPakDashboard = true;
             }
             else
             {
@@ -370,38 +370,38 @@ namespace Ryujinx.Ava.UI.Windows
 
         private void DashboardMove_PointerMoved(object sender, PointerEventArgs e)
         {
-            if (_isMovingGameDashboard && _nextendoGameDashboardWindow is not null && _nextendoGameDashboardFrame is not null)
+            if (_isMovingGameDashboard && _openpakGameDashboardWindow is not null && _openpakGameDashboardFrame is not null)
             {
-                Point current = e.GetPosition(_nextendoGameDashboardWindow);
+                Point current = e.GetPosition(_openpakGameDashboardWindow);
                 SetDashboardFrameOffset(
-                    _nextendoGameDashboardFrame,
-                    _nextendoGameDashboardWindow,
+                    _openpakGameDashboardFrame,
+                    _openpakGameDashboardWindow,
                     _gameDashboardMoveOffsetX + current.X - _gameDashboardMoveStart.X,
                     _gameDashboardMoveOffsetY + current.Y - _gameDashboardMoveStart.Y,
-                    _nextendoGameDashboardFrame.Bounds.Width,
-                    _nextendoGameDashboardFrame.Bounds.Height);
+                    _openpakGameDashboardFrame.Bounds.Width,
+                    _openpakGameDashboardFrame.Bounds.Height);
                 e.Handled = true;
             }
-            else if (_isMovingNextendoDashboard)
+            else if (_isMovingOpenPakDashboard)
             {
                 Point current = e.GetPosition(this);
                 SetDashboardFrameOffset(
-                    NextendoDashboardFrame,
-                    NextendoDashboardOverlay,
-                    _nextendoDashboardMoveOffsetX + current.X - _nextendoDashboardMoveStart.X,
-                    _nextendoDashboardMoveOffsetY + current.Y - _nextendoDashboardMoveStart.Y,
-                    NextendoDashboardFrame.Bounds.Width,
-                    NextendoDashboardFrame.Bounds.Height);
+                    OpenPakDashboardFrame,
+                    OpenPakDashboardOverlay,
+                    _openpakDashboardMoveOffsetX + current.X - _openpakDashboardMoveStart.X,
+                    _openpakDashboardMoveOffsetY + current.Y - _openpakDashboardMoveStart.Y,
+                    OpenPakDashboardFrame.Bounds.Width,
+                    OpenPakDashboardFrame.Bounds.Height);
                 e.Handled = true;
             }
         }
 
         private void DashboardMove_PointerReleased(object sender, PointerReleasedEventArgs e)
         {
-            if (_isMovingGameDashboard || _isMovingNextendoDashboard)
+            if (_isMovingGameDashboard || _isMovingOpenPakDashboard)
             {
                 _isMovingGameDashboard = false;
-                _isMovingNextendoDashboard = false;
+                _isMovingOpenPakDashboard = false;
                 e.Pointer.Capture(null);
                 e.Handled = true;
             }
@@ -474,7 +474,7 @@ namespace Ryujinx.Ava.UI.Windows
 
         private void SaveInitialGameDashboardSize()
         {
-            if (_nextendoGameDashboardWindow?.IsVisible != true || _nextendoGameDashboardFrame is null)
+            if (_openpakGameDashboardWindow?.IsVisible != true || _openpakGameDashboardFrame is null)
             {
                 return;
             }
@@ -484,27 +484,27 @@ namespace Ryujinx.Ava.UI.Windows
 
         private void SaveGameDashboardSize()
         {
-            if (_nextendoGameDashboardFrame is null || _nextendoGameDashboardFrame.Bounds.Width < 700 || _nextendoGameDashboardFrame.Bounds.Height < 400)
+            if (_openpakGameDashboardFrame is null || _openpakGameDashboardFrame.Bounds.Width < 700 || _openpakGameDashboardFrame.Bounds.Height < 400)
             {
                 return;
             }
 
-            ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardWidth.Value = (int)Math.Round(_nextendoGameDashboardFrame.Bounds.Width);
-            ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardHeight.Value = (int)Math.Round(_nextendoGameDashboardFrame.Bounds.Height);
+            ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardWidth.Value = (int)Math.Round(_openpakGameDashboardFrame.Bounds.Width);
+            ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardHeight.Value = (int)Math.Round(_openpakGameDashboardFrame.Bounds.Height);
             MainWindowViewModel.SaveConfig();
         }
 
         private void GameDashboardResize_PointerPressed(object sender, PointerPressedEventArgs e)
         {
-            if (_nextendoGameDashboardFrame is null || sender is not Control grip || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)
+            if (_openpakGameDashboardFrame is null || sender is not Control grip || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)
             {
                 return;
             }
 
-            _gameDashboardResizeStart = e.GetPosition(_nextendoGameDashboardWindow);
-            _gameDashboardResizeWidth = _nextendoGameDashboardFrame.Bounds.Width;
-            _gameDashboardResizeHeight = _nextendoGameDashboardFrame.Bounds.Height;
-            (_gameDashboardResizeOffsetX, _gameDashboardResizeOffsetY) = GetDashboardFrameOffset(_nextendoGameDashboardFrame);
+            _gameDashboardResizeStart = e.GetPosition(_openpakGameDashboardWindow);
+            _gameDashboardResizeWidth = _openpakGameDashboardFrame.Bounds.Width;
+            _gameDashboardResizeHeight = _openpakGameDashboardFrame.Bounds.Height;
+            (_gameDashboardResizeOffsetX, _gameDashboardResizeOffsetY) = GetDashboardFrameOffset(_openpakGameDashboardFrame);
             (_gameDashboardResizeDirectionX, _gameDashboardResizeDirectionY) = GetDashboardResizeDirections(grip);
             _isResizingGameDashboard = true;
             e.Pointer.Capture(grip);
@@ -513,14 +513,14 @@ namespace Ryujinx.Ava.UI.Windows
 
         private void GameDashboardResize_PointerMoved(object sender, PointerEventArgs e)
         {
-            if (!_isResizingGameDashboard || _nextendoGameDashboardFrame is null || _nextendoGameDashboardWindow is null)
+            if (!_isResizingGameDashboard || _openpakGameDashboardFrame is null || _openpakGameDashboardWindow is null)
             {
                 return;
             }
 
-            Point current = e.GetPosition(_nextendoGameDashboardWindow);
-            double maxWidth = Math.Clamp(_nextendoGameDashboardWindow.ClientSize.Width - 48, 700, 2000);
-            double maxHeight = Math.Clamp(_nextendoGameDashboardWindow.ClientSize.Height - 48, 400, 1400);
+            Point current = e.GetPosition(_openpakGameDashboardWindow);
+            double maxWidth = Math.Clamp(_openpakGameDashboardWindow.ClientSize.Width - 48, 700, 2000);
+            double maxHeight = Math.Clamp(_openpakGameDashboardWindow.ClientSize.Height - 48, 400, 1400);
             double scale = GetDashboardResizeScale(
                 _gameDashboardResizeWidth,
                 _gameDashboardResizeHeight,
@@ -534,11 +534,11 @@ namespace Ryujinx.Ava.UI.Windows
                 maxHeight);
             double width = _gameDashboardResizeWidth * scale;
             double height = _gameDashboardResizeHeight * scale;
-            _nextendoGameDashboardFrame.Width = width;
-            _nextendoGameDashboardFrame.Height = height;
+            _openpakGameDashboardFrame.Width = width;
+            _openpakGameDashboardFrame.Height = height;
             SetDashboardFrameOffset(
-                _nextendoGameDashboardFrame,
-                _nextendoGameDashboardWindow,
+                _openpakGameDashboardFrame,
+                _openpakGameDashboardWindow,
                 _gameDashboardResizeOffsetX + _gameDashboardResizeDirectionX * (width - _gameDashboardResizeWidth) / 2,
                 _gameDashboardResizeOffsetY + _gameDashboardResizeDirectionY * (height - _gameDashboardResizeHeight) / 2,
                 width,
@@ -557,79 +557,79 @@ namespace Ryujinx.Ava.UI.Windows
             }
         }
 
-        private void SaveInitialNextendoDashboardSize()
+        private void SaveInitialOpenPakDashboardSize()
         {
-            if (!NextendoDashboardOverlay.IsVisible ||
-                NextendoDashboardFrame.Bounds.Width < 700 ||
-                NextendoDashboardFrame.Bounds.Height < 400)
+            if (!OpenPakDashboardOverlay.IsVisible ||
+                OpenPakDashboardFrame.Bounds.Width < 700 ||
+                OpenPakDashboardFrame.Bounds.Height < 400)
             {
                 return;
             }
 
-            ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardWidth.Value = (int)Math.Round(NextendoDashboardFrame.Bounds.Width);
-            ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardHeight.Value = (int)Math.Round(NextendoDashboardFrame.Bounds.Height);
+            ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardWidth.Value = (int)Math.Round(OpenPakDashboardFrame.Bounds.Width);
+            ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardHeight.Value = (int)Math.Round(OpenPakDashboardFrame.Bounds.Height);
             MainWindowViewModel.SaveConfig();
         }
 
-        private void NextendoDashboardResize_PointerPressed(object sender, PointerPressedEventArgs e)
+        private void OpenPakDashboardResize_PointerPressed(object sender, PointerPressedEventArgs e)
         {
             if (sender is not Control grip || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed)
             {
                 return;
             }
 
-            _nextendoDashboardResizeStart = e.GetPosition(this);
-            _nextendoDashboardResizeWidth = NextendoDashboardFrame.Bounds.Width;
-            _nextendoDashboardResizeHeight = NextendoDashboardFrame.Bounds.Height;
-            (_nextendoDashboardResizeOffsetX, _nextendoDashboardResizeOffsetY) = GetDashboardFrameOffset(NextendoDashboardFrame);
-            (_nextendoDashboardResizeDirectionX, _nextendoDashboardResizeDirectionY) = GetDashboardResizeDirections(grip);
-            _isResizingNextendoDashboard = true;
-            NextendoDashboardFrame.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
-            NextendoDashboardFrame.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
-            NextendoDashboardFrame.Width = _nextendoDashboardResizeWidth;
-            NextendoDashboardFrame.Height = _nextendoDashboardResizeHeight;
+            _openpakDashboardResizeStart = e.GetPosition(this);
+            _openpakDashboardResizeWidth = OpenPakDashboardFrame.Bounds.Width;
+            _openpakDashboardResizeHeight = OpenPakDashboardFrame.Bounds.Height;
+            (_openpakDashboardResizeOffsetX, _openpakDashboardResizeOffsetY) = GetDashboardFrameOffset(OpenPakDashboardFrame);
+            (_openpakDashboardResizeDirectionX, _openpakDashboardResizeDirectionY) = GetDashboardResizeDirections(grip);
+            _isResizingOpenPakDashboard = true;
+            OpenPakDashboardFrame.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+            OpenPakDashboardFrame.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+            OpenPakDashboardFrame.Width = _openpakDashboardResizeWidth;
+            OpenPakDashboardFrame.Height = _openpakDashboardResizeHeight;
             e.Pointer.Capture(grip);
             e.Handled = true;
         }
 
-        private void NextendoDashboardResize_PointerMoved(object sender, PointerEventArgs e)
+        private void OpenPakDashboardResize_PointerMoved(object sender, PointerEventArgs e)
         {
-            if (!_isResizingNextendoDashboard)
+            if (!_isResizingOpenPakDashboard)
             {
                 return;
             }
 
             Point current = e.GetPosition(this);
-            double maxWidth = Math.Clamp(NextendoDashboardOverlay.Bounds.Width - 48, 700, 2000);
-            double maxHeight = Math.Clamp(NextendoDashboardOverlay.Bounds.Height - 48, 400, 1400);
+            double maxWidth = Math.Clamp(OpenPakDashboardOverlay.Bounds.Width - 48, 700, 2000);
+            double maxHeight = Math.Clamp(OpenPakDashboardOverlay.Bounds.Height - 48, 400, 1400);
             double scale = GetDashboardResizeScale(
-                _nextendoDashboardResizeWidth,
-                _nextendoDashboardResizeHeight,
-                current.X - _nextendoDashboardResizeStart.X,
-                current.Y - _nextendoDashboardResizeStart.Y,
-                _nextendoDashboardResizeDirectionX,
-                _nextendoDashboardResizeDirectionY,
+                _openpakDashboardResizeWidth,
+                _openpakDashboardResizeHeight,
+                current.X - _openpakDashboardResizeStart.X,
+                current.Y - _openpakDashboardResizeStart.Y,
+                _openpakDashboardResizeDirectionX,
+                _openpakDashboardResizeDirectionY,
                 700,
                 maxWidth,
                 400,
                 maxHeight);
-            double width = _nextendoDashboardResizeWidth * scale;
-            double height = _nextendoDashboardResizeHeight * scale;
-            NextendoDashboardFrame.Width = width;
-            NextendoDashboardFrame.Height = height;
+            double width = _openpakDashboardResizeWidth * scale;
+            double height = _openpakDashboardResizeHeight * scale;
+            OpenPakDashboardFrame.Width = width;
+            OpenPakDashboardFrame.Height = height;
             SetDashboardFrameOffset(
-                NextendoDashboardFrame,
-                NextendoDashboardOverlay,
-                _nextendoDashboardResizeOffsetX + _nextendoDashboardResizeDirectionX * (width - _nextendoDashboardResizeWidth) / 2,
-                _nextendoDashboardResizeOffsetY + _nextendoDashboardResizeDirectionY * (height - _nextendoDashboardResizeHeight) / 2,
+                OpenPakDashboardFrame,
+                OpenPakDashboardOverlay,
+                _openpakDashboardResizeOffsetX + _openpakDashboardResizeDirectionX * (width - _openpakDashboardResizeWidth) / 2,
+                _openpakDashboardResizeOffsetY + _openpakDashboardResizeDirectionY * (height - _openpakDashboardResizeHeight) / 2,
                 width,
                 height);
             e.Handled = true;
         }
 
-        private void NextendoDashboardOverlay_SizeChanged(object sender, SizeChangedEventArgs e)
+        private void OpenPakDashboardOverlay_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (double.IsNaN(NextendoDashboardFrame.Width) || double.IsNaN(NextendoDashboardFrame.Height))
+            if (double.IsNaN(OpenPakDashboardFrame.Width) || double.IsNaN(OpenPakDashboardFrame.Height))
             {
                 return;
             }
@@ -637,44 +637,44 @@ namespace Ryujinx.Ava.UI.Windows
             double maxWidth = Math.Clamp(e.NewSize.Width - 48, 700, 2000);
             double maxHeight = Math.Clamp(e.NewSize.Height - 48, 400, 1400);
             double scale = Math.Min(1, Math.Min(
-                maxWidth / NextendoDashboardFrame.Width,
-                maxHeight / NextendoDashboardFrame.Height));
-            NextendoDashboardFrame.Width *= scale;
-            NextendoDashboardFrame.Height *= scale;
-            (double offsetX, double offsetY) = GetDashboardFrameOffset(NextendoDashboardFrame);
+                maxWidth / OpenPakDashboardFrame.Width,
+                maxHeight / OpenPakDashboardFrame.Height));
+            OpenPakDashboardFrame.Width *= scale;
+            OpenPakDashboardFrame.Height *= scale;
+            (double offsetX, double offsetY) = GetDashboardFrameOffset(OpenPakDashboardFrame);
             SetDashboardFrameOffset(
-                NextendoDashboardFrame,
-                NextendoDashboardOverlay,
+                OpenPakDashboardFrame,
+                OpenPakDashboardOverlay,
                 offsetX,
                 offsetY,
-                NextendoDashboardFrame.Width,
-                NextendoDashboardFrame.Height);
+                OpenPakDashboardFrame.Width,
+                OpenPakDashboardFrame.Height);
         }
 
-        private void NextendoDashboardResize_PointerReleased(object sender, PointerReleasedEventArgs e)
+        private void OpenPakDashboardResize_PointerReleased(object sender, PointerReleasedEventArgs e)
         {
-            if (_isResizingNextendoDashboard)
+            if (_isResizingOpenPakDashboard)
             {
-                _isResizingNextendoDashboard = false;
-                ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardWidth.Value = (int)Math.Round(NextendoDashboardFrame.Bounds.Width);
-                ConfigurationState.Instance.UI.WindowStartup.NextendoDashboardHeight.Value = (int)Math.Round(NextendoDashboardFrame.Bounds.Height);
+                _isResizingOpenPakDashboard = false;
+                ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardWidth.Value = (int)Math.Round(OpenPakDashboardFrame.Bounds.Width);
+                ConfigurationState.Instance.UI.WindowStartup.OpenPakDashboardHeight.Value = (int)Math.Round(OpenPakDashboardFrame.Bounds.Height);
                 MainWindowViewModel.SaveConfig();
                 e.Pointer.Capture(null);
                 e.Handled = true;
             }
         }
 
-        private void CloseNextendoDashboard()
+        private void CloseOpenPakDashboard()
         {
-            _activeNextendoDashboard?.CancelPendingGameInvitation();
-            _activeNextendoDashboard = null;
-            Avalonia.Controls.Window gameDashboard = _nextendoGameDashboardWindow;
-            _nextendoGameDashboardWindow = null;
-            _nextendoGameDashboardFrame = null;
-            _nextendoDashboardTakesFocus = false;
+            _activeOpenPakDashboard?.CancelPendingGameInvitation();
+            _activeOpenPakDashboard = null;
+            Avalonia.Controls.Window gameDashboard = _openpakGameDashboardWindow;
+            _openpakGameDashboardWindow = null;
+            _openpakGameDashboardFrame = null;
+            _openpakDashboardTakesFocus = false;
             gameDashboard?.Close();
-            NextendoDashboardOverlay.IsVisible = false;
-            NextendoDashboardContent.Content = null;
+            OpenPakDashboardOverlay.IsVisible = false;
+            OpenPakDashboardContent.Content = null;
             RestoreGameControllerInputAfterDashboard();
         }
 
@@ -732,29 +732,27 @@ namespace Ryujinx.Ava.UI.Windows
             InitializeComponent();
             Load();
 
-            // [Nextendo, HOME Menu work] The HOME Menu starting with the emulator, loaded in the
+            // [OpenPak, HOME Menu work] The HOME Menu starting with the emulator, loaded in the
             // background: the window stays invisible until the menu draws its first frame.
-            if (!_deferLoad && Ryujinx.Common.Configuration.NextendoHomeMenuSettings.AutoStart &&
-                Ryujinx.Common.Configuration.NextendoHomeMenuSettings.LoadInBackground)
+            if (!_deferLoad && Ryujinx.Common.Configuration.OpenPakHomeMenuSettings.AutoStart &&
+                Ryujinx.Common.Configuration.OpenPakHomeMenuSettings.LoadInBackground)
             {
                 HideUntilHomeMenu();
             }
 
             UiHandler = new AvaHostUIHandler(this);
 
-            // [Nextendo, HOME Menu work] A nickname or icon changed from the user page of the HOME
-            // Menu goes to the Nextendo account first (the account is the source of truth): the
+            // [OpenPak, HOME Menu work] A nickname or icon changed from the user page of the HOME
+            // Menu goes to the OpenPak account first (the account is the source of truth): the
             // same rule as the profile editor of the emulator.
-            // [Nextendo, HOME Menu work] "Link an account" on the console (user import): the
-            // Nextendo sign-in in the browser, and the picture of the account.
-            Ryujinx.Common.Configuration.NextendoAccountLink.SignIn = () => Ryujinx.Ava.Common.NextendoApi.SignInWithBrowserAsync();
-            Ryujinx.Common.Configuration.NextendoAccountLink.Picture = () =>
+            // [OpenPak, HOME Menu work] "Link an account" on the console (user import): the
+            // OpenPak sign-in in the browser, and the picture of the account.
+            Ryujinx.Common.Configuration.OpenPakAccountLink.SignIn = () => Ryujinx.Ava.UI.Windows.OpenPakAccountDialog.ShowSignInAsync();
+            Ryujinx.Common.Configuration.OpenPakAccountLink.Picture = () =>
             {
                 try
                 {
-                    using System.Net.Http.HttpClient http = new() { Timeout = TimeSpan.FromSeconds(10) };
-
-                    return http.GetByteArrayAsync($"{Ryujinx.Common.Configuration.NextendoEndpoint.Canonical.TrimEnd('/')}/api/avatar?pid={Ryujinx.Common.Configuration.NextendoAccount.Pid}").GetAwaiter().GetResult();
+                    return Ryujinx.Ava.Common.OpenPakApi.GetAvatarAsync(Ryujinx.Common.Configuration.OpenPakAccount.Pid, null).GetAwaiter().GetResult();
                 }
                 catch (Exception)
                 {
@@ -764,60 +762,58 @@ namespace Ryujinx.Ava.UI.Windows
 
             Ryujinx.Ava.Systems.Updater.HookHomeMenuUpdate();
 
-            // [Nextendo] A game started from the HOME Menu gets its BCAT schedules synced like
+            // [OpenPak] A game started from the HOME Menu gets its BCAT schedules synced like
             // one started from the game list.
-            Ryujinx.Common.Configuration.NextendoHomeLaunch.BeforeStart = id => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+            Ryujinx.Common.Configuration.OpenPakHomeLaunch.BeforeStart = id => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
             {
                 DynamicData.Kernel.Optional<Ryujinx.Ava.Systems.AppLibrary.ApplicationData> found = ApplicationLibrary.Applications.Lookup(id);
                 Ryujinx.Ava.Systems.AppLibrary.ApplicationData app = found.HasValue ? found.Value : null;
 
-                if (app is { RequiresNextendoByaml: true })
+                if (app is not null && !Ryujinx.Common.Configuration.OpenPakGames.IsSystemProgram(app.IdString))
                 {
-                    Logger.Info?.Print(LogClass.Application, $"[Nextendo] HOME Menu: BCAT of {app.Name} brought up to date before it starts");
-
-                    await Ryujinx.Ava.Common.NextendoByamlSync.EnsureUpToDateAsync(app);
+                    await Ryujinx.Ava.Common.OpenPakByamlSync.EnsureUpToDateAsync(app);
                 }
             });
 
-            Ryujinx.Common.Configuration.NextendoProfileEdits.Push = (userId, name, image) =>
+            Ryujinx.Common.Configuration.OpenPakProfileEdits.Push = (userId, name, image) =>
             {
-                if (!Ryujinx.Common.Configuration.NextendoAccount.IsLinked ||
-                    !string.Equals(userId, Ryujinx.Common.Configuration.NextendoAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
+                if (!Ryujinx.Common.Configuration.OpenPakAccount.IsLinked ||
+                    !string.Equals(userId, Ryujinx.Common.Configuration.OpenPakAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
                 {
                     return true; // a local profile only
                 }
 
                 if (name != null)
                 {
-                    Task<(bool ok, string message)> renamed = Task.Run(() => Ryujinx.Ava.Common.NextendoApi.SetUsernameAsync(name));
+                    Task<(bool ok, string message)> renamed = Task.Run(() => Ryujinx.Ava.Common.OpenPakApi.SetUsernameAsync(name));
 
                     if (!renamed.Wait(TimeSpan.FromSeconds(10)) || !renamed.Result.ok)
                     {
-                        Logger.Warning?.Print(LogClass.Application, $"[Nextendo] nickname from the HOME Menu refused: {(renamed.IsCompleted ? renamed.Result.message : "no answer")}");
+                        Logger.Warning?.Print(LogClass.Application, $"[OpenPak] nickname from the HOME Menu refused: {(renamed.IsCompleted ? renamed.Result.message : "no answer")}");
 
                         return false;
                     }
 
-                    Ryujinx.Common.Configuration.NextendoAccount.Save(
-                        Ryujinx.Common.Configuration.NextendoAccount.Pid, name,
-                        Ryujinx.Common.Configuration.NextendoAccount.FriendCode,
-                        Ryujinx.Common.Configuration.NextendoAccount.NexToken,
-                        isGuest: Ryujinx.Common.Configuration.NextendoAccount.IsGuest);
+                    Ryujinx.Common.Configuration.OpenPakAccount.Save(
+                        Ryujinx.Common.Configuration.OpenPakAccount.Pid, name,
+                        Ryujinx.Common.Configuration.OpenPakAccount.FriendCode,
+                        Ryujinx.Common.Configuration.OpenPakAccount.NexToken,
+                        isGuest: Ryujinx.Common.Configuration.OpenPakAccount.IsGuest);
                 }
 
                 if (image != null)
                 {
-                    Task<bool> pictured = Task.Run(() => Ryujinx.Ava.Common.NextendoApi.SetProfileImageAsync(image));
+                    Task<bool> pictured = Task.Run(() => Ryujinx.Ava.Common.OpenPakApi.SetProfileImageAsync(image));
 
                     if (!pictured.Wait(TimeSpan.FromSeconds(15)) || !pictured.Result)
                     {
-                        Logger.Warning?.Print(LogClass.Application, "[Nextendo] icon from the HOME Menu refused by the account.");
+                        Logger.Warning?.Print(LogClass.Application, "[OpenPak] icon from the HOME Menu refused by the account.");
 
                         return false;
                     }
                 }
 
-                Logger.Info?.Print(LogClass.Application, $"[Nextendo] profile edited from the HOME Menu sent to the account (name {(name ?? "unchanged")}, icon {(image != null ? "new" : "unchanged")}).");
+                Logger.Info?.Print(LogClass.Application, $"[OpenPak] profile edited from the HOME Menu sent to the account (name {(name ?? "unchanged")}, icon {(image != null ? "new" : "unchanged")}).");
 
                 return true;
             };
@@ -874,16 +870,15 @@ namespace Ryujinx.Ava.UI.Windows
 
             NotificationHelper.SetNotificationManager(this);
 
-            // [Nextendo] Wire the Switch-style in-game toast overlay (a separate transparent, topmost,
-            // click-through window — the game render is a native surface that paints over Avalonia).
-            NextendoNotificationOverlayWindow.Attach(this);
+            // [OpenPak] Wire the Switch-style in-game toast overlay (a separate transparent, topmost,
+            OpenPakNotificationOverlayWindow.Attach(this);
 
-            // [Nextendo] The notifications of the emulator drawn like the console's, over the
+            // [OpenPak] The notifications of the emulator drawn like the console's, over the
             // picture of the running emulation; "update available" while the HOME Menu runs.
-            NextendoConsoleToasts.Target = () => ViewModel?.AppHost?.Device?.Gpu?.Window;
-            NextendoEventNotifications.Console = () => ViewModel?.AppHost?.Device;
-            Ryujinx.Ava.Systems.NextendoUpdateNotifier.Start();
-            NextendoEventNotifications.Initialize(() =>
+            OpenPakConsoleToasts.Target = () => ViewModel?.AppHost?.Device?.Gpu?.Window;
+            OpenPakEventNotifications.Console = () => ViewModel?.AppHost?.Device;
+            Ryujinx.Ava.Systems.OpenPakUpdateNotifier.Start();
+            OpenPakEventNotifications.Initialize(() =>
             {
                 if (ViewModel?.AppHost is { } host)
                 {
@@ -891,77 +886,56 @@ namespace Ryujinx.Ava.UI.Windows
                 }
             });
 
-            // [Nextendo] L'historique ne partait qu'a la fin d'un jeu ou a la fermeture de la
-            // fenetre : un emulateur tue ou plante n'envoyait donc rien, et une longue session
-            // n'arrivait sur le compte qu'apres coup. Mesure du 2026-08-23 : un compte ayant joue
-            // plusieurs sessions avait encore, cote serveur, un historique vieux de trois jours.
-            // La poussee periodique n'envoie que ce qui a bouge, sans les icones deja connues.
-            Ryujinx.Ava.Common.NextendoHistorySync.DemarrerPousseePeriodique();
+            Ryujinx.Ava.Common.OpenPakHistorySync.StartPeriodicPush();
 
             Executor.ExecuteBackgroundAsync(async () =>
             {
-                // [Nextendo] Warm the remote gate at startup, then ENFORCE the mandatory update:
+                // [OpenPak] Warm the remote gate at startup, then ENFORCE the mandatory update:
                 // if this build is older than the required version, the emulator cannot be used
-                // until it's updated — a blocking popup points to the download (GitHub release)
                 // and quits. Server unreachable => Evaluate() is Unreachable (not UpdateRequired),
                 // so offline use still works; only a CONFIRMED outdated version hard-blocks.
-                await Ryujinx.Ava.Common.NextendoBeta.RefreshAsync();
-                if (Ryujinx.Ava.Common.NextendoBeta.Evaluate() == Ryujinx.Ava.Common.NextendoBeta.BlockReason.UpdateRequired)
+                await Ryujinx.Ava.Common.OpenPakBeta.RefreshAsync();
+                if (Ryujinx.Ava.Common.OpenPakBeta.Evaluate() == Ryujinx.Ava.Common.OpenPakBeta.BlockReason.UpdateRequired)
                 {
-                    await Dispatcher.UIThread.InvokeAsync(Ryujinx.Ava.Common.NextendoUpdate.ShowMandatoryUpdateAsync);
+                    await Dispatcher.UIThread.InvokeAsync(Ryujinx.Ava.Common.OpenPakUpdate.ShowMandatoryUpdateAsync);
                     return;
                 }
 
-                // [Nextendo] Île ACNH : un envoi d'après-partie resté en attente (émulateur fermé
-                // avant la fin) repart maintenant, en arrière-plan, comme le service système de la
-                // Switch ; il attend la fin d'Animal Crossing si le jeu tourne.
-                Ryujinx.Common.Configuration.NextendoIslandCloud.IsGameRunning = titleId => ViewModel.IsRunningTitle(titleId);
-                _ = System.Threading.Tasks.Task.Run(Ryujinx.Common.Configuration.NextendoIslandCloud.RunPendingAsync);
-
-                // [Nextendo] Heartbeat de session : tant que l'app tourne avec un compte lié, on
-                // rafraîchit la session "connecté" du compte pour qu'elle apparaisse sur le site.
                 _ = System.Threading.Tasks.Task.Run(async () =>
                 {
                     while (true)
                     {
-                        await Ryujinx.Ava.Common.NextendoApi.TouchSessionAsync();
+                        await Ryujinx.Ava.Common.OpenPakApi.TouchSessionAsync();
                         await System.Threading.Tasks.Task.Delay(System.TimeSpan.FromMinutes(2));
                     }
                 });
 
-                // [Nextendo] Pseudo et photo du compte relus toutes les 5 min et recopies sur le
-                // profil local lie (rien n'est ecrit s'ils n'ont pas change). Les jeux lances depuis
-                // le menu HOME ne passent pas par la relecture faite avant chaque lancement : un
-                // pseudo change sur le site pendant la session restait l'ancien dans Mario Kart 8
-                // Deluxe, qui relit nn::account::GetNickname a chaque construction de son profil en
-                // ligne, jusqu'au redemarrage de l'emulateur.
                 _ = System.Threading.Tasks.Task.Run(async () =>
                 {
                     while (true)
                     {
                         await System.Threading.Tasks.Task.Delay(System.TimeSpan.FromMinutes(5));
 
-                        if (Ryujinx.Common.Configuration.NextendoAccount.IsLinked
-                            && !Ryujinx.Common.Configuration.NextendoServerOverride.HorsNextendo)
+                        if (Ryujinx.Common.Configuration.OpenPakAccount.IsLinked
+                            && !Ryujinx.Common.Configuration.OpenPakServerOverride.IsCustomServer)
                         {
                             try
                             {
-                                await Ryujinx.Ava.Common.NextendoApi.GetProfileSyncAsync();
+                                await Ryujinx.Ava.Common.OpenPakApi.GetProfileSyncAsync();
                             }
                             catch
                             {
-                                // hors d'atteinte : nouvel essai au prochain tour
                             }
                         }
                     }
                 });
 
-                // [Nextendo] Heal a link that predates the profile binding (or a login path
+                // [OpenPak] Heal a link that predates the profile binding (or a login path
                 // that skipped it): bind the linked account to the active local profile so the
                 // pseudo / avatar / Mii + "N" badge follow the account and the in-game name
                 // matches the identity. Runs on the UI thread; no-op when nothing needs healing.
                 await Dispatcher.UIThread.InvokeAsync(
-                    Ryujinx.Ava.UI.Views.Main.MainMenuBarView.HealNextendoProfileAsync);
+                    Ryujinx.Ava.UI.Views.Main.MainMenuBarView.HealOpenPakProfileAsync);
 
                 await ShowIntelMacWarningAsync();
                 if (CommandLineState.FirmwareToInstallPathArg.TryGet(out FilePath fwPath))
@@ -995,7 +969,7 @@ namespace Ryujinx.Ava.UI.Windows
                 {
                     Ryujinx.HLE.HOS.HomeMenuLibrary.NotifyChanged();
 
-                    // [Nextendo] On the HOME Menu, a game never seen before is told.
+                    // [OpenPak] On the HOME Menu, a game never seen before is told.
                     if (Ryujinx.HLE.HOS.HomeMenuStatus.Running)
                     {
                         TellNewGames();
@@ -1186,30 +1160,30 @@ namespace Ryujinx.Ava.UI.Windows
         }
 
         /// <summary>
-        /// [Nextendo] Starts the HOME Menu of the installed firmware (system title 0100000000001000),
+        /// [OpenPak] Starts the HOME Menu of the installed firmware (system title 0100000000001000),
         /// with the games of the library as the titles installed on that console.
         /// </summary>
         public void LaunchHomeMenu()
         {
-            // The Nextendo additions are made for one firmware: with another one they are turned
+            // The OpenPak additions are made for one firmware: with another one they are turned
             // off for this start (the player's choice is kept), and the player is told first.
             Ryujinx.HLE.FileSystem.SystemVersion firmware = ViewModel.ContentManager.GetCurrentFirmwareVersion();
 
-            Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.Firmware = firmware == null ? "" : $"{firmware.Major}.{firmware.Minor}.{firmware.Micro}";
+            Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.Firmware = firmware == null ? "" : $"{firmware.Major}.{firmware.Minor}.{firmware.Micro}";
 
-            if (Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.Forced)
+            if (Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.Forced)
             {
-                Logger.Warning?.Print(LogClass.Application, $"HOME Menu: firmware {Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.Firmware}, the Nextendo additions need {Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.SupportedFirmware}: turned off.");
+                Logger.Warning?.Print(LogClass.Application, $"HOME Menu: firmware {Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.Firmware}, the OpenPak additions need {Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.SupportedFirmware}: turned off.");
 
                 RevealAfterBackgroundLoad();
 
                 Dispatcher.UIThread.Post(async () =>
                 {
                     await Ryujinx.Ava.UI.Helpers.ContentDialogHelper.CreateWarningDialog(
-                        LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_HomeMenuName],
-                        LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_HomeMenuOtherFirmware]
-                            .Replace("{0}", Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.Firmware)
-                            .Replace("{1}", Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.SupportedFirmware));
+                        LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_HomeMenuName],
+                        LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_HomeMenuOtherFirmware]
+                            .Replace("{0}", Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.Firmware)
+                            .Replace("{1}", Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.SupportedFirmware));
 
                     LaunchHomeMenuNow();
                 });
@@ -1223,16 +1197,16 @@ namespace Ryujinx.Ava.UI.Windows
         private void LaunchHomeMenuNow()
         {
             // The menu draws through the shared frame buffers of the system applets.
-            Environment.SetEnvironmentVariable("NEXTENDO_SHARED_FB", "1");
+            Environment.SetEnvironmentVariable("OPENPAK_SHARED_FB", "1");
 
             // The picture and name of the account onto the local profile BEFORE the menu starts:
             // the menu keeps the first picture it is given for the whole session, so a picture
             // changed on the website stayed old there (3 s at most, the menu starts anyway).
-            if (Ryujinx.Common.Configuration.NextendoAccount.IsLinked)
+            if (Ryujinx.Common.Configuration.OpenPakAccount.IsLinked)
             {
                 try
                 {
-                    System.Threading.Tasks.Task.Run(() => Ryujinx.Ava.Common.NextendoApi.GetProfileSyncAsync()).Wait(3000);
+                    System.Threading.Tasks.Task.Run(() => Ryujinx.Ava.Common.OpenPakApi.GetProfileSyncAsync()).Wait(3000);
                 }
                 catch
                 {
@@ -1240,7 +1214,7 @@ namespace Ryujinx.Ava.UI.Windows
                 }
             }
 
-            Ryujinx.Ava.Utilities.AppletMetadata homeMenu = new(ViewModel.ContentManager, LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_HomeMenuName], 0x0100000000001000);
+            Ryujinx.Ava.Utilities.AppletMetadata homeMenu = new(ViewModel.ContentManager, LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_HomeMenuName], 0x0100000000001000);
             Logger.Notice.Print(LogClass.Application, $"[home-menu] resolving qlaunch, content path={homeMenu.GetContentPath(ViewModel.ContentManager)}");
             // No firmware installed (or one without the menu): say so instead of going on.
             if (string.IsNullOrEmpty(homeMenu.GetContentPath(ViewModel.ContentManager)))
@@ -1250,8 +1224,8 @@ namespace Ryujinx.Ava.UI.Windows
                 RevealAfterBackgroundLoad();
 
                 _ = Ryujinx.Ava.UI.Helpers.ContentDialogHelper.CreateWarningDialog(
-                    LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_HomeMenuName],
-                    LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_HomeMenuNoFirmware]);
+                    LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_HomeMenuName],
+                    LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_HomeMenuNoFirmware]);
 
                 return;
             }
@@ -1264,8 +1238,8 @@ namespace Ryujinx.Ava.UI.Windows
 
                 // The menu itself as a title: what the user's own page shows as
                 // "playing" while no game runs.
-                Ryujinx.Common.Configuration.NextendoGames.Remember(
-                    Ryujinx.Common.Configuration.NextendoGames.HomeMenuId, "Menu HOME", ViewModel.SelectedIcon);
+                Ryujinx.Common.Configuration.OpenPakGames.Remember(
+                    Ryujinx.Common.Configuration.OpenPakGames.HomeMenuId, "Menu HOME", ViewModel.SelectedIcon);
             }
 
             // The games of the library are the titles "installed" on that console.
@@ -1275,7 +1249,7 @@ namespace Ryujinx.Ava.UI.Windows
                 LoadApplications();
             }
 
-            // [Nextendo] Games put in the folders while the emulator was closed are told once the
+            // [OpenPak] Games put in the folders while the emulator was closed are told once the
             // HOME Menu shows; those put in while it runs, at once.
             WatchGameFolders();
 
@@ -1317,7 +1291,7 @@ namespace Ryujinx.Ava.UI.Windows
 
             Ryujinx.HLE.HOS.HomeMenuLibrary.Delete = title =>
             {
-                bool deleted = Ryujinx.Ava.Systems.NextendoSoftwareDeletion.Delete(title);
+                bool deleted = Ryujinx.Ava.Systems.OpenPakSoftwareDeletion.Delete(title);
 
                 // The game list is read again: the HOME Menu no longer shows the game.
                 Dispatcher.UIThread.Post(LoadApplications);
@@ -1326,7 +1300,7 @@ namespace Ryujinx.Ava.UI.Windows
             };
 
             if (homeMenuData != null)
-                _ = ViewModel.LoadApplication(homeMenuData, _startFullscreen || Ryujinx.Common.Configuration.NextendoHomeMenuSettings.Fullscreen, homeMenuNacp);
+                _ = ViewModel.LoadApplication(homeMenuData, _startFullscreen || Ryujinx.Common.Configuration.OpenPakHomeMenuSettings.Fullscreen, homeMenuNacp);
             else
                 Logger.Error?.Print(LogClass.Application, "HOME Menu: qlaunch not found in the installed firmware.");
         }
@@ -1397,7 +1371,7 @@ namespace Ryujinx.Ava.UI.Windows
             _ = Task.Delay(TimeSpan.FromMinutes(2)).ContinueWith(_ => RevealAfterBackgroundLoad());
         }
 
-        /// <summary>[Nextendo] Shows the window hidden while the HOME Menu loaded.</summary>
+        /// <summary>[OpenPak] Shows the window hidden while the HOME Menu loaded.</summary>
         public void RevealAfterBackgroundLoad()
         {
             Dispatcher.UIThread.Post(() =>
@@ -1415,15 +1389,12 @@ namespace Ryujinx.Ava.UI.Windows
 
         private async Task CheckLaunchState()
         {
-            // [Nextendo] First-launch quick-start (fresh install) and the "what's new" popup (first
-            // launch after an update) both need the main window loaded before a modal can open, so
-            // handle them together. A fresh install shows the wizard only; an existing install that
-            // just updated shows the condensed patch notes once.
-            bool firstRun = NextendoFirstRunWindow.IsFirstRun();
-            Logger.Notice.Print(LogClass.Application, $"[home-menu] CheckLaunchState: firstRun={firstRun} deferLoad={_deferLoad} path={_launchPath} keyError={ShowKeyErrorOnLoad}");
-            bool showPatchNotes = !firstRun && Ryujinx.Ava.Common.NextendoPatchNotes.ShouldShow();
+            // [OpenPak] The "what's new" popup (first launch after an update) needs the main window
+            // loaded before a modal can open.
+            Logger.Notice.Print(LogClass.Application, $"[home-menu] CheckLaunchState: deferLoad={_deferLoad} path={_launchPath} keyError={ShowKeyErrorOnLoad}");
+            bool showPatchNotes = Ryujinx.Ava.Common.OpenPakPatchNotes.ShouldShow();
 
-            if (firstRun || showPatchNotes)
+            if (showPatchNotes)
             {
                 RevealAfterBackgroundLoad();
 
@@ -1453,22 +1424,11 @@ namespace Ryujinx.Ava.UI.Windows
                             await ready.Task;
                         }
 
-                        if (firstRun)
-                        {
-                            await new NextendoFirstRunWindow().ShowDialog(this);
-
-                            // Fresh install: seed the patch-note flag so the wizard isn't immediately
-                            // followed by a "what's new" for a version this install never had before.
-                            Ryujinx.Ava.Common.NextendoPatchNotes.MarkShown();
-                        }
-                        else
-                        {
-                            await Ryujinx.Ava.Common.NextendoPatchNotes.ShowAsync();
-                        }
+                        await Ryujinx.Ava.Common.OpenPakPatchNotes.ShowAsync();
                     }
                     catch (Exception ex)
                     {
-                        Logger.Warning?.Print(LogClass.UI, $"[Nextendo] first-run / patch-note popup failed: {ex.Message}");
+                        Logger.Warning?.Print(LogClass.UI, $"[OpenPak] patch-note popup failed: {ex.Message}");
                     }
                 });
             }
@@ -1490,8 +1450,8 @@ namespace Ryujinx.Ava.UI.Windows
             Logger.Notice.Print(LogClass.Application, "[home-menu] startup popups done");
             if (!ShowKeyErrorOnLoad)
             {
-                // [Nextendo, HOME Menu work] "Start the HOME Menu with the emulator".
-                if (!_deferLoad && Ryujinx.Common.Configuration.NextendoHomeMenuSettings.AutoStart)
+                // [OpenPak, HOME Menu work] "Start the HOME Menu with the emulator".
+                if (!_deferLoad && Ryujinx.Common.Configuration.OpenPakHomeMenuSettings.AutoStart)
                 {
                     await Dispatcher.UIThread.InvokeAsync(LaunchHomeMenu);
                 }
@@ -1500,7 +1460,7 @@ namespace Ryujinx.Ava.UI.Windows
                 {
                     _deferLoad = false;
 
-                    // [Nextendo, HOME Menu work] "@home-menu" boots qlaunch (system title
+                    // [OpenPak, HOME Menu work] "@home-menu" boots qlaunch (system title
                     // 0100000000001000) from the installed firmware, the way the Mii editor is.
                     // Development entry point only: there is no menu item for it.
                     if (_launchPath == "@home-menu")
@@ -1552,14 +1512,14 @@ namespace Ryujinx.Ava.UI.Windows
 
             switch (ConfigurationState.Instance.UpdateCheckerType.Value)
             {
-                // [Nextendo] Both paths go to the Nextendo release page instead of the Ryujinx
+                // [OpenPak] Both paths go to the OpenPak release page instead of the Ryujinx
                 // update server, which has no idea this fork exists.
                 case UpdaterType.PromptAtStartup:
-                    await Updater.BeginNextendoUpdateAsync()
+                    await Updater.BeginOpenPakUpdateAsync()
                         .Catch(task => Logger.Error?.Print(LogClass.Application, $"Updater Error: {task.Exception}"));
                     break;
                 case UpdaterType.CheckInBackground:
-                    bool available = await Updater.NextendoUpdateAvailableAsync();
+                    bool available = await Updater.OpenPakUpdateAvailableAsync();
 
                     Dispatcher.UIThread.Post(() => RyujinxApp.MainWindow.ViewModel.UpdateAvailable = available);
 
@@ -1766,15 +1726,10 @@ namespace Ryujinx.Ava.UI.Windows
                     {
                         MainContent = null;
 
-                        // [Nextendo] Closing the window swaps out the normal AppHost_AppExit
-                        // (which uploads the save AND pushes play history); do both here so they
-                        // sync on window-close (Alt+F4) too, not only via "Actions > Stop emulation".
-                        // Awaited before Close() so they finish before the process exits.
-                        await ViewModel.FlushNextendoSaveAsync();
-                        // Île ACNH : envoi d'après-partie (archivage activé dans le jeu), 60 s au plus.
-                        await System.Threading.Tasks.Task.WhenAny(ViewModel.UploadIslandAfterGameAsync(), System.Threading.Tasks.Task.Delay(60000));
-                        await Ryujinx.Ava.Common.NextendoHistorySync.PushAsync("window-close");
-                        Ryujinx.Ava.Common.NextendoHistorySync.ArreterPousseePeriodique();
+                        await System.Threading.Tasks.Task.Run(() =>
+                            Ryujinx.HLE.HOS.Services.Olsc.OlscHost.WaitForPending(System.TimeSpan.FromSeconds(30)));
+                        await Ryujinx.Ava.Common.OpenPakHistorySync.PushAsync("window-close");
+                        Ryujinx.Ava.Common.OpenPakHistorySync.StopPeriodicPush();
 
                         Close();
                     });
@@ -1812,7 +1767,7 @@ namespace Ryujinx.Ava.UI.Windows
             });
         }
 
-        // [Nextendo, HOME Menu work] The games of the library never seen before, told as notifications.
+        // [OpenPak, HOME Menu work] The games of the library never seen before, told as notifications.
         private void TellNewGames()
         {
             List<(ulong, string, byte[])> titles = ViewModel.Applications.ToArray()
@@ -1820,10 +1775,10 @@ namespace Ryujinx.Ava.UI.Windows
                 .Select(app => (app.Id, app.Name, app.Icon))
                 .ToList();
 
-            System.Threading.Tasks.Task.Run(() => NextendoEventNotifications.LibraryLoaded(titles));
+            System.Threading.Tasks.Task.Run(() => OpenPakEventNotifications.LibraryLoaded(titles));
         }
 
-        // [Nextendo, HOME Menu work] While the HOME Menu runs, a game put in a game folder is added
+        // [OpenPak, HOME Menu work] While the HOME Menu runs, a game put in a game folder is added
         // at once: the library is read again (the HOME Menu then lists it) and the game is told.
         private readonly List<System.IO.FileSystemWatcher> _gameFolderWatchers = [];
         private System.Threading.Timer _gameFolderSettle;
@@ -1860,7 +1815,7 @@ namespace Ryujinx.Ava.UI.Windows
                 }
                 catch (Exception e)
                 {
-                    Logger.Warning?.Print(LogClass.Application, $"[Nextendo] game folder not watched ({folder}): {e.Message}");
+                    Logger.Warning?.Print(LogClass.Application, $"[OpenPak] game folder not watched ({folder}): {e.Message}");
                 }
             }
         }
@@ -1950,7 +1905,7 @@ namespace Ryujinx.Ava.UI.Windows
                 Executor.ExecuteBackgroundAsync(ApplicationLibrary.RefreshTotalTimePlayedAsync);
 
                 _isLoading = false;
-                _ = NextendoOnlineCounts.RefreshAsync();
+                _ = OpenPakOnlineCounts.RefreshAsync();
             })
             {
                 Name = "GUI.ApplicationLibraryThread",
@@ -2069,7 +2024,7 @@ namespace Ryujinx.Ava.UI.Windows
         {
             // Showing the owned dashboard window moves keyboard focus away from this host,
             // but it must not trigger Ryujinx's configured focus-loss pause/mute action.
-            if (_nextendoDashboardTakesFocus)
+            if (_openpakDashboardTakesFocus)
             {
                 return;
             }

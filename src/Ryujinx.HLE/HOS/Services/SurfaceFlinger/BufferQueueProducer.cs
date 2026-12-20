@@ -392,7 +392,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
 
                 Core.Slots[slot].Fence = input.Fence;
                 Core.Slots[slot].BufferState = BufferState.Queued;
-                // [Nextendo, HOME Menu work] The first frame of an applet that draws on a layer of
+                // [OpenPak, HOME Menu work] The first frame of an applet that draws on a layer of
                 // its own (the user selection does): it can take the foreground. Without this it
                 // was only told after the four seconds of the fallback, a blank screen meanwhile.
                 if (Core.FrameCounter == 0)

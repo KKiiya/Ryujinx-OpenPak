@@ -24,7 +24,7 @@
             Margin="5,2,0,2"
             VerticalAlignment="Stretch"
             Command="{Binding SetCarouselMode}"
-            ToolTip.Tip="{ext:Locale Dialog_Nextendo_MainToolbarHomeTooltip}">
+            ToolTip.Tip="{ext:Locale Dialog_OpenPak_MainToolbarHomeTooltip}">
             <ui:FontIcon
                 Margin="0"
                 HorizontalAlignment="Stretch"

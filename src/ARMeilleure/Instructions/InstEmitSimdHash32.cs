@@ -9,7 +9,7 @@ namespace ARMeilleure.Instructions
     static partial class InstEmit32
     {
         #region "Sha1"
-        // [Nextendo] SHA1 crypto-extension instructions in AArch32. ARMeilleure implemented these
+        // [OpenPak] SHA1 crypto-extension instructions in AArch32. ARMeilleure implemented these
         // only for A64 (SetA64 in OpCodeTable), so a 32-bit title using the hardware SHA1 path
         // (e.g. CTGP-DX's nn::crypto::Sha1Impl, an NX32 build) hit "undefined instruction" and
         // crashed. These mirror the A64 emitters (same SoftFallback core), reading A32 operands.

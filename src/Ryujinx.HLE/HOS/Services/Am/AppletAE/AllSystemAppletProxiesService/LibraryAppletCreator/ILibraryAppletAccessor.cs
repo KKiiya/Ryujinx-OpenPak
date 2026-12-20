@@ -79,7 +79,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
             Logger.Info?.Print(LogClass.ServiceAm, $"Applet '{appletId}' created.");
         }
 
-        // [Nextendo, HOME Menu work] Winding: the applet this accessor was made for is started
+        // [OpenPak, HOME Menu work] Winding: the applet this accessor was made for is started
         // by the system, in the place of the one that asked for it (which ended meanwhile).
         // Returns what tells when that applet is over.
         public Func<bool> StartInPlaceOf(Switch device, ulong callerPid)
@@ -93,7 +93,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
 
             if (_real == null)
             {
-                // An applet of the emulator (the Nextendo sign-in page): over when it says so.
+                // An applet of the emulator (the OpenPak sign-in page): over when it says so.
                 if (_applet == null)
                 {
                     return () => true;
@@ -275,7 +275,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
         {
             IStorage data = GetObject<IStorage>(context, 0);
 
-            // [Nextendo] The HOME Menu asks who visits the eShop: the user selection's settings
+            // [OpenPak] The HOME Menu asks who visits the eShop: the user selection's settings
             // (0xA0 bytes) with no application (+0x88) and the purpose 2 (+0x98; 0x10 when a
             // game is started). The Nintendo website's store is opened instead (no account needed).
             if (_appletId == AppletId.PlayerSelect && _real != null && data.Data.Length == 0xA0 &&

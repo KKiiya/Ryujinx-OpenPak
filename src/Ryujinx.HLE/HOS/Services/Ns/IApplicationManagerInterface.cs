@@ -7,7 +7,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
     [Service("ns:am")]
     class IApplicationManagerInterface : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(38)]
         // CheckApplicationLaunchVersion(nn::ncm::ApplicationId): every version may start.
         public ResultCode CheckApplicationLaunchVersion(ServiceCtx context)
@@ -148,10 +148,10 @@ namespace Ryujinx.HLE.HOS.Services.Ns
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] The view of the virtual game card loaded to the console: on a
+        // [OpenPak, HOME Menu work] The view of the virtual game card loaded to the console: on a
         // game card (bits 6 and 7), the HOME Menu shows the game card's picture by its name.
         private static uint GameCardViewFlags(ulong applicationId) =>
-            applicationId != 0 && applicationId == Ryujinx.HLE.HOS.NextendoVirtualCards.Inserted && Ryujinx.HLE.HOS.NextendoVirtualCards.Enabled ? 0xC0u : 0;
+            applicationId != 0 && applicationId == Ryujinx.HLE.HOS.OpenPakVirtualCards.Inserted && Ryujinx.HLE.HOS.OpenPakVirtualCards.Enabled ? 0xC0u : 0;
 
         [CommandCmif(2050)] // 6.0.0+
         // GetApplicationRightsOnClient(u32 flags, nn::ncm::ApplicationId, nn::account::Uid) -> (s32 count, buffer<nn::ns::ApplicationRightsOnClient, 6>)
@@ -231,7 +231,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
                 }
             }
 
-            // [Nextendo, HOME Menu work] No virtual game card is held here: the request is over
+            // [OpenPak, HOME Menu work] No virtual game card is held here: the request is over
             // at once, with nothing in it.
             _virtualCardEvent ??= new StubEvent(context);
             _virtualCardEvent.Signal();
@@ -241,31 +241,31 @@ namespace Ryujinx.HLE.HOS.Services.Ns
             long vgcCommand = context.RequestData.BaseStream.Position >= 8
                 ? System.BitConverter.ToInt64(((System.IO.MemoryStream)context.RequestData.BaseStream).GetBuffer(), (int)context.RequestData.BaseStream.Position - 8) : -1;
 
-            // [Nextendo, HOME Menu work] The game cards of the library, as virtual game cards (the
+            // [OpenPak, HOME Menu work] The game cards of the library, as virtual game cards (the
             // option on): the list (4008), one of them loaded to this console (4076).
-            if (vgcCommand == 4008 && Ryujinx.HLE.HOS.NextendoVirtualCards.Enabled)
+            if (vgcCommand == 4008 && Ryujinx.HLE.HOS.OpenPakVirtualCards.Enabled)
             {
-                value = Ryujinx.HLE.HOS.NextendoVirtualCards.Entries();
+                value = Ryujinx.HLE.HOS.OpenPakVirtualCards.Entries();
             }
 
-            if (vgcCommand == 4076 && Ryujinx.HLE.HOS.NextendoVirtualCards.Enabled && context.Request.SendBuff.Count > 0)
+            if (vgcCommand == 4076 && Ryujinx.HLE.HOS.OpenPakVirtualCards.Enabled && context.Request.SendBuff.Count > 0)
             {
                 int count = System.BitConverter.ToInt32(((System.IO.MemoryStream)context.RequestData.BaseStream).GetBuffer(), (int)context.RequestData.BaseStream.Position);
                 Ipc.IpcBuffDesc entries = context.Request.SendBuff[0];
 
-                Ryujinx.HLE.HOS.NextendoVirtualCards.Load(context.Memory.GetSpan(entries.Position, (int)entries.Size), count);
+                Ryujinx.HLE.HOS.OpenPakVirtualCards.Load(context.Memory.GetSpan(entries.Position, (int)entries.Size), count);
             }
 
             // the welcome of the page seen (4073, after its last dialog): only once from now on
-            if (vgcCommand == 4073 && !Ryujinx.HLE.HOS.NextendoVirtualCards.WelcomeSeen)
+            if (vgcCommand == 4073 && !Ryujinx.HLE.HOS.OpenPakVirtualCards.WelcomeSeen)
             {
-                Ryujinx.HLE.HOS.NextendoVirtualCards.WelcomeSeen = true;
+                Ryujinx.HLE.HOS.OpenPakVirtualCards.WelcomeSeen = true;
             }
 
             // the virtual game card ejected from this console (4038)
-            if (vgcCommand == 4038 && Ryujinx.HLE.HOS.NextendoVirtualCards.Enabled)
+            if (vgcCommand == 4038 && Ryujinx.HLE.HOS.OpenPakVirtualCards.Enabled)
             {
-                Ryujinx.HLE.HOS.NextendoVirtualCards.Eject();
+                Ryujinx.HLE.HOS.OpenPakVirtualCards.Eject();
             }
 
             MakeObject(context, new IAsyncValue(value));
@@ -310,7 +310,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
         // DeleteApplicationCompletely(nn::ncm::ApplicationId)
         public ResultCode DeleteApplicationCompletely(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] "Delete Software": the game, its update and its add-on
+            // [OpenPak, HOME Menu work] "Delete Software": the game, its update and its add-on
             // content leave the computer (to the recycle bin); the saves stay, as on a Switch.
             ulong id = context.RequestData.ReadUInt64();
             HomeMenuTitle title = HomeMenuLibrary.Find(id);
@@ -340,9 +340,9 @@ namespace Ryujinx.HLE.HOS.Services.Ns
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] "Online License Settings" of a user (User Settings): the
+        // [OpenPak, HOME Menu work] "Online License Settings" of a user (User Settings): the
         // choice is kept with the emulator data.
-        private static string OnlineLicensePath => System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "nextendo_online_license.txt");
+        private static string OnlineLicensePath => System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "openpak_online_license.txt");
 
         private StubEvent _onlineLicenseEvent;
 

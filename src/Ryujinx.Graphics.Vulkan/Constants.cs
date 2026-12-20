@@ -1,4 +1,4 @@
-namespace Ryujinx.Graphics.Vulkan
+﻿namespace Ryujinx.Graphics.Vulkan
 {
     static class Constants
     {
@@ -12,13 +12,8 @@ namespace Ryujinx.Graphics.Vulkan
         public const int MaxStorageBuffersPerStage = 16;
         public const int MaxTexturesPerStage = 64;
         public const int MaxImagesPerStage = 16;
-        // [Nextendo] Liaisons reservees (ResourceReservations) : elles prennent les premieres liaisons
-        // et decalent tous les blocs de tous les etages. Tampons de constantes : 0 (support) et 1
-        // (vertex-en-compute). Tampons de stockage : 4 (retour de transformation emule) et 3
-        // (vertex-en-compute). Textures : 2 + 32 (vertex-en-compute). Sans elles, le dernier bloc de
-        // la tessellation d'evaluation (indice d'etage 4) sortait des tableaux de DescriptorSetUpdater :
-        // bloc de constantes 17 de certains shaders de Smash Ultimate = liaison 1 + 4 * 18 + 17 = 90
-        // pour 90 cases (IndexOutOfRange dans SetUniformBuffers) ; derniere liaison possible
+        // (vertex-in-compute). Storage buffers: 4 (emulated transform feedback) and 3
+        // constant buffer 17 of some Super Smash Bros. Ultimate shaders = binding 1 + 4 * 18 + 17 = 90
         // = 2 + 4 * 18 + 17 = 91.
         public const int ReservedUniformBufferBindings = 2;
         public const int ReservedStorageBufferBindings = 4 + 3;

@@ -67,7 +67,7 @@ namespace Ryujinx.Horizon.Sdk.Sf.Cmif
 
             Result commandResult = commandHandler.Invoke(ref outHeader, ref context, inMessageRawData);
 
-            // [Nextendo] See IpcService: a slow answer is a freeze on screen.
+            // [OpenPak] See IpcService: a slow answer is a freeze on screen.
             if (System.Diagnostics.Stopwatch.GetElapsedTime(asked).TotalMilliseconds >= 120)
             {
                 Logger.Notice.Print(LogClass.KernelIpc, $"[slow] {objectName} {commandId}: {System.Diagnostics.Stopwatch.GetElapsedTime(asked).TotalMilliseconds:F0} ms");

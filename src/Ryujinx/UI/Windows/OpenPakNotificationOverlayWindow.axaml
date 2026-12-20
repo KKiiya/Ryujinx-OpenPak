@@ -1,0 +1,53 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:helpers="clr-namespace:Ryujinx.Ava.UI.Helpers"
+        xmlns:ext="using:Ryujinx.Ava.Common.Markup"
+        xmlns:models="clr-namespace:Ryujinx.Ava.UI.Models"
+        x:Class="Ryujinx.Ava.UI.Windows.OpenPakNotificationOverlayWindow"
+        Title="OpenPakNotifications">
+    
+    <Border Name="ToastPanel" Background="#FF15161A" CornerRadius="8" Padding="6">
+        <ItemsControl Name="ToastHost"
+                      HorizontalAlignment="Left"
+                      VerticalAlignment="Top">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Vertical" Spacing="6" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="models:OpenPakToastModel">
+                    <Border Background="#FF25282E" CornerRadius="8" Padding="12,10" MinWidth="256" MaxWidth="430"
+                            PointerPressed="OnToastPointerPressed">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Panel Grid.Column="0" Width="42" Height="42" VerticalAlignment="Center">
+                                <Image Width="42" Height="42" Stretch="UniformToFill"
+                                       Source="{Binding Image, Converter={x:Static helpers:BitmapArrayValueConverter.Instance}}">
+                                    <Image.Clip>
+                                        <EllipseGeometry Rect="0,0,42,42" />
+                                    </Image.Clip>
+                                </Image>
+                                <Ellipse Width="42" Height="42" Stroke="#40FFFFFF" StrokeThickness="1" />
+                            </Panel>
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="13"
+                                           Foreground="White" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Text}" FontSize="12"
+                                           Foreground="#E5E5E5" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0"
+                                            IsVisible="{Binding HasActions}">
+                                    <Button Classes="accept" Tag="{Binding}" MinWidth="88"
+                                            Background="#FF2E9E4E" Foreground="White"
+                                            Content="{ext:Locale Dialog_OpenPak_GameInviteAccept}" />
+                                    <Button Classes="decline" Tag="{Binding}" MinWidth="88"
+                                            Background="#FF4A4D55" Foreground="White"
+                                            Content="{ext:Locale Dialog_OpenPak_GameInviteDecline}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </Border>
+</Window>

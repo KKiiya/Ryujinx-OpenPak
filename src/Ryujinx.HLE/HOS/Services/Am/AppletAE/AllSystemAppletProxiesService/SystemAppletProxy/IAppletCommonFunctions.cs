@@ -2,7 +2,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
 {
     class IAppletCommonFunctions : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(51)] // 8.0.0+
         // GetHomeButtonDoubleClickEnabled() -> bool
         public ResultCode GetHomeButtonDoubleClickEnabled(ServiceCtx context)
@@ -22,7 +22,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
         [CommandCmif(350)]
         // Called by the HOME Menu at start on some machines, with a 32-bit value (15 seen in a
         // player's log), nothing given back: accepted (it used to stop the emulator).
-        public ResultCode NextendoCommand350(ServiceCtx context)
+        public ResultCode OpenPakCommand350(ServiceCtx context)
         {
             uint value = context.RequestData.BaseStream.Length - context.RequestData.BaseStream.Position >= 4 ? context.RequestData.ReadUInt32() : 0;
 

@@ -40,6 +40,17 @@ namespace Ryujinx.Graphics.GAL.Multithreading.Resources
             _renderer.QueueCommand();
         }
 
+        public unsafe void CopyTo(ITexture destination, System.ReadOnlySpan<TextureCopySlice> slices)
+        {
+            if (slices.IsEmpty)
+            {
+                return;
+            }
+
+            _renderer.New<TextureCopyToSliceBatchCommand>()->Set(Ref(this), Ref((ThreadedTexture)destination), _renderer.CopySpan(slices));
+            _renderer.QueueCommand();
+        }
+
         public unsafe void CopyTo(ITexture destination, Extents2D srcRegion, Extents2D dstRegion, bool linearFilter)
         {
             ThreadedTexture dest = (ThreadedTexture)destination;

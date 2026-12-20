@@ -8,7 +8,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
 {
     class IDisplayController : IpcService
     {
-        // [Nextendo, HOME Menu work] No capture of the screen is kept.
+        // [OpenPak, HOME Menu work] No capture of the screen is kept.
         [CommandCmif(5)]
         // GetLastForegroundCaptureImageEx(buffer<bytes, 6>) -> bool
         public ResultCode GetLastForegroundCaptureImageEx(ServiceCtx context)
@@ -134,7 +134,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
 
             return ResultCode.Success;
         }
-        // [Nextendo, HOME Menu work] The captures as slots of the shared frame buffer pool: what
+        // [OpenPak, HOME Menu work] The captures as slots of the shared frame buffer pool: what
         // an applet draws, blurred, behind its own window.
         private ResultCode AcquireCaptureSharedBuffer(ServiceCtx context, int captureIndex)
         {

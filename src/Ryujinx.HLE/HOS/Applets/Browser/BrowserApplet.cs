@@ -63,7 +63,6 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 return ResultCode.Success;
             }
 
-            // Lobby web page (ShimKind.Lobby) — Splatoon 2 opens this from a PRIVATE BATTLE lobby
             // via nn::web::ShowLobbyPage. That SDK path does StartLibraryApplet -> JoinLibraryApplet
             // -> GetLibraryAppletExitReason -> PopFromOutChannel, and ASSERTS the applet output is
             // exactly 0x1010 bytes (sizeof nn::web::LobbyPageReturnValue). The generic web responses
@@ -74,7 +73,6 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             if (_shimKind == ShimKind.Lobby)
             {
                 // NSO Online Lounge web page (ShimKind.Lobby). Splatoon 2 opens this when VOICE CHAT
-                // is turned ON (the "the smartphone app is required for voice chat" page) — it is NOT
                 // part of the normal private-battle flow (with voice chat OFF, S2 never launches it
                 // and the in-game salon holds fine). We can't render Nintendo's lounge web UI, so just
                 // return a valid, correctly-sized (0x1010) LobbyPageReturnValue and complete normally,
@@ -86,14 +84,8 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 // Tell the user WHY this happens instead of silently dropping them: the NSO voice-chat
                 // lounge needs the Nintendo Switch Online phone app, which isn't available here.
                 _system?.Device?.UIHandler?.DisplayMessageDialog(
-                    "Nextendo — Chat vocal indisponible / Voice chat unavailable",
-                    "Le chat vocal de Splatoon 2 passe par l'application Nintendo Switch Online (téléphone), "
-                    + "qui n'est pas disponible ici.\n\n"
-                    + "Reviens en arrière et DÉSACTIVE le chat vocal dans Splatoon 2, puis relance ta partie "
-                    + "privée — elle fonctionnera normalement.\n\n"
-                    + "------------------------------------------------------------\n\n"
-                    + "Splatoon 2 voice chat requires the Nintendo Switch Online phone app, which isn't "
-                    + "available here.\n\n"
+                    "OpenPak - Voice chat unavailable",
+                    "Splatoon 2 voice chat requires the Nintendo Switch Online phone app, which isn't available here.\n\n"
                     + "Go back and TURN OFF voice chat in Splatoon 2, then start your private battle again.");
 
                 _normalSession.Push(new byte[0x1010]);
@@ -105,7 +97,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             // eShop button redirect: games open the "Shop" shim when the user taps the
             // eShop icon. Ryujinx has no real shop, so instead of the no-op stub we open a
             // configurable URL in the host's default browser. Edit "eshop_url.txt" next to
-            // Ryujinx.exe to point it anywhere (Nextendo, your own store, or any URL).
+            // Ryujinx.exe to point it anywhere (OpenPak, your own store, or any URL).
             if (_shimKind == ShimKind.Shop)
             {
                 OpenNintendoStore(_system);
@@ -136,7 +128,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
         }
 
         /// <summary>
-        /// [Nextendo] The eShop: the store of the Nintendo website (where games are bought), in
+        /// [OpenPak] The eShop: the store of the Nintendo website (where games are bought), in
         /// the language of the console, in the computer's browser. "eshop_url.txt" next to
         /// Ryujinx.exe gives another address.
         /// </summary>
@@ -171,7 +163,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             }
         }
 
-        // [Nextendo] The eShop button opens the store of the Nintendo website, in the language of
+        // [OpenPak] The eShop button opens the store of the Nintendo website, in the language of
         // the console.
         private static string NintendoStoreUrl(long languageCode)
         {

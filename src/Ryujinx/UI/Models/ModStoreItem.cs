@@ -4,7 +4,7 @@ using Ryujinx.Ava.Common.Locale;
 
 namespace Ryujinx.Ava.UI.Models
 {
-    // [Nextendo] One mod from GameBanana shown in the Mod Store grid. The store lists
+    // [OpenPak] One mod from GameBanana shown in the Mod Store grid. The store lists
     // client-side / cosmetic mods pulled live from the GameBanana API (apiv11) for the
     // selected game, with a thumbnail, and installs the mod's archive into the game's
     // local mod folder under gb_<ModId>/.
@@ -26,7 +26,7 @@ namespace Ryujinx.Ava.UI.Models
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(FavoriteGlyph))]
-        private bool _favorited; // synced to the Nextendo account (heart button)
+        private bool _favorited; // synced to the OpenPak account (heart button)
 
         public string FavoriteGlyph => Favorited ? "♥" : "♡";
 
@@ -39,7 +39,7 @@ namespace Ryujinx.Ava.UI.Models
             get
             {
                 string cat = string.IsNullOrWhiteSpace(Category) ? "" : Category;
-                string by = string.IsNullOrWhiteSpace(Author) ? "" : LocaleManager.GetFormatted(LocaleKeys.Dialog_Nextendo_ModStoreByAuthorFormat, Author);
+                string by = string.IsNullOrWhiteSpace(Author) ? "" : LocaleManager.GetFormatted(LocaleKeys.Dialog_OpenPak_ModStoreByAuthorFormat, Author);
                 string sep = cat.Length > 0 && by.Length > 0 ? "  ·  " : "";
                 return cat + sep + by;
             }
@@ -48,7 +48,7 @@ namespace Ryujinx.Ava.UI.Models
         public string StatsText => $"♥ {Likes}   ·   👁 {Views}" + (string.IsNullOrWhiteSpace(Version) ? "" : $"   ·   v{Version}");
     }
 
-    // [Nextendo] A GameBanana mod category, used for the filter chips.
+    // [OpenPak] A GameBanana mod category, used for the filter chips.
     public partial class ModCategory : ObservableObject
     {
         public long Id { get; init; }            // GameBanana category _idRow (0 = "All")

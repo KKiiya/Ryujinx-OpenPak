@@ -762,6 +762,12 @@ namespace Ryujinx.Graphics.Gpu.Shader
 
                 foreach (KeyValuePair<TextureKey, Box<TextureSpecializationState>> kv in _allTextures)
                 {
+                    if (kv.Value == null ||
+                        (kv.Value.Value.QueriedFlags & QueriedTextureStateFlags.CoordNormalized) == 0)
+                    {
+                        continue;
+                    }
+
                     TextureKey textureKey = kv.Key;
 
                     (int textureBufferIndex, int samplerBufferIndex) = TextureHandle.UnpackSlots(textureKey.CbufSlot, poolState.TextureBufferIndex);

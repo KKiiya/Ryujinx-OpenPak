@@ -34,7 +34,7 @@ namespace Ryujinx.Horizon.Ovln.Ipc
             }
         }
 
-        // [Nextendo, HOME Menu work] A notification for this receiver: kept, and the event signalled.
+        // [OpenPak, HOME Menu work] A notification for this receiver: kept, and the event signalled.
         public void Push(byte[] message, bool front)
         {
             lock (_messages)

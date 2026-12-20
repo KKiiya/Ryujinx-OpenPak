@@ -20,5 +20,23 @@ namespace Ryujinx.HLE.HOS.Services.Nim.Ntc
 
             return ResultCode.Success;
         }
+
+        [CommandCmif(100)]
+        // SuspendAutonomicTimeCorrection()
+        public ResultCode SuspendAutonomicTimeCorrection(ServiceCtx context)
+        {
+            Logger.Stub?.PrintStub(LogClass.ServiceNtc);
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(101)]
+        // ResumeAutonomicTimeCorrection()
+        public ResultCode ResumeAutonomicTimeCorrection(ServiceCtx context)
+        {
+            Logger.Stub?.PrintStub(LogClass.ServiceNtc);
+
+            return ResultCode.Success;
+        }
     }
 }

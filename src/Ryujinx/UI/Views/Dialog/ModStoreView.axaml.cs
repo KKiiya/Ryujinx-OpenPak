@@ -24,17 +24,14 @@ namespace Ryujinx.Ava.UI.Views.Dialog
             {
                 PrimaryButtonText = string.Empty,
                 SecondaryButtonText = string.Empty,
-                CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ModStoreClose],
+                CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ModStoreClose],
                 Content = new ModStoreView
                 {
                     ViewModel = new ModStoreViewModel(titleId, titleName),
                 },
-                Title = LocaleManager.GetFormatted(LocaleKeys.Dialog_Nextendo_ModStoreTitleFormat, titleName),
+                Title = LocaleManager.GetFormatted(LocaleKeys.Dialog_OpenPak_ModStoreTitleFormat, titleName),
             };
 
-            // La largeur/hauteur max par défaut d'un ContentDialog (548 px de large) rognait cette
-            // grille des DEUX côtés et poussait le bouton Fermer hors écran. On les élargit pour ce
-            // dialog (un bouton Fermer NATIF est aussi ajouté ci-dessus, toujours accessible).
             contentDialog.Resources["ContentDialogMaxWidth"] = 980.0;
             contentDialog.Resources["ContentDialogMaxHeight"] = 940.0;
 
@@ -109,7 +106,5 @@ namespace Ryujinx.Ava.UI.Views.Dialog
             }
         }
 
-        // Le bouton "Fermer" natif du ContentDialog (CloseButtonText) gère la fermeture — toujours
-        // accessible même si la mise en page interne débordait.
     }
 }

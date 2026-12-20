@@ -59,17 +59,17 @@ jobs:
 
       - name: Bake server addresses + client identity + stamp version
         env:
-          NEXTENDO_SERVER_IP: ${{ secrets.NEXTENDO_SERVER_IP }}
-          NEXTENDO_NAT_IP: ${{ secrets.NEXTENDO_NAT_IP }}
-          NEXTENDO_OFFICIAL_CLIENT_ID: ${{ secrets.NEXTENDO_OFFICIAL_CLIENT_ID }}
+          OPENPAK_SERVER_IP: ${{ secrets.OPENPAK_SERVER_IP }}
+          OPENPAK_NAT_IP: ${{ secrets.OPENPAK_NAT_IP }}
+          OPENPAK_OFFICIAL_CLIENT_ID: ${{ secrets.OPENPAK_OFFICIAL_CLIENT_ID }}
         run: |
-          if [ -z "$NEXTENDO_SERVER_IP" ] || [ -z "$NEXTENDO_NAT_IP" ]; then
-            echo "::error::NEXTENDO_SERVER_IP / NEXTENDO_NAT_IP secrets are not set"; exit 1
+          if [ -z "$OPENPAK_SERVER_IP" ] || [ -z "$OPENPAK_NAT_IP" ]; then
+            echo "::error::OPENPAK_SERVER_IP / OPENPAK_NAT_IP secrets are not set"; exit 1
           fi
-          if [ -z "$NEXTENDO_OFFICIAL_CLIENT_ID" ]; then
-            echo "::error::NEXTENDO_OFFICIAL_CLIENT_ID secret is not set — the app would fail to compile (NextendoAppSecrets is gitignored, never checked out) or connect (closed-API gate rejects an unregistered client_id)"; exit 1
+          if [ -z "$OPENPAK_OFFICIAL_CLIENT_ID" ]; then
+            echo "::error::OPENPAK_OFFICIAL_CLIENT_ID secret is not set — the app would fail to compile (OpenPakAppSecrets is gitignored, never checked out) or connect (closed-API gate rejects an unregistered client_id)"; exit 1
           fi
-          python3 distribution/nextendo/bake_release.py "${{ steps.ver.outputs.version }}" "${{ github.sha }}"
+          python3 distribution/openpak/bake_release.py "${{ steps.ver.outputs.version }}" "${{ github.sha }}"
 
       - name: Build universal macOS .app
         run: |
@@ -86,7 +86,7 @@ jobs:
           if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then
             echo "::error::macOS build produced no artifact"; ls -la macos_out || true; exit 1
           fi
-          DST="Ryujinx-Nextendo-${{ steps.ver.outputs.version }}-macos_universal.tar.gz"
+          DST="Ryujinx-OpenPak-${{ steps.ver.outputs.version }}-macos_universal.tar.gz"
           mv "$SRC" "$DST"
           echo "file=$DST" >> "$GITHUB_OUTPUT"
           ls -la "$DST"
@@ -100,13 +100,13 @@ jobs:
 
       - name: Upload arch-named copies for the built-in updater
         # Installed builds up to 1.9.5 take a macOS asset only when its name carries x64 or arm64
-        # (Updater.Nextendo.cs FindPlatformAsset), and the universal bundle carries neither: without
+        # (Updater.OpenPak.cs FindPlatformAsset), and the universal bundle carries neither: without
         # these copies a Mac already installed never sees the release. Same file under both names.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           SRC="${{ steps.art.outputs.file }}"
-          BASE="Ryujinx-Nextendo-${{ steps.ver.outputs.version }}-macos"
+          BASE="Ryujinx-OpenPak-${{ steps.ver.outputs.version }}-macos"
           cp "$SRC" "$BASE-arm64.tar.gz"
           cp "$SRC" "$BASE-x64.tar.gz"
           gh release upload "${{ steps.ver.outputs.tag }}" "$BASE-arm64.tar.gz" "$BASE-x64.tar.gz" \

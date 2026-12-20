@@ -140,7 +140,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
                 Logger.Stub?.PrintStub(LogClass.ServiceAcc, new { isNetworkServiceAccountRequired });
             }
 
-            // [Nextendo, HOME Menu work] With several users, nobody is picked: the HOME Menu then asks
+            // [OpenPak, HOME Menu work] With several users, nobody is picked: the HOME Menu then asks
             // who plays (PlayerSelect) before it starts the game, like a Switch.
             if (Ryujinx.HLE.HOS.HomeMenuStatus.Running && context.Device.System.AccountManager.GetUserCount() > 1)
             {

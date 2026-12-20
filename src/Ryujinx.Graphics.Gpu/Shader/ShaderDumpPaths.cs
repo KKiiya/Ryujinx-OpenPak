@@ -34,7 +34,6 @@ namespace Ryujinx.Graphics.Gpu.Shader
         }
 
         /// <summary>
-        /// Prepends the shader paths on the program source, as a comment.
         /// </summary>
         /// <param name="program">Program to prepend into</param>
         public void Prepend(ShaderProgram program)

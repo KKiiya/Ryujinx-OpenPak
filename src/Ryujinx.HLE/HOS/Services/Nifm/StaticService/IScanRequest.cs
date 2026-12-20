@@ -5,7 +5,7 @@ using System;
 
 namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
 {
-    // [Nextendo, HOME Menu work] A wireless scan, asked by the Internet settings. The emulator
+    // [OpenPak, HOME Menu work] A wireless scan, asked by the Internet settings. The emulator
     // has no radio of its own: the scan is over at once, and the network the computer is on is
     // the one listed.
     class IScanRequest : IpcService

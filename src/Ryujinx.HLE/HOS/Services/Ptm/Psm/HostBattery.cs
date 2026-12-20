@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Ryujinx.HLE.HOS.Services.Ptm.Psm
 {
     /// <summary>
-    /// [Nextendo, HOME Menu work] The battery of the computer, shown as the console's own.
+    /// [OpenPak, HOME Menu work] The battery of the computer, shown as the console's own.
     /// A computer without one (or a system this is not read on) is a console on its charger
     /// at 100 %.
     /// </summary>

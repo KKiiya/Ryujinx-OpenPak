@@ -366,12 +366,15 @@ namespace Ryujinx.Graphics.Gpu.Image
         /// <returns>True if all bound textures match the current shader specialization state, false otherwise</returns>
         public bool CommitGraphicsBindings(ShaderSpecializationState specState, out bool scaleMismatch)
         {
+            long commitStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _texturePoolCache.Tick();
             _samplerPoolCache.Tick();
 
             bool result = _gpBindingsManager.CommitBindings(specState);
 
             scaleMismatch = UpdateRenderTargets();
+
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotTexCommit, System.Diagnostics.Stopwatch.GetTimestamp() - commitStart);
 
             return result;
         }
@@ -509,6 +512,21 @@ namespace Ryujinx.Graphics.Gpu.Image
             _rtHostDs = _rtDepthStencil?.HostTexture;
 
             _context.Renderer.Pipeline.SetRenderTargets(_rtHostColors, _rtHostDs);
+        }
+
+        /// <summary>
+        /// Marks all currently bound render target textures as modified by a draw or clear.
+        /// </summary>
+        public void NotifyRenderTargetsModified()
+        {
+            Texture dsTexture = _rtDepthStencil;
+
+            dsTexture?.Group.NotifyModified();
+
+            for (int index = 0; index < _rtColors.Length; index++)
+            {
+                _rtColors[index]?.Group.NotifyModified();
+            }
         }
 
         /// <summary>

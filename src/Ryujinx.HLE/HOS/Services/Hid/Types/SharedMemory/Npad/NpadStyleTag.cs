@@ -44,7 +44,6 @@ namespace Ryujinx.HLE.HOS.Services.Hid.Types.SharedMemory.Npad
         Gc = 1 << 5,
 
         /// <summary>
-        /// Poké Ball Plus controller.
         /// </summary>
         Palma = 1 << 6,
 

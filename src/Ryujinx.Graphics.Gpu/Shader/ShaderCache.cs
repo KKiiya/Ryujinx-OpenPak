@@ -1,4 +1,5 @@
 using Ryujinx.Common.Configuration;
+using Ryujinx.Common.Diagnostics;
 using Ryujinx.Common.Logging;
 using Ryujinx.Common.Memory;
 using Ryujinx.Graphics.GAL;
@@ -11,6 +12,7 @@ using Ryujinx.Graphics.Shader;
 using Ryujinx.Graphics.Shader.Translation;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 
@@ -79,6 +81,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
         private readonly ShaderCacheHashTable _graphicsShaderCache;
         private readonly DiskCacheHostStorage _diskCacheHostStorage;
         private readonly BackgroundDiskCacheWriter _cacheWriter;
+        private readonly string _cacheId;
 
         /// <summary>
         /// Event for signalling shader cache loading progress.
@@ -102,11 +105,14 @@ namespace Ryujinx.Graphics.Gpu.Shader
 
             _programsToSaveQueue = new Queue<ProgramToSave>();
 
-            string diskCacheTitleId = GetDiskCachePath(titleId);
+            _cacheId = GetDiskCacheId(titleId);
+            string diskCacheTitleId = _cacheId != null
+                ? Path.Combine(AppDataManager.GamesDirPath, _cacheId, "cache", "shader")
+                : null;
 
             _computeShaderCache = new ComputeShaderCacheHashTable();
             _graphicsShaderCache = new ShaderCacheHashTable();
-            _diskCacheHostStorage = new DiskCacheHostStorage(diskCacheTitleId);
+            _diskCacheHostStorage = new DiskCacheHostStorage(diskCacheTitleId, _cacheId);
 
             if (_diskCacheHostStorage.CacheEnabled)
             {
@@ -115,21 +121,21 @@ namespace Ryujinx.Graphics.Gpu.Shader
         }
 
         /// <summary>
-        /// Gets the path where the disk cache for the current application is stored.
+        /// Gets the identifier of the disk cache for the current application.
         /// </summary>
         /// <remarks>
-        /// [Nextendo] Each process with its own program's cache: GraphicsConfig.TitleId is the last
+        /// [OpenPak] Each process with its own program's cache: GraphicsConfig.TitleId is the last
         /// application loaded, so a process started right after a game (the overlay applet, when a
         /// game is launched from the HOME Menu) took the game's cache, and both wrote the same files
         /// at once: the game then read wrong shaders (wrong colours, broken ink in Splatoon 3).
         /// GraphicsConfig.TitleId null still turns the cache off (homebrew).
         /// </remarks>
-        private static string GetDiskCachePath(string titleId)
+        private static string GetDiskCacheId(string titleId)
         {
             string id = titleId ?? GraphicsConfig.TitleId;
 
             return GraphicsConfig.EnableShaderCache && GraphicsConfig.TitleId != null && !string.IsNullOrEmpty(id)
-                ? Path.Combine(AppDataManager.GamesDirPath, id.ToLower(), "cache", "shader")
+                ? id.ToLowerInvariant()
                 : null;
         }
 
@@ -166,7 +172,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
         /// <param name="cancellationToken">Cancellation token to cancel the shader cache initialization process</param>
         internal void Initialize(CancellationToken cancellationToken)
         {
-            // [Nextendo] once per process: a game started from the HOME Menu is initialized after
+            // [OpenPak] once per process: a game started from the HOME Menu is initialized after
             // the start-up pass, and must never load its cache twice
             if (Interlocked.Exchange(ref _initialized, 1) != 0)
             {
@@ -181,7 +187,8 @@ namespace Ryujinx.Graphics.Gpu.Shader
                     _computeShaderCache,
                     _diskCacheHostStorage,
                     ShaderCacheStateUpdate,
-                    cancellationToken);
+                    cancellationToken,
+                    _cacheId);
 
                 loader.LoadShaders();
 
@@ -223,7 +230,12 @@ namespace Ryujinx.Graphics.Gpu.Shader
             GpuChannelComputeState computeState,
             ulong gpuVa)
         {
-            if (_cpPrograms.TryGetValue(gpuVa, out CachedShaderProgram cpShader) && IsShaderEqual(channel, poolState, computeState, cpShader, gpuVa))
+            bool hasCachedCompute = _cpPrograms.TryGetValue(gpuVa, out CachedShaderProgram cpShader);
+            long computeHitStart = Stopwatch.GetTimestamp();
+            bool computeCacheHit = hasCachedCompute && IsShaderEqual(channel, poolState, computeState, cpShader, gpuVa);
+            RuntimeDiagnostics.RecordGpuTiming(RuntimeDiagnostics.GpuSlotComputeHit, Stopwatch.GetTimestamp() - computeHitStart);
+
+            if (computeCacheHit)
             {
                 return cpShader;
             }
@@ -233,6 +245,8 @@ namespace Ryujinx.Graphics.Gpu.Shader
                 _cpPrograms[gpuVa] = cpShader;
                 return cpShader;
             }
+
+            long startTimestamp = Stopwatch.GetTimestamp();
 
             ShaderSpecializationState specState = new(ref computeState);
             GpuAccessorState gpuAccessorState = new(samplerPoolMaximumId, poolState, computeState, default, specState);
@@ -244,6 +258,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
 
             ShaderSource[] shaderSourcesArray = new ShaderSource[] { CreateShaderSource(translatedShader.Program) };
             ShaderInfo info = ShaderInfoBuilder.BuildForCompute(_context, translatedShader.Program.Info);
+            info.PipelineCacheTag = _cacheId;
             IProgram hostProgram = _context.Renderer.CreateProgram(shaderSourcesArray, info);
 
             cpShader = new CachedShaderProgram(hostProgram, specState, translatedShader.Shader);
@@ -251,6 +266,8 @@ namespace Ryujinx.Graphics.Gpu.Shader
             _computeShaderCache.Add(cpShader);
             EnqueueProgramToSave(cpShader, hostProgram, shaderSourcesArray);
             _cpPrograms[gpuVa] = cpShader;
+
+            RuntimeDiagnostics.RecordShaderProgram(Stopwatch.GetTimestamp() - startTimestamp);
 
             return cpShader;
         }
@@ -330,16 +347,30 @@ namespace Ryujinx.Graphics.Gpu.Shader
             ref GpuChannelGraphicsState graphicsState,
             ShaderAddresses addresses)
         {
-            if (_gpPrograms.TryGetValue(addresses, out CachedShaderProgram gpShaders) && IsShaderEqual(channel, ref poolState, ref graphicsState, gpShaders, addresses))
+            long getStart = Stopwatch.GetTimestamp();
+            bool hasCachedProgram = _gpPrograms.TryGetValue(addresses, out CachedShaderProgram gpShaders);
+            long hitStart = Stopwatch.GetTimestamp();
+            bool cacheHit = hasCachedProgram && IsShaderEqual(channel, ref poolState, ref graphicsState, gpShaders, addresses);
+            RuntimeDiagnostics.RecordGpuTiming(RuntimeDiagnostics.GpuSlotShaderHitCheck, Stopwatch.GetTimestamp() - hitStart);
+
+            if (cacheHit)
             {
+                RuntimeDiagnostics.RecordGpuTiming(RuntimeDiagnostics.GpuSlotShaderGet, Stopwatch.GetTimestamp() - getStart);
                 return gpShaders;
             }
 
-            if (_graphicsShaderCache.TryFind(channel, ref poolState, ref graphicsState, addresses, out gpShaders, out CachedGraphicsGuestCode cachedGuestCode))
+            long tryFindStart = Stopwatch.GetTimestamp();
+            bool found = _graphicsShaderCache.TryFind(channel, ref poolState, ref graphicsState, addresses, out gpShaders, out CachedGraphicsGuestCode cachedGuestCode);
+            RuntimeDiagnostics.RecordGpuTiming(RuntimeDiagnostics.GpuSlotShaderTryFind, Stopwatch.GetTimestamp() - tryFindStart);
+
+            if (found)
             {
                 _gpPrograms[addresses] = gpShaders;
+                RuntimeDiagnostics.RecordGpuTiming(RuntimeDiagnostics.GpuSlotShaderGet, Stopwatch.GetTimestamp() - getStart);
                 return gpShaders;
             }
+
+            long startTimestamp = Stopwatch.GetTimestamp();
 
             TransformFeedbackDescriptor[] transformFeedbackDescriptors = GetTransformFeedbackDescriptors(ref state);
 
@@ -478,6 +509,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
             ShaderSource[] shaderSourcesArray = shaderSources.ToArray();
 
             ShaderInfo info = infoBuilder.Build(pipeline);
+            info.PipelineCacheTag = _cacheId;
 
             IProgram hostProgram = _context.Renderer.CreateProgram(shaderSourcesArray, info);
 
@@ -492,6 +524,9 @@ namespace Ryujinx.Graphics.Gpu.Shader
             }
 
             _gpPrograms[addresses] = gpShaders;
+
+            RuntimeDiagnostics.RecordShaderProgram(Stopwatch.GetTimestamp() - startTimestamp);
+            RuntimeDiagnostics.RecordGpuTiming(RuntimeDiagnostics.GpuSlotShaderGet, Stopwatch.GetTimestamp() - getStart);
 
             return gpShaders;
         }
@@ -554,6 +589,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
         {
             ShaderSource source = new(program.Code, program.BinaryCode, ShaderStage.Compute, program.Language);
             ShaderInfo info = ShaderInfoBuilder.BuildForVertexAsCompute(_context, program.Info, tfEnabled);
+            info.PipelineCacheTag = _cacheId;
 
             return new(_context.Renderer.CreateProgram(new[] { source }, info), program.Info, context.GetResourceReservations());
         }
@@ -879,6 +915,11 @@ namespace Ryujinx.Graphics.Gpu.Shader
             }
 
             _cacheWriter?.Dispose();
+
+            if (_cacheId != null)
+            {
+                _context.Renderer.FlushPipelineCache(_cacheId);
+            }
         }
     }
 }

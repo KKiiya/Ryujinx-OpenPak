@@ -23,13 +23,6 @@ namespace Ryujinx.HLE.HOS.Services
         // Must be the maximum value used by services (highest one know is the one used by nvservices = 0x8000).
         // Having a size that is too low will cause failures as data copy will fail if the receiving buffer is
         // not large enough.
-        // [Nextendo] Releve de 0x8000 a 0xF000 (le maximum que le champ de taille 16 bits du tampon de
-        // pointeurs HIPC sait exprimer). Un client NPLN ouvre de nombreux flux simultanes (presence, amis,
-        // catalogue, salon) ; ses requetes a tampons de pointeurs debordaient la liste de reception de 32 Ko
-        // -> KServerSession renvoyait OutOfResource -> le SendSyncRequest du fil reseau du jeu echouait et le
-        // jeu plantait a l'entree du hall. Le tas serveur de 2 Mo (SetHeapSize 0x200000) loge sans peine la
-        // region agrandie. Si 60 Ko deborde encore, la requete demande plus de 64 Ko, ce que HIPC ne peut pas
-        // exprimer : elle ne peut alors pas etre servie ici.
         private const int PointerBufferSize = 0xF000;
 
         private static uint[] DefaultCapabilities => [
@@ -61,7 +54,7 @@ namespace Ryujinx.HLE.HOS.Services
         private readonly RecyclableMemoryStream _responseDataStream;
         private readonly BinaryWriter _responseDataWriter;
 
-        // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+        // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
         // A Bsd Poll that would block registers itself here instead of busy-looping on the single
         // server thread. The loop re-checks these between requests and replies only when an fd is
         // genuinely ready or the (finite) deadline elapses. Only ever populated by Bsd Poll, so all
@@ -74,17 +67,12 @@ namespace Ryujinx.HLE.HOS.Services
             public long DeadlineMs;
             public IpcMessage Response;  // finalized response, set when the poll becomes ready/timed out
 
-            // [Nextendo] Copie du tableau pollfd : la re-verification lit les descripteurs ICI, pas dans la
-            // region de pointeurs invitee partagee, qu'un IPC bsd ulterieur a deja reutilisee entre-temps.
             public byte[] InputSnapshot;
         }
 
         private readonly List<DeferredPoll> _deferredPolls = new();
         private readonly object _deferredPollsLock = new();
 
-        // [Nextendo] Adresse du tas de tampons de pointeurs du serveur, conservee pour que la passe de
-        // reponse des sondages differes puisse re-publier le descripteur de liste de reception qu'elle
-        // ecrase dans le TLS (voir RearmReceiveList).
         private ulong _heapAddr;
 
         private int _isDisposed = 0;
@@ -107,7 +95,7 @@ namespace Ryujinx.HLE.HOS.Services
             Name = name;
             SmObjectFactory = smObjectFactory;
 
-            // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+            // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
             // Only the Bsd server defers polls, so only it subscribes to eventfd writes. This wakes the
             // loop so a deferred poll waiting on that eventfd is re-checked promptly.
             if (name == "Bsd")
@@ -185,7 +173,7 @@ namespace Ryujinx.HLE.HOS.Services
             _wakeEvent.WritableEvent.Signal();
         }
 
-        // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+        // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
         // Wake the server loop from external (possibly foreign) threads. Only signals a KEvent; never
         // touches the deferred list. Null-safe before the loop has created _wakeEvent.
         public void SignalWake()
@@ -316,23 +304,11 @@ namespace Ryujinx.HLE.HOS.Services
                     }
                 }
 
-                // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+                // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
                 // If there are deferred polls outstanding, wake periodically even with no IPC so we can
                 // re-check readiness/deadlines. When none are outstanding the timeout is -1, i.e. EXACTLY
                 // the original behavior for every other server and for Bsd when idle.
                 //
-                // [Nextendo] 50 ms -> 1 ms. Rien ne signale cette boucle quand un socket HOTE devient
-                // lisible : le sondage differe n'apprend l'arrivee d'octets que sur ce minuteur, qui etait
-                // donc l'horloge d'aller-retour de tout le transport gRPC. Mesure sur une session de test :
-                // 10 043 des 10 587 allers-retours Send->Recv tombaient dans la tranche 50-54 ms (moyenne
-                // 50,4 ms) alors que le temps reseau reel est de 6 ms — c'est un quantificateur, pas une
-                // distribution de latence. Cela plafonne la boucle d'evenements HTTP/2 a 19,8 iterations par
-                // seconde : le hall mettait des minutes a charger, brassait 1,3 Mo de trames de controle en
-                // 10 min sans qu'un seul appel applicatif n'aboutisse, et finissait en erreur de
-                // communication. A 1 ms le reveil passe sous le temps reseau et le transport redevient limite
-                // par le reseau. Toujours restreint aux sondages differes : seul le sondage gRPC/NPLN l'arme,
-                // les titres NEX (MK8 / Splatoon 2 / SSBU / ACNH) ne different jamais et gardent
-                // loopTimeout = -1, soit le comportement d'origine au bit pres.
                 long loopTimeout = -1;
                 lock (_deferredPollsLock)
                 {
@@ -399,7 +375,7 @@ namespace Ryujinx.HLE.HOS.Services
                             _wakeEvent.WritableEvent.Clear();
                         }
                     }
-                    // [Nextendo] A session whose client is gone is dropped on every server, not only on sm:
+                    // [OpenPak] A session whose client is gone is dropped on every server, not only on sm:
                     // with programs that start and end next to the HOME Menu, a closed session left in the
                     // list answered every wait at once, for ever, and the server stopped hearing the others.
                     else if (rc == KernelResult.PortRemoteClosed && signaledIndex >= portHandleCount + 1)
@@ -412,7 +388,7 @@ namespace Ryujinx.HLE.HOS.Services
                     _selfProcess.CpuMemory.Write(messagePtr + 0x8, heapAddr | ((ulong)PointerBufferSize << 48));
                 }
 
-                // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+                // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
                 // Re-check any deferred polls now (between requests, on _selfThread, so the shared
                 // request/response streams are free). Replies to any that became ready or timed out.
                 // No-op (and no allocation/locking cost beyond an empty-list check) for other servers.
@@ -430,7 +406,7 @@ namespace Ryujinx.HLE.HOS.Services
 
             if (RemoveSessionObj(serverSessionHandle, out IpcService session))
             {
-                // [Nextendo] The objects opened through that session go with it (a save data file
+                // [OpenPak] The objects opened through that session go with it (a save data file
                 // system left open by a killed applet stayed locked for the next one).
                 try
                 {
@@ -443,6 +419,11 @@ namespace Ryujinx.HLE.HOS.Services
 
                 (session as IDisposable)?.Dispose();
             }
+        }
+
+        private KProcess GetClientProcess(int serverSessionHandle)
+        {
+            return _selfProcess.HandleTable.GetObject<KServerSession>(serverSessionHandle)?.ClientProcess;
         }
 
         private bool Process(int serverSessionHandle, ulong recvListAddr)
@@ -503,13 +484,14 @@ namespace Ryujinx.HLE.HOS.Services
                     _requestDataReader,
                     _responseDataWriter)
                 {
+                    ClientProcess = GetClientProcess(serverSessionHandle),
                     OutputPointerBufferAddress = recvListAddr,
                     OutputPointerBufferSize = PointerBufferSize,
                 };
 
                 GetSessionObj(serverSessionHandle).CallCmifMethod(context);
 
-                // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+                // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
                 // The Bsd Poll handler decided it would block. Register the request to be re-checked by
                 // the loop and DO NOT reply now: this frees the single Bsd thread to process the
                 // eventfd Write IPC that will eventually make this poll ready.
@@ -527,14 +509,6 @@ namespace Ryujinx.HLE.HOS.Services
                         });
                     }
 
-                    // [Nextendo] Differer saute l'ecriture de la reponse dans le TLS, plus bas, et c'est
-                    // precisement cette ecriture qui re-publie normalement le descripteur de liste de
-                    // reception du serveur (GetStream y encode recvListAddr | PointerBufferSize << 48). Sans
-                    // elle, le TLS contient encore la requete qu'on vient de consommer : la PROCHAINE requete
-                    // porteuse de tampons de pointeurs trouve slotAddr=0 et le noyau echoue sa copie avec
-                    // OutOfResource. Or cette requete suivante est elle-meme un sondage gRPC (la seule
-                    // commande bsd a tampon de reception ici), donc l'echec tuait la boucle de sondage et
-                    // faisait tomber la session TLS du jeu. On re-arme explicitement.
                     RearmReceiveList();
 
                     // Skip the response-to-TLS write below and don't reply.
@@ -546,7 +520,7 @@ namespace Ryujinx.HLE.HOS.Services
             else if (request.Type is IpcMessageType.CmifControl or
                      IpcMessageType.CmifControlWithContext)
             {
-                if (System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1")
+                if (System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1")
                 {
                     Logger.Notice.Print(LogClass.KernelIpc, $"[ctl] {Name}: control request on session 0x{serverSessionHandle:X}, {_sessions.Count} sessions");
                 }
@@ -622,7 +596,10 @@ namespace Ryujinx.HLE.HOS.Services
                     request,
                     response,
                     _requestDataReader,
-                    _responseDataWriter);
+                    _responseDataWriter)
+                {
+                    ClientProcess = GetClientProcess(serverSessionHandle),
+                };
 
                 GetSessionObj(serverSessionHandle).CallTipcMethod(context);
 
@@ -647,7 +624,7 @@ namespace Ryujinx.HLE.HOS.Services
             return shouldReply;
         }
 
-        // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+        // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
         // Re-runs each deferred Bsd Poll in "force non-blocking" mode (one non-blocking pass) and, for
         // any that became ready (PollResult > 0) or whose finite deadline elapsed, finalizes and
         // replies to the originating session exactly the way Process() does. Runs only on _selfThread,
@@ -676,7 +653,7 @@ namespace Ryujinx.HLE.HOS.Services
                 {
                     DeferredPoll deferred = _deferredPolls[i];
 
-                    // [Nextendo] The session is gone: the game that polled has ended (closed from the
+                    // [OpenPak] The session is gone: the game that polled has ended (closed from the
                     // HOME Menu while its network was waiting). Nobody waits for this reply any more;
                     // re-running it took the whole emulator down (KeyNotFoundException).
                     IpcService sessionObj = TryGetSessionObj(deferred.SessionHandle);
@@ -712,10 +689,8 @@ namespace Ryujinx.HLE.HOS.Services
                         _requestDataReader,
                         _responseDataWriter)
                     {
+                        ClientProcess = GetClientProcess(deferred.SessionHandle),
                         PollForceNonBlocking = true,
-                        // [Nextendo] Fournir a la re-verification la copie du tableau pollfd, pour qu'elle
-                        // lise les descripteurs D'ORIGINE en memoire geree plutot que dans la region de
-                        // pointeurs invitee partagee, desormais reutilisee par un autre IPC bsd.
                         PollInputSnapshot = deferred.InputSnapshot,
                     };
 
@@ -728,17 +703,6 @@ namespace Ryujinx.HLE.HOS.Services
                         // Finalize the response exactly like Process() does for a CMIF request.
                         response.RawData = _responseDataStream.ToArray();
 
-                        // [Nextendo] Re-publier les descripteurs de tampon de pointeurs sur cette reponse
-                        // toute neuve. La re-verification a ecrit les revents dans la region de pointeurs du
-                        // serveur (IClient.Poll ecrit dans le tampon de type 0x22, que Process() y avait
-                        // redirige), mais cet IpcMessage vient d'etre construit de zero : son PtrBuff est
-                        // vide -> PointerBuffersCount = 0 dans l'en-tete -> le noyau ne copie rien vers le
-                        // jeu et le tableau pollfd garde revents = 0. C'est ce qui faisait retourner poll()
-                        // avec un compte positif alors que rien n'etait lisible : gRPC ne consommait jamais
-                        // son eventfd de reveil (le compteur montait sans fin), ne planifiait aucune lecture
-                        // de socket, et re-sondait aussitot — la tempete de sondages. Process() a deja
-                        // reecrit Request.RecvListBuff[i] en (adresse region serveur, taille) ; les re-emettre
-                        // comme descripteurs X est exactement ce que fait la reponse immediate.
                         for (int b = 0; b < deferred.Request.RecvListBuff.Count; b++)
                         {
                             IpcRecvListBuffDesc buf = deferred.Request.RecvListBuff[b];
@@ -787,18 +751,9 @@ namespace Ryujinx.HLE.HOS.Services
                 _selfThread.HandlePostSyscall();
             }
 
-            // [Nextendo] Re-publier le descripteur de liste de reception du serveur. Chaque reponse ci-dessus
-            // a ecrase le TLS avec son propre message, donc le descripteur qui indique au noyau ou deposer les
-            // tampons de pointeurs d'une requete entrante a disparu. La reception ordinaire suivante, en haut
-            // de la boucle, trouvait alors slotAddr=0 et echouait sa copie avec OutOfResource, ce qui tuait le
-            // sondage gRPC qui venait juste de fonctionner et faisait tomber la session TLS du jeu
-            // (reconnexion toutes les 20 s).
             RearmReceiveList();
         }
 
-        // [Nextendo] Restaure le descripteur de liste de reception des tampons de pointeurs dans le TLS du fil
-        // serveur, a l'identique de l'initialisation faite dans ServerLoop. Appelable a repetition sans
-        // risque : n'ecrit que trois mots.
         private void RearmReceiveList()
         {
             ulong messagePtr = _selfThread.TlsAddress;

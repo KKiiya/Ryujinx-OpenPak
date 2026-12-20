@@ -10,7 +10,7 @@ namespace Ryujinx.HLE.HOS.Services.Npns
 
         [CommandCmif(5)]
         // GetReceiveEvent() -> handle<copy>
-        // [Nextendo, HOME Menu work] The overlay applet waits on it for the push notifications.
+        // [OpenPak, HOME Menu work] The overlay applet waits on it for the push notifications.
         public ResultCode GetReceiveEvent(ServiceCtx context)
         {
             _receiveEvent ??= new StubEvent(context);

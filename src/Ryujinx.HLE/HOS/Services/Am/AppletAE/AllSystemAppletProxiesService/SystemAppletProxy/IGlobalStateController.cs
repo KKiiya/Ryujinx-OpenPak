@@ -2,7 +2,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
 {
     class IGlobalStateController : IpcService
     {
-        // [Nextendo, HOME Menu work] Power off and restart, from the power menu.
+        // [OpenPak, HOME Menu work] Power off and restart, from the power menu.
         [CommandCmif(2)]
         // StartSleepSequence()
         public ResultCode StartSleepSequence(ServiceCtx context)

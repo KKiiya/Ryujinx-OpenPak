@@ -13,7 +13,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
         // type is not Lock due to Monitor class usage
         private readonly object _lock = new();
 
-        // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+        // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
         // EventFileDescriptor has no Device/ServerBase reference. The Bsd ServerBase subscribes to this
         // static event so that, after an eventfd becomes readable, the Bsd server loop is woken to
         // re-check any deferred Poll waiting on this eventfd (e.g. a client library's wakeup eventfd). Null-safe.
@@ -155,7 +155,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                 UpdateEventStates();
             }
 
-            // [Nextendo] deferred Bsd Poll (single-thread eventfd deadlock fix)
+            // [OpenPak] deferred Bsd Poll (single-thread eventfd deadlock fix)
             // Now that the eventfd is readable, wake the Bsd server loop so a deferred Poll waiting on
             // this eventfd is re-checked promptly (rather than waiting for the loop's 50ms tick).
             // Invoked OUTSIDE the lock and from a possibly-foreign thread: it only signals a KEvent,

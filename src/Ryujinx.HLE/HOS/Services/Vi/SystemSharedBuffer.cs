@@ -191,7 +191,7 @@ namespace Ryujinx.HLE.HOS.Services.Vi
                 session._previousRenderLayer = surfaceFlinger.RenderLayerId;
                 session.LayerId = layerId;
 
-                // [Nextendo, HOME Menu work] The overlay applet draws above the others: its
+                // [OpenPak, HOME Menu work] The overlay applet draws above the others: its
                 // layer never becomes the one on screen.
                 if (!Ryujinx.HLE.HOS.Services.Am.AppletAE.RealAppletManager.IsOverlay(pid))
                 {

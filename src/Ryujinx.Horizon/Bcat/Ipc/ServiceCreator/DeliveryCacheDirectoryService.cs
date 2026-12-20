@@ -31,7 +31,7 @@ namespace Ryujinx.Horizon.Bcat.Ipc
                 if (!System.IO.Directory.Exists(System.IO.Path.Combine(_seedRoot, name))) return BcatResult.NotFound;
                 _seedDir = name;
                 Ryujinx.Common.Logging.Logger.Info?.Print(Ryujinx.Common.Logging.LogClass.ServiceBcat,
-                    $"[Nextendo BCAT] Directory opened from server package: {name}");
+                    $"[OpenPak BCAT] Directory opened from server package: {name}");
                 return Result.Success;
             }
             Result res = _libHacService.Get.Open(ref directoryName).Horizon;

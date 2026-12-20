@@ -1000,7 +1000,6 @@ namespace Ryujinx.HLE.HOS.Diagnostics.Demangler
         //                 ::= ne    # !=
         //                 ::= lt    # <
         //                 ::= gt    # >
-        //                 ::= le    # <=
         //                 ::= ge    # >=
         //                 ::= ss    # <=>
         //                 ::= nt    # !
@@ -2985,7 +2984,6 @@ namespace Ryujinx.HLE.HOS.Diagnostics.Demangler
         //               ::= N [<CV-qualifiers>] [<ref-qualifier>] <template-prefix (TODO)> <template-args (TODO)> E
         private BaseNode ParseNestedName(NameParserContext context)
         {
-            // Impossible in theory
             if (Consume() != 'N')
             {
                 return null;

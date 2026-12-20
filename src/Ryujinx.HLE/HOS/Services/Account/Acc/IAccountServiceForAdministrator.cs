@@ -7,8 +7,8 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
     [Service("acc:su", AccountServiceFlag.Administrator)] // Max Sessions: 8
     class IAccountServiceForAdministrator : IpcService
     {
-        // [Nextendo, HOME Menu work] "Link a Nintendo Account" (user import, user creation): the
-        // procedure links the Nextendo account, signed in from the browser.
+        // [OpenPak, HOME Menu work] "Link a Nintendo Account" (user import, user creation): the
+        // procedure links the OpenPak account, signed in from the browser.
         [CommandCmif(211)] // 8.0.0+
         // CreateProcedureToRegisterUserWithNintendoAccount(u32, handle<copy>) -> object<IOAuthProcedureForUserRegistration>
         public ResultCode CreateProcedureToRegisterUserWithNintendoAccount(ServiceCtx context)
@@ -48,7 +48,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
             return CreateProcedureToRegisterUserWithNintendoAccount(context);
         }
 
-        // [Nextendo, HOME Menu work] Asked before the user import (PlayerSelect): the network
+        // [OpenPak, HOME Menu work] Asked before the user import (PlayerSelect): the network
         // service is there, at once.
         [CommandCmif(230)]
         // AuthenticateServiceAsync() -> object<nn::account::detail::IAsyncContext>
@@ -64,7 +64,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] The command took this number in 19.0.0.
+        // [OpenPak, HOME Menu work] The command took this number in 19.0.0.
         [CommandCmif(52)] // 19.0.0+
         // TrySelectUserWithoutInteraction(bool) -> nn::account::Uid
         public ResultCode TrySelectUserWithoutInteraction19(ServiceCtx context)
@@ -170,7 +170,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
             return _applicationServiceServer.ListQualifiedUsers(context);
         }
 
-        // [Nextendo, HOME Menu work] "Add User" and "Delete User" of the HOME Menu settings.
+        // [OpenPak, HOME Menu work] "Add User" and "Delete User" of the HOME Menu settings.
         [CommandCmif(200)]
         // BeginUserRegistration() -> nn::account::Uid
         public ResultCode BeginUserRegistration(ServiceCtx context)
@@ -212,10 +212,10 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
 
             accounts.DeleteUser(userId);
 
-            // The Nextendo account loses its user on this emulator: it can be imported again.
-            if (string.Equals(userId.ToString(), Ryujinx.Common.Configuration.NextendoAccount.ProfileUserId, System.StringComparison.OrdinalIgnoreCase))
+            // The OpenPak account loses its user on this emulator: it can be imported again.
+            if (string.Equals(userId.ToString(), Ryujinx.Common.Configuration.OpenPakAccount.ProfileUserId, System.StringComparison.OrdinalIgnoreCase))
             {
-                Ryujinx.Common.Configuration.NextendoAccount.SetProfileUserId(null);
+                Ryujinx.Common.Configuration.OpenPakAccount.SetProfileUserId(null);
             }
 
             Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user {userId} deleted from the HOME Menu");
@@ -326,6 +326,22 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
             // No thumbnail is kept for a save: the user selector then shows the user's own
             // picture in full, instead of an empty thumbnail with the picture in a corner.
             return ResultCode.InvalidArgument;
+        }
+
+        [CommandCmif(400)]
+        // SetPinCode()
+        public ResultCode SetPinCode(ServiceCtx context)
+        {
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(401)]
+        // GetPinCodeLength() -> u32
+        public ResultCode GetPinCodeLength(ServiceCtx context)
+        {
+            context.ResponseData.Write(0u);
+
+            return ResultCode.Success;
         }
     }
 }

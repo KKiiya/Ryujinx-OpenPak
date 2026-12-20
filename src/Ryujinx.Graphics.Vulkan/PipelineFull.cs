@@ -1,3 +1,4 @@
+using Ryujinx.Common.Diagnostics;
 using Ryujinx.Graphics.GAL;
 using Ryujinx.Graphics.Vulkan.Queries;
 using Silk.NET.Vulkan;
@@ -243,6 +244,8 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void FlushCommandsImpl()
         {
+            RuntimeDiagnostics.RecordDrawPath(0);
+
             AutoFlush.RegisterFlush(DrawCount);
             EndRenderPass();
 

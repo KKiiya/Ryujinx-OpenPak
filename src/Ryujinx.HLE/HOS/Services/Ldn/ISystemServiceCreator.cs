@@ -11,7 +11,7 @@ namespace Ryujinx.HLE.HOS.Services.Ldn
         // CreateSystemLocalCommunicationService() -> object<nn::ldn::detail::ISystemLocalCommunicationService>
         public ResultCode CreateSystemLocalCommunicationService(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] "Search for local users" of the user page asks for it:
+            // [OpenPak, HOME Menu work] "Search for local users" of the user page asks for it:
             // without the object the page followed a null pointer and the emulation went down.
             // The local wireless service of the applications answers in its place.
             MakeObject(context, new IUserLocalCommunicationService(context));

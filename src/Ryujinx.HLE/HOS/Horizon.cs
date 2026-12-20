@@ -1,4 +1,4 @@
-using LibHac.Common;
+﻿using LibHac.Common;
 using LibHac.Common.Keys;
 using LibHac.Fs;
 using LibHac.Fs.Shim;
@@ -97,7 +97,7 @@ namespace Ryujinx.HLE.HOS
 
         internal KEvent VsyncEvent { get; private set; }
 
-        // [Nextendo, HOME Menu work] One vertical sync event per display client. Programs wait
+        // [OpenPak, HOME Menu work] One vertical sync event per display client. Programs wait
         // on theirs and clear it as they wake: with a single shared event, two programs running
         // side by side (the HOME Menu and an applet) steal each other's wake-ups, and the one
         // that keeps losing never runs the thread that waits on it (its input thread).
@@ -206,15 +206,15 @@ namespace Ryujinx.HLE.HOS
 
             VsyncEvent = new KEvent(KernelContext);
 
-            // [Nextendo, HOME Menu work] What is kept per process for the HOME Menu belongs to one
+            // [OpenPak, HOME Menu work] What is kept per process for the HOME Menu belongs to one
             // emulation: started a second time in the same window, the menu found the records
             // of the first one under its own process id and the emulator went down.
             Services.Vi.SystemSharedBuffer.Reset();
             Services.Am.AppletAE.RealAppletManager.Reset();
 
-            // [Nextendo, HOME Menu work] The default avatar of Nextendo, same drawing and same
+            // [OpenPak, HOME Menu work] The default avatar of OpenPak, same drawing and same
             // tint per PID as the apps and the site (measures of profile_images/10151.jpg).
-            Ryujinx.Common.Configuration.NextendoImages.Silhouette ??= static (pid, side) =>
+            Ryujinx.Common.Configuration.OpenPakImages.Silhouette ??= static (pid, side) =>
             {
                 double shift = pid == 0 ? 0 : (unchecked((uint)pid * 2654435761u) % 360) / 360.0;
 
@@ -242,8 +242,8 @@ namespace Ryujinx.HLE.HOS
                 return encoded?.ToArray();
             };
 
-            // [Nextendo, HOME Menu work] Pictures from Nextendo, in the form the console software reads.
-            Ryujinx.Common.Configuration.NextendoImages.SquareJpeg ??= static (image, side) =>
+            // [OpenPak, HOME Menu work] Pictures from OpenPak, in the form the console software reads.
+            Ryujinx.Common.Configuration.OpenPakImages.SquareJpeg ??= static (image, side) =>
             {
                 using SkiaSharp.SKBitmap source = SkiaSharp.SKBitmap.Decode(image);
 
@@ -297,8 +297,10 @@ namespace Ryujinx.HLE.HOS
 
             systemTime = new TimeSpanType(systemTime.NanoSeconds + internalOffset.NanoSeconds);
 
-            // First init the standard steady clock
-            TimeServiceManager.Instance.SetupStandardSteadyClock(TickSource, clockSourceId, TimeSpanType.Zero, TimeSpanType.Zero, TimeSpanType.Zero, false);
+            // First init the standard steady clock, anchored to the host UTC time like the console's RTC.
+            TimeSpanType bootTicks = TimeSpanType.FromTicks(TickSource.Counter, TickSource.Frequency);
+            TimeSpanType steadyBase = new(TimeSpanType.FromSeconds((long)rtcValue).NanoSeconds - bootTicks.NanoSeconds);
+            TimeServiceManager.Instance.SetupStandardSteadyClock(TickSource, clockSourceId, steadyBase, TimeSpanType.Zero, TimeSpanType.Zero, false);
             TimeServiceManager.Instance.SetupStandardLocalSystemClock(TickSource, new SystemClockContext(), systemTime.ToSeconds());
             TimeServiceManager.Instance.StandardLocalSystemClock.GetClockContext(TickSource, out SystemClockContext localSytemClockContext);
 
@@ -308,6 +310,9 @@ namespace Ryujinx.HLE.HOS
 
                 // The network system clock needs a valid system clock, as such we setup this system clock using the local system clock.
                 TimeServiceManager.Instance.SetupStandardNetworkSystemClock(localSytemClockContext, standardNetworkClockSufficientAccuracy);
+
+                // [OpenPak] ntc's autonomic correction: a connected console keeps its network clock calibrated.
+                TimeServiceManager.Instance.StandardNetworkSystemClock.SetCurrentTime(TickSource, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             }
 
             TimeServiceManager.Instance.SetupStandardUserSystemClock(TickSource, true, localSytemClockContext.SteadyTimePoint);
@@ -397,7 +402,7 @@ namespace Ryujinx.HLE.HOS
 
         public void ChangeDockedModeState(bool newState)
         {
-            // [Nextendo, HOME Menu work] During the initial setup the Joy-Con are virtual: put in
+            // [OpenPak, HOME Menu work] During the initial setup the Joy-Con are virtual: put in
             // the dock, they are first taken off the console (the setup asks for it), then the
             // console goes into the dock; taken out of the dock, they are put back on it.
             if (Services.Hid.NpadDevices.VirtualJoyCons && newState != State.DockedMode)
@@ -435,7 +440,7 @@ namespace Ryujinx.HLE.HOS
         }
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] The console's HOME button. False when no HOME Menu runs.
+        /// [OpenPak, HOME Menu work] The console's HOME button. False when no HOME Menu runs.
         /// </summary>
         public bool PressHomeButton()
         {

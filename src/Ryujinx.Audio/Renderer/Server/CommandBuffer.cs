@@ -696,7 +696,6 @@ namespace Ryujinx.Audio.Renderer.Server
         /// <param name="bufferOffset">The target buffer offset.</param>
         /// <param name="inputBufferOffset">The input buffer offset.</param>
         /// <param name="outputBufferOffset">The output buffer offset.</param>
-        /// <param name="state">The aux state.</param>
         /// <param name="isEnabled">Set to true if the effect should be active.</param>
         /// <param name="countMax">The limit of the circular buffer.</param>
         /// <param name="outputBuffer">The guest address of the output buffer.</param>

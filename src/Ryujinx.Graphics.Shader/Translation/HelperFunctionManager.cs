@@ -115,7 +115,6 @@ namespace Ryujinx.Graphics.Shader.Translation
             mantissa = context.BitwiseOr(mantissa, Const(0x40000000));
             exp = context.ISubtract(exp, Const(0x381));
 
-            // Note: Overflow cases are not handled here and might produce incorrect results.
 
             Operand roundBits = context.BitwiseAnd(mantissa, Const(0x7f));
             Operand roundBitsXor64 = context.BitwiseExclusiveOr(roundBits, Const(0x40));

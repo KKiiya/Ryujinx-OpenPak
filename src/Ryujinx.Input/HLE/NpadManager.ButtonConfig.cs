@@ -6,7 +6,7 @@ using System;
 
 namespace Ryujinx.Input.HLE
 {
-    // [Nextendo, HOME Menu work] "Change button mapping" of the HOME Menu reads and writes the
+    // [OpenPak, HOME Menu work] "Change button mapping" of the HOME Menu reads and writes the
     // input configuration of the emulator itself: what the HOME Menu shows is what the input
     // settings of Ryujinx show, and a mapping changed in one is changed in the other.
     //
@@ -30,8 +30,8 @@ namespace Ryujinx.Input.HLE
 
         private void HookButtonConfig()
         {
-            NextendoButtonBridge.Read = ReadButtonConfig;
-            NextendoButtonBridge.Write = WriteButtonConfig;
+            OpenPakButtonBridge.Read = ReadButtonConfig;
+            OpenPakButtonBridge.Write = WriteButtonConfig;
         }
 
         private InputConfig ActiveConfig(int player)
@@ -124,7 +124,7 @@ namespace Ryujinx.Input.HLE
 
                 int[] current = Inputs(config);
                 int[] reference = Inputs(defaults);
-                byte[] result = NextendoButtonBridge.DefaultConfig();
+                byte[] result = OpenPakButtonBridge.DefaultConfig();
 
                 for (int hardware = 0; hardware < Slots; hardware++)
                 {

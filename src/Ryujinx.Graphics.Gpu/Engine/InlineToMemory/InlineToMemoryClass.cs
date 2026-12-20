@@ -182,7 +182,6 @@ namespace Ryujinx.Graphics.Gpu.Engine.InlineToMemory
             {
                 // TODO: Verify if the destination X/Y and width/height are taken into account
                 // for linear texture transfers. If not, we can use the fast path for that aswell.
-                // Right now the copy code at the bottom assumes that it is used on both which might be incorrect.
                 if (!_isLinear)
                 {
                     Image.Texture target = memoryManager.Physical.TextureCache.FindTexture(

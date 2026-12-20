@@ -987,7 +987,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Memory
         }
 
         /// <summary>
-        /// [Nextendo] Gives back to its pool the memory a process that ended still holds (its
+        /// [OpenPak] Gives back to its pool the memory a process that ended still holds (its
         /// code, heap and stacks). Nothing did: one program ran for the whole session. With
         /// programs started and ended next to the HOME Menu, the pool emptied after the first.
         /// </summary>

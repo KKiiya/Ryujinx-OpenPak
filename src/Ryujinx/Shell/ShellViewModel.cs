@@ -27,7 +27,6 @@ namespace Ryujinx.Ava.Shell
     }
 
     // Loads the user's real game library (icons included) off the UI thread and exposes it
-    // for the Harbor-style home. Pure data — no engine boot. Fails soft to placeholders.
     public sealed class ShellViewModel : INotifyPropertyChanged
     {
         public ObservableCollection<GameItem> Recents { get; } = new();
@@ -39,13 +38,13 @@ namespace Ryujinx.Ava.Shell
         private bool _hasHero;
         public bool HasHero { get => _hasHero; private set => Set(ref _hasHero, value); }
 
-        private string _heroName = "Nextendo";
+        private string _heroName = "OpenPak";
         public string HeroName { get => _heroName; private set => Set(ref _heroName, value); }
 
-        private string _heroSubtitle = "Ajoute tes jeux pour commencer.";
+        private string _heroSubtitle = "Add your games to get started.";
         public string HeroSubtitle { get => _heroSubtitle; private set => Set(ref _heroSubtitle, value); }
 
-        private string _heroMeta = "Nextendo Network";
+        private string _heroMeta = "OpenPak";
         public string HeroMeta { get => _heroMeta; private set => Set(ref _heroMeta, value); }
 
         public ShellViewModel() => _ = LoadAsync();
@@ -74,14 +73,14 @@ namespace Ryujinx.Ava.Shell
                 .ThenBy(a => a.Name)
                 .ToList();
 
-            ApplicationData hero = ordered.FirstOrDefault(a => a.IsNextendoCompatible) ?? ordered[0];
+            ApplicationData hero = ordered.FirstOrDefault(a => a.IsOpenPakCompatible) ?? ordered[0];
 
             HeroIcon = ToBitmap(hero.Icon);
             HeroName = hero.Name;
-            HeroSubtitle = hero.IsNextendoCompatible
-                ? "Jouable en ligne sur les serveurs Nextendo — salons, amis et classements."
-                : "Prêt à jouer. Reprends là où tu t'es arrêté.";
-            HeroMeta = hero.IsNextendoCompatible ? "En ligne · Nextendo" : "Hors ligne";
+            HeroSubtitle = hero.IsOpenPakCompatible
+                ? "Playable online on OpenPak servers - lobbies, friends and leaderboards."
+                : "Ready to play. Pick up where you left off.";
+            HeroMeta = hero.IsOpenPakCompatible ? "Online on OpenPak" : "Offline";
             HasHero = HeroIcon != null;
 
             foreach (ApplicationData a in ordered.Where(a => a.HasPlayedPreviously).Take(10))
@@ -95,7 +94,7 @@ namespace Ryujinx.Ava.Shell
                 });
             }
 
-            // If nothing has been played yet, seed "Reprendre" with the first few titles.
+            // If nothing has been played yet, seed "Continue" with the first few titles.
             if (Recents.Count == 0)
             {
                 foreach (ApplicationData a in ordered.Take(6))

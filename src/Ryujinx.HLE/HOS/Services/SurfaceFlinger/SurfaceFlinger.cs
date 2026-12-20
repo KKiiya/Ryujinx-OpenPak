@@ -40,7 +40,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
 
         public long RenderLayerId { get; private set; }
 
-        /// <summary>[Nextendo, HOME Menu work] The layer of the overlay applet, laid over the one on screen.</summary>
+        /// <summary>[OpenPak, HOME Menu work] The layer of the overlay applet, laid over the one on screen.</summary>
         public long OverlayLayerId { get; private set; }
 
         private class Layer
@@ -94,6 +94,11 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
             {
                 _ticksPerFrame = ((Stopwatch.Frequency / _device.TargetVSyncInterval) * 100) / _device.TickScalar;
                 _targetVSyncInterval = _device.TargetVSyncInterval;
+
+                /* [OpenPak] Temporary performance logging, disabled to keep logs quiet.
+                Logger.Info?.Print(LogClass.SurfaceFlinger,
+                    $"[OpenPak][perf] composer swap interval {swapInterval}, target vsync {_targetVSyncInterval}, ticks per frame {_ticksPerFrame}");
+                */
             }
         }
 
@@ -266,7 +271,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
         {
             lock (_lock)
             {
-                // [Nextendo, HOME Menu work] The overlay applet draws above the others: its layers
+                // [OpenPak, HOME Menu work] The overlay applet draws above the others: its layers
                 // never become the one on screen (they are laid over it, see OverlayLayerId).
                 Layer layer = layerId != 0 ? GetLayerByIdLocked(layerId) : null;
 
@@ -382,7 +387,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
 
                 Layer layer = GetLayerByIdLocked(RenderLayerId);
 
-                // [Nextendo] A program that is not on screen keeps drawing (a game behind the HOME
+                // [OpenPak] A program that is not on screen keeps drawing (a game behind the HOME
                 // Menu): its frames are taken and dropped. Left in its queue, they filled it, the
                 // program waited for a free buffer inside the display server, and that server stopped
                 // answering everybody, the menu included.
@@ -507,7 +512,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
 
             ulong frameBufferAddress = map.Address + bufferOffset;
 
-            if (System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1")
+            if (System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1")
             {
                 Logger.Notice.Print(LogClass.SurfaceFlinger, $"[fbshare] post frame: handle={nvMapHandle} address=0x{frameBufferAddress:X} {frameBufferWidth}x{frameBufferHeight} fences={item.Fence.FenceCount}");
             }
@@ -570,7 +575,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
                 {
                     item.Fence.RegisterCallback(_device.Gpu, (x) =>
                     {
-                        if (System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1") Logger.Notice.Print(LogClass.SurfaceFlinger, "[fbshare] fence signalled, frame ready");
+                        if (System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1") Logger.Notice.Print(LogClass.SurfaceFlinger, "[fbshare] fence signalled, frame ready");
                         _device.Gpu.Window.SignalFrameReady();
                         _device.Gpu.GPFifo.Interrupt();
                     });
@@ -578,7 +583,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
             }
             else
             {
-                if (System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1") Logger.Notice.Print(LogClass.SurfaceFlinger, "[fbshare] frame NOT enqueued by the GPU window");
+                if (System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1") Logger.Notice.Print(LogClass.SurfaceFlinger, "[fbshare] frame NOT enqueued by the GPU window");
                 ReleaseBuffer(textureCallbackInformation);
             }
         }
@@ -590,7 +595,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
 
         private void ReleaseBuffer(TextureCallbackInformation information)
         {
-            if (System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1") Logger.Notice.Print(LogClass.SurfaceFlinger, "[fbshare] buffer released by the GPU window");
+            if (System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1") Logger.Notice.Print(LogClass.SurfaceFlinger, "[fbshare] buffer released by the GPU window");
             AndroidFence fence = AndroidFence.NoFence;
 
             information.Layer.Consumer.ReleaseBuffer(information.Item, ref fence);
@@ -603,7 +608,7 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
 
         private void AcquireBuffer(TextureCallbackInformation information)
         {
-            if (System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1") Logger.Notice.Print(LogClass.SurfaceFlinger, "[fbshare] GPU window acquires the frame (waits for its fence)");
+            if (System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1") Logger.Notice.Print(LogClass.SurfaceFlinger, "[fbshare] GPU window acquires the frame (waits for its fence)");
             information.Item.Fence.WaitForever(_device.Gpu);
         }
 

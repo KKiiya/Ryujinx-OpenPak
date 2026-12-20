@@ -18,13 +18,14 @@ namespace Ryujinx.Common
             Logger.Notice.Print(LogClass.Application, @"/_/|_|  \_, / \_,_/ /_.__//_/  /_//_/ \_, / ");
             Logger.Notice.Print(LogClass.Application,  "       /___/                         /___/  ");
 
-            // [Nextendo] Big Nextendo logo, right under the Ryujinx one (same Slant figlet style).
+            // [OpenPak] Big OpenPak logo, right under the Ryujinx one (same Slant figlet style).
             Logger.Notice.Print(LogClass.Application, "");
-            Logger.Notice.Print(LogClass.Application, @"    _   __          __                 __    ");
-            Logger.Notice.Print(LogClass.Application, @"   / | / /__  _  __/ /____  ____  ____/ /___ ");
-            Logger.Notice.Print(LogClass.Application, @"  /  |/ / _ \| |/_/ __/ _ \/ __ \/ __  / __ \");
-            Logger.Notice.Print(LogClass.Application, @" / /|  /  __/>  </ /_/  __/ / / / /_/ / /_/ /");
-            Logger.Notice.Print(LogClass.Application, @"/_/ |_/\___/_/|_|\__/\___/_/ /_/\__,_/\____/ ");
+            Logger.Notice.Print(LogClass.Application, @"   ____                   ____        __  ");
+            Logger.Notice.Print(LogClass.Application, @"  / __ \____  ___  ____  / __ \____ _/ /__");
+            Logger.Notice.Print(LogClass.Application, @" / / / / __ \/ _ \/ __ \/ /_/ / __ `/ //_/");
+            Logger.Notice.Print(LogClass.Application, @"/ /_/ / /_/ /  __/ / / / ____/ /_/ / ,<   ");
+            Logger.Notice.Print(LogClass.Application, @"\____/ .___/\___/_/ /_/_/    \__,_/_/|_|  ");
+            Logger.Notice.Print(LogClass.Application, @"    /_/                                   ");
             
             if (splash is null)
             {

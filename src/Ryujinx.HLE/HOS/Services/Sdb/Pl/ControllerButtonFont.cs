@@ -15,7 +15,7 @@ namespace Ryujinx.HLE.HOS.Services.Sdb.Pl
     }
 
     /// <summary>
-    /// [Nextendo] The symbols of the system's button font follow the controller of player 1:
+    /// [OpenPak] The symbols of the system's button font follow the controller of player 1:
     /// <list type="bullet">
     /// <item>PlayStation: A/B/X/Y become circle/cross/triangle/square (by position: A right, B
     /// bottom, X top, Y left), L/R/ZL/ZR become L1/R1/L2/R2, the stick presses L3/R3, +/- the
@@ -51,7 +51,7 @@ namespace Ryujinx.HLE.HOS.Services.Sdb.Pl
 
         public static byte[] Apply(byte[] ttf)
         {
-            if (Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.Enabled)
+            if (Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.Enabled)
             {
                 return ttf;
             }

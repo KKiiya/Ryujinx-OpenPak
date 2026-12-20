@@ -65,11 +65,6 @@ namespace Ryujinx.Horizon.Bcat.Ipc
         {
             LibHac.Result res = _libHacService.Get.EnumerateDeliveryCacheDirectory(out count, directoryNames);
 
-            // Le cache de livraison reel est toujours vide sous Ryujinx : rien ne le remplit. Un jeu
-            // qui commence par DEMANDER LA LISTE des dossiers en trouve donc zero, et n'ouvre jamais
-            // celui qu'il cherche — le repli de DeliveryCacheDirectoryService.Open, lui, ne se
-            // declenche qu'a l'ouverture, donc trop tard. On complete ici avec ce que porte
-            // reellement le dossier bcat-seed.
             if ((count == 0 || BcatSeed.PreferServerSeed(_seedRoot)) && System.IO.Directory.Exists(_seedRoot))
             {
                 string[] dirs = System.IO.Directory.GetDirectories(_seedRoot)

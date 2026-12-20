@@ -152,6 +152,18 @@ namespace Ryujinx.Horizon.Prepo.Ipc
             return ProcessPlayReport(PlayReportKind.System, gameRoomBuffer, reportBuffer, 0, userId, true, applicationId);
         }
 
+        [CmifCommand(20102)] // 21.0.0+
+        public Result SaveSystemReport21(ulong field0, ApplicationId applicationId, [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer)] ReadOnlySpan<byte> gameRoomBuffer, [Buffer(HipcBufferFlags.In | HipcBufferFlags.MapAlias)] ReadOnlySpan<byte> reportBuffer)
+        {
+            return ProcessPlayReport(PlayReportKind.System, gameRoomBuffer, reportBuffer, 0, Uid.Null, false, applicationId);
+        }
+
+        [CmifCommand(20103)] // 21.0.0+
+        public Result SaveSystemReportWithUser21(ulong field0, Uid userId, ApplicationId applicationId, [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer)] ReadOnlySpan<byte> gameRoomBuffer, [Buffer(HipcBufferFlags.In | HipcBufferFlags.MapAlias)] ReadOnlySpan<byte> reportBuffer)
+        {
+            return ProcessPlayReport(PlayReportKind.System, gameRoomBuffer, reportBuffer, 0, Uid.Null, false, applicationId);
+        }
+
         [CmifCommand(40100)] // 2.0.0+
         public Result IsUserAgreementCheckEnabled(out bool enabled)
         {
@@ -242,17 +254,20 @@ namespace Ryujinx.Horizon.Prepo.Ipc
                 playReport.AppId = applicationId;
             }
 
-            Result result = _arp.GetApplicationInstanceId(out ulong applicationInstanceId, pid);
-            if (result.IsFailure)
+            if (pid != 0)
             {
-                return PrepoResult.InvalidPid;
+                Result result = _arp.GetApplicationInstanceId(out ulong applicationInstanceId, pid);
+                if (result.IsFailure)
+                {
+                    return PrepoResult.InvalidPid;
+                }
+
+                _arp.GetApplicationLaunchProperty(out ApplicationLaunchProperty applicationLaunchProperty, applicationInstanceId).AbortOnFailure();
+
+                playReport.Version = applicationLaunchProperty.Version;
+
+                builder.AppendLine($" ApplicationVersion: {applicationLaunchProperty.Version}");
             }
-
-            _arp.GetApplicationLaunchProperty(out ApplicationLaunchProperty applicationLaunchProperty, applicationInstanceId).AbortOnFailure();
-
-            playReport.Version = applicationLaunchProperty.Version;
-
-            builder.AppendLine($" ApplicationVersion: {applicationLaunchProperty.Version}");
 
             if (!userId.IsNull)
             {

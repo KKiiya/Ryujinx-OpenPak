@@ -136,7 +136,7 @@ namespace Ryujinx.Audio.Renderer.Server
 
         /// <summary>
         /// REV16:
-        /// [Nextendo] Asked by the programs of system update 21.0.0 and later (the initial setup of
+        /// [OpenPak] Asked by the programs of system update 21.0.0 and later (the initial setup of
         /// 22.5.0). Nothing is known of what it adds: it is served like REV15.
         /// </summary>
         public const int Revision16 = 16 << 24;

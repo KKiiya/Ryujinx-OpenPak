@@ -1,4 +1,4 @@
-using DiscordRPC;
+﻿using DiscordRPC;
 using Gommon;
 using Ryujinx.Ava.Systems.AppLibrary;
 using Ryujinx.Ava.Systems.Configuration;
@@ -30,35 +30,22 @@ namespace Ryujinx.Ava.Systems
 
         private const string ApplicationId = "1293250299716173864";
 
-        // [Nextendo] Le nom en gras affiché par Discord (« Ryujinx ») n'est PAS dans le message
-        // envoyé : il vient du nom de l'application Discord désignée par l'identifiant ci-dessus,
-        // qui appartient à l'équipe Ryujinx amont. La bibliothèque épinglée (DiscordRichPresence
-        // 1.6.1.70) n'expose aucun champ « nom » — vérifié dans BaseRichPresence, qui ne porte que
         // State/Details/Timestamps/Assets/Party/Secrets/Type/StatusDisplay.
         //
-        // D'où une seconde application, la nôtre, nommée « Ryujinx | Nextendo ». Elle n'est
-        // utilisée QUE pendant un jeu compatible Nextendo : les clés d'images appartiennent à
-        // l'application qui les héberge, donc basculer tout le temps ferait perdre leur jaquette
-        // aux 198 jeux couverts par l'application amont. Vide = on ne bascule jamais.
         //
-        // Application « Ryujinx | Nextendo », créée le 19/08/2026. Cet identifiant est PUBLIC —
-        // c'est ce que tout client RPC annonce en clair ; la clé publique et les jetons de
-        // l'application, eux, ne doivent jamais entrer ici.
-        private const string NextendoApplicationId = "1539653082152050789";
+        private const string OpenPakApplicationId = "1539653082152050789";
 
         private const int ApplicationByteLimit = 128;
         private const string Ellipsis = "…";
 
         private static DiscordRpcClient _discordClient;
 
-        /// <summary>L'application avec laquelle le client courant a été ouvert.</summary>
         private static string _clientAppId;
 
         private static RichPresence _discordPresenceMain;
         private static RichPresence _discordPresencePlaying;
         private static ApplicationMetadata _currentApp;
 
-        /// <summary>Le titre en cours, retenu pour recomposer la présence sans attendre un rapport.</summary>
         private static string _currentTitleId = "";
 
         public static bool HasAssetImage(string titleId) => TitleIDs.DiscordGameAssetKeys.ContainsIgnoreCase(titleId);
@@ -83,19 +70,15 @@ namespace Ryujinx.Ava.Systems
             HorizonStatic.PlayReport += HandlePlayReport;
             PlayReports.Initialize();
 
-            // [Nextendo] Le salon change sans que le jeu n'émette quoi que ce soit : quelqu'un
-            // entre, quelqu'un part. On republie donc à chaque changement observé côté serveur.
-            NextendoDiscordPresence.Change += SurChangementDeSalon;
+            OpenPakDiscordPresence.Changed += OnPresenceChanged;
 
-            // Même chose pour le circuit, repéré au chargement de ses fichiers : aucun rapport
-            // de jeu ne l'annonce à ce moment-là.
-            NextendoCourseWatcher.Change += SurChangementDeSalon;
-            Ryujinx.HLE.HOS.HomeMenuStatus.Changed += SurChangementDeSalon;
-            NextendoActivity.Changed += SurChangementDeSalon;
+            OpenPakCourseWatcher.Changed += OnPresenceChanged;
+            Ryujinx.HLE.HOS.HomeMenuStatus.Changed += OnPresenceChanged;
+            OpenPakActivity.Changed += OnPresenceChanged;
         }
 
-        /// <summary>[Nextendo] The HOME Menu is not a game: it gets its own wording.</summary>
-        private static bool EstMenuHome(string titleId) =>
+        /// <summary>[OpenPak] The HOME Menu is not a game: it gets its own wording.</summary>
+        private static bool IsHomeMenu(string titleId) =>
             string.Equals(titleId, Ryujinx.HLE.HOS.HomeMenuStatus.ProgramIdText, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(titleId, StarterIdText, StringComparison.OrdinalIgnoreCase);
 
@@ -103,12 +86,12 @@ namespace Ryujinx.Ava.Systems
         private const string StarterIdText = "0100000000001012";
 
         /// <summary>Second line while on the HOME Menu: the screen the player is on.</summary>
-        private static string EcranMenuHome() => Ryujinx.HLE.HOS.HomeMenuStatus.Applet switch
+        private static string HomeMenuScreen() => Ryujinx.HLE.HOS.HomeMenuStatus.Applet switch
         {
             string game when game.StartsWith("Application:", StringComparison.Ordinal) => "Playing " + game["Application:".Length..],
             "Homebrew:hbmenu" => "Browsing the homebrew menu",
             string homebrew when homebrew.StartsWith("Homebrew:", StringComparison.Ordinal) => "Running " + homebrew["Homebrew:".Length..] + " (homebrew)",
-            "MyPage" => NextendoActivity.Detail switch
+            "MyPage" => OpenPakActivity.Detail switch
             {
                 string friend when friend.StartsWith("Friend:", StringComparison.Ordinal) => "Looking at " + friend["Friend:".Length..] + "'s page",
                 "FriendList" => "Browsing the friend list",
@@ -118,8 +101,8 @@ namespace Ryujinx.Ava.Systems
             "Settings" => "In System Settings",
             "Starter" => "Setting up the console",
             "Error" => "Reading an error message",
-            "" when NextendoActivity.Detail == "NewsArticle" => "Reading Nextendo News",
-            "" when NextendoActivity.Detail == "News" => "Browsing Nextendo News",
+            "" when OpenPakActivity.Detail == "NewsArticle" => "Reading OpenPak News",
+            "" when OpenPakActivity.Detail == "News" => "Browsing OpenPak News",
             "PhotoViewer" => "Browsing the album",
             "Controller" => "Setting up controllers",
             "SoftwareKeyboard" => "Typing",
@@ -132,14 +115,14 @@ namespace Ryujinx.Ava.Systems
             _ => "Browsing the menu",
         };
 
-        private static void SurChangementDeSalon()
+        private static void OnPresenceChanged()
         {
             if (_discordClient is null || _discordPresencePlaying is null)
             {
                 return;
             }
 
-            AppliquerNextendo(_discordPresencePlaying);
+            ApplyOpenPakPresence(_discordPresencePlaying);
             _discordClient.SetPresence(_discordPresencePlaying);
         }
 
@@ -158,7 +141,7 @@ namespace Ryujinx.Ava.Systems
                 // If we need to activate it and the client isn't active, initialize it
                 if (evnt.NewValue && _discordClient == null)
                 {
-                    OuvrirClient(AppIdPour(_currentTitleId));
+                    OpenClient(GetAppIdFor(_currentTitleId));
 
                     Use(TitleIDs.CurrentApplication);
                 }
@@ -166,37 +149,26 @@ namespace Ryujinx.Ava.Systems
         }
 
         /// <summary>
-        /// [Nextendo] L'application Discord à employer pour ce titre.
         ///
-        /// L'application détermine le nom affiché en gras ET le jeu d'images disponibles : une clé
-        /// d'image n'existe que dans l'application qui l'héberge. On ne bascule donc que pour les
-        /// titres où l'on apporte quelque chose — ceux qui tournent sur nos serveurs.
         /// </summary>
-        private static string AppIdPour(string titleId)
+        private static string GetAppIdFor(string titleId)
         {
-            if (string.IsNullOrEmpty(NextendoApplicationId) || string.IsNullOrEmpty(titleId))
+            if (string.IsNullOrEmpty(OpenPakApplicationId) || string.IsNullOrEmpty(titleId))
             {
                 return ApplicationId;
             }
 
-            // En mode « serveur personnalisé », on ne se réclame pas de Nextendo : le nom
-            // affiché redevient « Ryujinx », et les images restent celles de l'application
-            // amont. Afficher « Ryujinx | Nextendo » pendant une partie sur le serveur de
-            // quelqu'un d'autre serait faux pour tout le monde.
-            if (NextendoServerOverride.HorsNextendo)
+            if (OpenPakServerOverride.IsCustomServer)
             {
                 return ApplicationId;
             }
 
-            return NextendoIcones.EstCompatible(titleId) ? NextendoApplicationId : ApplicationId;
+            return OpenPakIcons.IsCompatible(titleId) ? OpenPakApplicationId : ApplicationId;
         }
 
         /// <summary>
-        /// Ouvre (ou rouvre) le client sur l'application demandée. Discord lie le nom affiché à la
-        /// connexion elle-même : changer d'application impose donc de refermer et de rouvrir, on ne
-        /// peut pas le faire dans un simple message.
         /// </summary>
-        private static void OuvrirClient(string appId)
+        private static void OpenClient(string appId)
         {
             if (_discordClient is not null && _clientAppId == appId)
             {
@@ -205,13 +177,13 @@ namespace Ryujinx.Ava.Systems
 
             _discordClient?.Dispose();
             _clientAppId = appId;
-            _discordClient = new DiscordRpcClient(appId);
+            _discordClient = new DiscordRpcClient(
+                appId,
+                pipe: -1,
+                logger: new DiscordRPC.Logging.NullLogger(),
+                autoEvents: true,
+                client: new OpenPakNamedPipeClient());
 
-            // [Nextendo] Preuve, et non supposition : l'URL d'image externe n'est documentée que
-            // pour les chemins récents de Discord, pas pour le RPC local qu'on emploie. Discord
-            // répond en renvoyant la clé qu'il a retenue — préfixée « mp:external » s'il a bien
-            // accepté l'URL et l'a passée par son proxy. On le consigne pour pouvoir affirmer que
-            // ça marche, ou constater que non, au lieu d'en débattre.
             _discordClient.OnPresenceUpdate += (_, e) =>
             {
                 if (e.Presence?.Assets is null)
@@ -220,8 +192,8 @@ namespace Ryujinx.Ava.Systems
                 }
 
                 Logger.Info?.Print(LogClass.UI,
-                    $"[Nextendo] Discord (app {appId}) a retenu large_image=\"{e.Presence.Assets.LargeImageID}\" " +
-                    $"externe={e.Presence.Assets.IsLargeImageKeyExternal}");
+                    $"[OpenPak] Discord (app {appId}) kept large_image=\"{e.Presence.Assets.LargeImageID}\" " +
+                    $"external={e.Presence.Assets.IsLargeImageKeyExternal}");
             };
 
             _discordClient.Initialize();
@@ -240,33 +212,27 @@ namespace Ryujinx.Ava.Systems
 
                 _currentTitleId = tid ?? "";
 
-                // La bascule d'application doit précéder la publication : sinon le premier message
-                // part sur l'ancienne application et l'utilisateur voit le mauvais nom une seconde.
                 if (_discordClient is not null)
                 {
-                    OuvrirClient(AppIdPour(_currentTitleId));
+                    OpenClient(GetAppIdFor(_currentTitleId));
                 }
 
-                // Le sondage du salon ne sert que pour un jeu qui tourne chez nous ; ailleurs il
-                // interrogerait notre serveur pour rien.
-                if (NextendoIcones.EstCompatible(_currentTitleId))
+                if (OpenPakIcons.IsCompatible(_currentTitleId))
                 {
-                    NextendoDiscordPresence.Start();
+                    OpenPakDiscordPresence.Start();
                 }
                 else
                 {
-                    NextendoDiscordPresence.Stop();
+                    OpenPakDiscordPresence.Stop();
                 }
 
-                // L'écoute des chemins de circuit coûte sur CHAQUE accès fichier du jeu : elle
-                // ne s'allume que pour Mario Kart, le seul titre dont on sache lire les noms.
-                if (EstMarioKart(_currentTitleId))
+                if (IsMarioKart(_currentTitleId))
                 {
-                    NextendoCourseWatcher.Demarrer();
+                    OpenPakCourseWatcher.Start();
                 }
                 else
                 {
-                    NextendoCourseWatcher.Arreter();
+                    OpenPakCourseWatcher.Stop();
                 }
 
                 SwitchToPlayingState(
@@ -277,113 +243,96 @@ namespace Ryujinx.Ava.Systems
             else
             {
                 _currentTitleId = "";
-                NextendoDiscordPresence.Stop();
-                NextendoCourseWatcher.Arreter();
+                OpenPakDiscordPresence.Stop();
+                OpenPakCourseWatcher.Stop();
 
                 if (_discordClient is not null)
                 {
-                    OuvrirClient(ApplicationId);
+                    OpenClient(ApplicationId);
                 }
 
                 SwitchToMainState();
             }
         }
 
-        /// <summary>Mario Kart 8 Deluxe, mondial et Chine — les deux identifiants de la spec.</summary>
-        private static bool EstMarioKart(string titleId) =>
+        private static bool IsMarioKart(string titleId) =>
             titleId is "0100152000022000" or "010075100e8ec000";
 
         private static RichPresence CreatePlayingState(ApplicationMetadata appMeta, ProcessResult procRes)
         {
             string tid = procRes.ProgramIdText;
 
-            // [Nextendo] Sur notre application, les clés d'images d'en face n'existent pas — mais
-            // Discord accepte aussi une URL https directement dans ce champ, qu'il convertit
-            // lui-même en image de son proxy. Aucun jeton, aucun téléversement. C'est ce qui répare
-            // la « cartouche vide » de Splatoon 3 et de Minecraft, absents des 198 clés amont.
-            bool surNous = !string.IsNullOrEmpty(NextendoApplicationId) && _clientAppId == NextendoApplicationId;
-            string grandeImage = surNous ? NextendoIcones.UrlJeu(tid) : "";
-            if (string.IsNullOrEmpty(grandeImage))
+            bool onOpenPak = !string.IsNullOrEmpty(OpenPakApplicationId) && _clientAppId == OpenPakApplicationId;
+            string largeImage = onOpenPak ? OpenPakIcons.GameUrl(tid) : "";
+            if (string.IsNullOrEmpty(largeImage))
             {
-                grandeImage = surNous ? NextendoIcones.UrlReseau() : TitleIDs.GetDiscordGameAsset(tid);
+                largeImage = onOpenPak ? OpenPakIcons.NetworkUrl() : TitleIDs.GetDiscordGameAsset(tid);
             }
 
             RichPresence presence = new()
             {
                 Assets = new Assets
                 {
-                    LargeImageKey = grandeImage,
+                    LargeImageKey = largeImage,
                     LargeImageText = TruncateToByteLength($"{appMeta.Title} (v{procRes.DisplayVersion})"),
-                    SmallImageKey = surNous ? NextendoIcones.UrlReseau() : "ryujinx",
+                    SmallImageKey = onOpenPak ? OpenPakIcons.NetworkUrl() : "ryujinx",
                     SmallImageText = TruncateToByteLength(
-                        surNous ? $"Nextendo Network · {_description}" : _description),
+                        onOpenPak ? $"OpenPak · {_description}" : _description),
                 },
                 Details = TruncateToByteLength($"Playing {appMeta.Title}"),
                 Timestamps = GuestAppStartedAt ??= Timestamps.Now
             };
 
-            if (EstMenuHome(tid))
+            if (IsHomeMenu(tid))
             {
                 presence.Details = "On the HOME Menu";
                 presence.Assets.LargeImageText = "Nintendo Switch HOME Menu";
 
-                // On the menu, the big picture is the player's own (their Nextendo profile picture).
-                if (surNous && NextendoAccount.Pid != 0)
+                // On the menu, the big picture is the player's own (their OpenPak profile picture).
+                if (onOpenPak && OpenPakAccount.Pid != 0)
                 {
-                    presence.Assets.LargeImageKey = $"{NextendoEndpoint.Canonical}/api/avatar?pid={NextendoAccount.Pid}";
+                    presence.Assets.LargeImageKey = $"{OpenPakEndpoint.Canonical}/static/icon.svg";
                     presence.Assets.LargeImageText = TruncateToByteLength(
-                        string.IsNullOrEmpty(NextendoAccount.Username) ? "Nintendo Switch HOME Menu" : NextendoAccount.Username);
-                    presence.Assets.SmallImageKey = NextendoIcones.UrlJeu(tid) is { Length: > 0 } menu ? menu : NextendoIcones.UrlReseau();
+                        string.IsNullOrEmpty(OpenPakAccount.Username) ? "Nintendo Switch HOME Menu" : OpenPakAccount.Username);
+                    presence.Assets.SmallImageKey = OpenPakIcons.GameUrl(tid) is { Length: > 0 } menu ? menu : OpenPakIcons.NetworkUrl();
                     presence.Assets.SmallImageText = "HOME Menu";
                 }
             }
 
-            _etatJeu = "";
-            _etatParDefaut = appMeta.LastPlayed.HasValue && appMeta.TimePlayed.TotalSeconds > 5
+            _gameState = "";
+            _defaultState = appMeta.LastPlayed.HasValue && appMeta.TimePlayed.TotalSeconds > 5
                 ? $"Total play time: {ValueFormatUtils.FormatTimeSpan(appMeta.TimePlayed)}"
                 : "Never played";
 
-            AppliquerNextendo(presence);
+            ApplyOpenPakPresence(presence);
 
             return presence;
         }
 
-        /// <summary>Deuxième ligne venue du rapport de jeu, hors salon. Peut être vide.</summary>
-        private static string _etatJeu = "";
+        private static string _gameState = "";
 
-        /// <summary>Ce qu'on affiche quand ni le salon ni le jeu n'ont rien à dire.</summary>
-        private static string _etatParDefaut = "";
+        private static string _defaultState = "";
 
         /// <summary>
-        /// [Nextendo] Pose ce que seul NOTRE serveur sait : que le joueur est en ligne, et combien
-        /// ils sont. Le rapport de jeu ne le dit pas — une course contre l'ordinateur et une course
-        /// mondiale produisent le même rapport.
         ///
-        /// Le groupe (Party) est renseigné en plus du texte : Discord l'affiche de lui-même sous la
-        /// forme « (4 sur 12) », ce qu'aucune phrase ne rend aussi bien.
         ///
-        /// ⚠️ Cette méthode RECOMPOSE State de zéro à partir des deux sources retenues à part. Elle
-        /// ne relit jamais la valeur déjà posée : une version antérieure préfixait l'état existant,
-        /// et comme le même objet de présence est réutilisé à chaque rafraîchissement, le texte
-        /// s'empilait — « In a match · In a match · In a match ». Ne pas réintroduire de lecture
-        /// arrière ici.
         /// </summary>
-        private static void AppliquerNextendo(RichPresence presence)
+        private static void ApplyOpenPakPresence(RichPresence presence)
         {
-            NextendoDiscordPresence.EtatSalon salon = NextendoDiscordPresence.Courant;
+            OpenPakDiscordPresence.LobbyState lobby = OpenPakDiscordPresence.Current;
 
-            string etatSalon = "";
+            string lobbyState = "";
 
-            if (salon is { EnSalon: true })
+            if (lobby is { InLobby: true })
             {
                 presence.Party = new Party
                 {
-                    ID = salon.Id != 0 ? $"nx-{salon.Id}" : "nx",
-                    Size = salon.Joueurs,
-                    Max = salon.Max > 0 ? salon.Max : salon.Joueurs,
+                    ID = lobby.Id != 0 ? $"nx-{lobby.Id}" : "nx",
+                    Size = lobby.Players,
+                    Max = lobby.Max > 0 ? lobby.Max : lobby.Players,
                 };
 
-                etatSalon = salon.CodeEtat switch
+                lobbyState = lobby.StateCode switch
                 {
                     "searching" => "Looking for players",
                     "matched" => "In a match",
@@ -395,22 +344,17 @@ namespace Ryujinx.Ava.Systems
                 presence.Party = null;
             }
 
-            // Le circuit vient du système de fichiers, pas du rapport de jeu : il est connu dès
-            // le chargement, alors que le rapport n'arrive qu'à l'arrivée. Un nom inconnu de la
-            // table n'affiche rien plutôt qu'un nom interne brut.
-            string circuit = NextendoMk8Courses.NomAffiche(NextendoCourseWatcher.Courant);
+            string course = OpenPakMk8Courses.GetDisplayName(OpenPakCourseWatcher.Current);
 
-            // Ordre : le salon d'abord (ce qu'on apporte), puis le circuit, puis ce que le jeu
-            // a dit de lui-même. Tout est facultatif ; s'il ne reste rien, le temps de jeu.
-            string compose = string.Join(" · ",
-                new[] { etatSalon, circuit, _etatJeu }.Where(m => !string.IsNullOrEmpty(m)));
+            string stateLine = string.Join(" · ",
+                new[] { lobbyState, course, _gameState }.Where(m => !string.IsNullOrEmpty(m)));
 
-            if (EstMenuHome(_currentTitleId))
+            if (IsHomeMenu(_currentTitleId))
             {
-                compose = EcranMenuHome();
+                stateLine = HomeMenuScreen();
             }
 
-            presence.State = TruncateToByteLength(compose.Length > 0 ? compose : _etatParDefaut);
+            presence.State = TruncateToByteLength(stateLine.Length > 0 ? stateLine : _defaultState);
         }
 
         private static void SwitchToPlayingState(ApplicationMetadata appMeta, ProcessResult procRes)
@@ -453,10 +397,7 @@ namespace Ryujinx.Ava.Systems
                         : outDictionary["Details"]
                 );
             
-                // [Nextendo] Le rapport ne pose plus State directement : il le confie à _etatJeu, et
-                // c'est AppliquerNextendo qui recompose la ligne à partir des deux sources. Écrire
-                // ici et préfixer ensuite était la cause de l'empilement observé sur Discord.
-                _etatJeu = outDictionary["State"].IsNullOrEmpty() ? "" : outDictionary["State"];
+                _gameState = outDictionary["State"].IsNullOrEmpty() ? "" : outDictionary["State"];
             }
             catch // Utilize original code
             {
@@ -467,8 +408,8 @@ namespace Ryujinx.Ava.Systems
                 );
             }
 
-            _etatParDefaut = $"Total play time: {ValueFormatUtils.FormatTimeSpan(_currentApp.TimePlayed)}";
-            AppliquerNextendo(_discordPresencePlaying);
+            _defaultState = $"Total play time: {ValueFormatUtils.FormatTimeSpan(_currentApp.TimePlayed)}";
+            ApplyOpenPakPresence(_discordPresencePlaying);
 
             if (_discordClient.CurrentPresence.Details.Equals(_discordPresencePlaying.Details) && _discordClient.CurrentPresence.State.Equals(_discordPresencePlaying.State))
                 return; //don't trigger an update if the set presence Details are identical to current

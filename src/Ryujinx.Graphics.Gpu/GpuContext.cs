@@ -196,7 +196,7 @@ namespace Ryujinx.Graphics.Gpu
         /// </summary>
         /// <param name="pid">ID of the process that owns <paramref name="cpuMemory"/></param>
         /// <param name="cpuMemory">Virtual memory owned by the process</param>
-        /// <param name="titleId">[Nextendo] The program of the process: its own disk shader cache (null: the one of the application)</param>
+        /// <param name="titleId">[OpenPak] The program of the process: its own disk shader cache (null: the one of the application)</param>
         /// <exception cref="ArgumentException">Thrown if <paramref name="pid"/> was already registered</exception>
         public void RegisterProcess(ulong pid, Cpu.IVirtualMemoryManagerTracked cpuMemory, string titleId = null)
         {
@@ -208,7 +208,7 @@ namespace Ryujinx.Graphics.Gpu
 
             physicalMemory.ShaderCache.ShaderCacheStateChanged += ShaderCacheStateUpdate;
 
-            // [Nextendo] A process that starts after the start-up pass (a game launched from the
+            // [OpenPak] A process that starts after the start-up pass (a game launched from the
             // HOME Menu) gets its disk shader cache loaded on the GPU thread, at the next frame.
             // Without this, only the HOME Menu's cache was ever loaded, and every game started
             // from it rebuilt all of its shaders, every time.
@@ -407,6 +407,7 @@ namespace Ryujinx.Graphics.Gpu
         /// <param name="flags">Modifiers for how host sync should be created</param>
         internal void CreateHostSyncIfNeeded(HostSyncFlags flags)
         {
+            long syncStart = System.Diagnostics.Stopwatch.GetTimestamp();
             bool syncPoint = (flags & HostSyncFlags.Syncpoint) == HostSyncFlags.Syncpoint;
             bool strict = (flags & HostSyncFlags.Strict) == HostSyncFlags.Strict;
             bool force = (flags & HostSyncFlags.Force) == HostSyncFlags.Force;
@@ -465,6 +466,7 @@ namespace Ryujinx.Graphics.Gpu
             }
 
             _pendingSync = false;
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotSyncCreate, System.Diagnostics.Stopwatch.GetTimestamp() - syncStart);
         }
 
         /// <summary>
@@ -472,21 +474,21 @@ namespace Ryujinx.Graphics.Gpu
         /// This is useful for actions that must run on the render thread, such as resource disposal.
         /// </summary>
         /// <summary>
-        /// [Nextendo, HOME Menu work] New pixels for the textures of a program that have this size
+        /// [OpenPak, HOME Menu work] New pixels for the textures of a program that have this size
         /// and one byte a pixel (the font texture of the HOME Menu, redrawn by the emulator: the
         /// program only sends it to the graphics processor when it draws a character itself).
         /// Done on the thread of the graphics processor.
         /// </summary>
         // Asked from other threads than the renderer's (the deferred actions are its own, not shared).
-        private readonly ConcurrentQueue<Action> _nextendoUploads = new();
+        private readonly ConcurrentQueue<Action> _openpakUploads = new();
 
         /// <param name="done">Gets the number of textures given the pixels.</param>
-        public void NextendoUploadTexture(ulong pid, int width, int height, byte[] pixels, int bytesPerPixel = 1, Action<int> done = null)
+        public void OpenPakUploadTexture(ulong pid, int width, int height, byte[] pixels, int bytesPerPixel = 1, Action<int> done = null)
         {
-            _nextendoUploads.Enqueue(() =>
+            _openpakUploads.Enqueue(() =>
             {
                 int found = PhysicalMemoryRegistry.TryGetValue(pid, out PhysicalMemory memory)
-                    ? memory.TextureCache.NextendoUpload(width, height, pixels, bytesPerPixel)
+                    ? memory.TextureCache.OpenPakUpload(width, height, pixels, bytesPerPixel)
                     : 0;
 
                 done?.Invoke(found);
@@ -494,53 +496,53 @@ namespace Ryujinx.Graphics.Gpu
         }
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] New pixels for the square pictures of a program that carry a
-        /// mark (see TextureCache.NextendoUploadMarked); <paramref name="done"/> gets the number found.
+        /// [OpenPak, HOME Menu work] New pixels for the square pictures of a program that carry a
+        /// mark (see TextureCache.OpenPakUploadMarked); <paramref name="done"/> gets the number found.
         /// </summary>
-        public void NextendoUploadMarked(ulong pid, Func<int, int, byte[]> pixelsFor, Func<byte[], bool> marked, Action<int> done = null, Action<string> report = null)
+        public void OpenPakUploadMarked(ulong pid, Func<int, int, byte[]> pixelsFor, Func<byte[], bool> marked, Action<int> done = null, Action<string> report = null)
         {
-            _nextendoUploads.Enqueue(() =>
+            _openpakUploads.Enqueue(() =>
             {
-                int found = PhysicalMemoryRegistry.TryGetValue(pid, out PhysicalMemory memory) ? memory.TextureCache.NextendoUploadMarked(pixelsFor, marked, report) : 0;
+                int found = PhysicalMemoryRegistry.TryGetValue(pid, out PhysicalMemory memory) ? memory.TextureCache.OpenPakUploadMarked(pixelsFor, marked, report) : 0;
 
                 done?.Invoke(found);
             });
         }
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] For the first 64 bytes of a square picture read from the
+        /// [OpenPak, HOME Menu work] For the first 64 bytes of a square picture read from the
         /// memory of a program: the diameter of the circle to keep of it, as a fraction of its
         /// side (0: kept as it is). Pictures the emulator gave with a mark are made round as they
         /// are read, before they are ever drawn.
         /// </summary>
-        public static Func<byte[], float> NextendoRoundOnLoad { get; set; }
+        public static Func<byte[], float> OpenPakRoundOnLoad { get; set; }
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] The square pictures of a program that carry a mark made round
-        /// (see TextureCache.NextendoRoundMarked); <paramref name="done"/> gets the number made round.
+        /// [OpenPak, HOME Menu work] The square pictures of a program that carry a mark made round
+        /// (see TextureCache.OpenPakRoundMarked); <paramref name="done"/> gets the number made round.
         /// </summary>
-        public void NextendoRoundMarked(ulong pid, Func<byte[], bool> marked, Action<int> done = null)
+        public void OpenPakRoundMarked(ulong pid, Func<byte[], bool> marked, Action<int> done = null)
         {
-            _nextendoUploads.Enqueue(() =>
+            _openpakUploads.Enqueue(() =>
             {
-                int found = PhysicalMemoryRegistry.TryGetValue(pid, out PhysicalMemory memory) ? memory.TextureCache.NextendoRoundMarked(marked) : 0;
+                int found = PhysicalMemoryRegistry.TryGetValue(pid, out PhysicalMemory memory) ? memory.TextureCache.OpenPakRoundMarked(marked) : 0;
 
                 done?.Invoke(found);
             });
         }
 
-        /// <summary>[Nextendo, HOME Menu work] The pixels last given for this size to a program forgotten (see TextureCache.NextendoLatest).</summary>
-        public void NextendoForget(ulong pid, int width, int height, int bytesPerPixel = 4)
+        /// <summary>[OpenPak, HOME Menu work] The pixels last given for this size to a program forgotten (see TextureCache.OpenPakLatest).</summary>
+        public void OpenPakForget(ulong pid, int width, int height, int bytesPerPixel = 4)
         {
             if (PhysicalMemoryRegistry.TryGetValue(pid, out PhysicalMemory memory))
             {
-                memory.TextureCache.NextendoForget(width, height, bytesPerPixel);
+                memory.TextureCache.OpenPakForget(width, height, bytesPerPixel);
             }
         }
 
         internal void RunDeferredActions()
         {
-            while (_nextendoUploads.TryDequeue(out Action upload))
+            while (_openpakUploads.TryDequeue(out Action upload))
             {
                 upload();
             }

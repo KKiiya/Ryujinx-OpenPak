@@ -43,10 +43,10 @@ namespace Ryujinx.HLE.HOS.Services.Time.StaticService
 
             ResultCode result = _timeZoneContentManager.SetDeviceLocationName(locationName);
 
-            // [Nextendo, HOME Menu work] The time zone chosen in the HOME Menu: the emulator's.
+            // [OpenPak, HOME Menu work] The time zone chosen in the HOME Menu: the emulator's.
             if (result == ResultCode.Success)
             {
-                Ryujinx.Common.Configuration.NextendoSystemSettings.SetTimeZone(locationName);
+                Ryujinx.Common.Configuration.OpenPakSystemSettings.SetTimeZone(locationName);
             }
 
             return result;

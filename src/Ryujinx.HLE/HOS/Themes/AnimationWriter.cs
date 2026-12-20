@@ -9,7 +9,7 @@ using System.Text.Json;
 namespace Ryujinx.HLE.HOS.Themes
 {
     /// <summary>
-    /// [Nextendo, HOME Menu themes] An animation of a theme (the "AnimJson" of its layout.json,
+    /// [OpenPak, HOME Menu themes] An animation of a theme (the "AnimJson" of its layout.json,
     /// a description of a BFLAN file) written as the BFLAN file the system reads: the pat1
     /// section (name, groups) and the pai1 section (textures, then per pane or material the
     /// animated values and their key frames).

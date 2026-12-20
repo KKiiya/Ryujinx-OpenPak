@@ -61,7 +61,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletOE.ApplicationProxyService
         // GetLibraryAppletCreator() -> object<nn::am::service::ILibraryAppletCreator>
         public ResultCode GetLibraryAppletCreator(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] A program of the firmware run in the place of a game (the
+            // [OpenPak, HOME Menu work] A program of the firmware run in the place of a game (the
             // initial setup) opens the applets of the firmware, as the HOME Menu does; games keep
             // the emulator's own.
             bool firmware = AppletAE.RealAppletManager.CallerIsSystemApplet(context.Device, _pid);

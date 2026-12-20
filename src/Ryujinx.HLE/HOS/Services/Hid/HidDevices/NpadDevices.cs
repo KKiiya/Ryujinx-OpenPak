@@ -151,14 +151,14 @@ namespace Ryujinx.HLE.HOS.Services.Hid
             }
         }
 
-        // [Nextendo, HOME Menu work] The interface thread writes the pad states every frame;
+        // [OpenPak, HOME Menu work] The interface thread writes the pad states every frame;
         // a program that activates its pads writes a burst of empty ones from its own service
         // thread. With two programs running (the HOME Menu and an applet) the two overlapped
         // and left the state buffers in disorder: one writer at a time.
         private readonly object _updateLock = new();
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] Joy-Con attached to the console, whatever the controller
+        /// [OpenPak, HOME Menu work] Joy-Con attached to the console, whatever the controller
         /// configured: the initial setup of the firmware waits for them (it shows how to attach
         /// them). They follow the first controller.
         /// </summary>
@@ -182,7 +182,7 @@ namespace Ryujinx.HLE.HOS.Services.Hid
 
             Span<bool> updated = stackalloc bool[10];
 
-            // [Nextendo, HOME Menu themes] X on the themes page of the HOME Menu: the theme's pages.
+            // [OpenPak, HOME Menu themes] X on the themes page of the HOME Menu: the theme's pages.
             bool x = false;
 
             for (int i = 0; i < states.Count; ++i)
@@ -211,7 +211,7 @@ namespace Ryujinx.HLE.HOS.Services.Hid
                 }
             }
 
-            // [Nextendo] The virtual Joy-Con attached to the console get the first controller's input.
+            // [OpenPak] The virtual Joy-Con attached to the console get the first controller's input.
             if (VirtualJoyCons && !VirtualJoyConsDetached && _configuredTypes[(int)PlayerIndex.Handheld] == ControllerType.None && states.Count > 0)
             {
                 bool handheldGiven = false;
@@ -256,7 +256,7 @@ namespace Ryujinx.HLE.HOS.Services.Hid
             {
                 ControllerType config = _configuredTypes[i];
 
-                // [Nextendo] The Joy-Con of the initial setup, attached to the console.
+                // [OpenPak] The Joy-Con of the initial setup, attached to the console.
                 if (VirtualJoyCons && !VirtualJoyConsDetached && i == (int)PlayerIndex.Handheld && config == ControllerType.None)
                 {
                     config = ControllerType.Handheld;
@@ -463,7 +463,8 @@ namespace Ryujinx.HLE.HOS.Services.Hid
 
             if (state.Buttons != 0 && state.Buttons != _lastTraced)
             {
-                Ryujinx.Common.Logging.Logger.Notice.Print(Ryujinx.Common.Logging.LogClass.Hid, $"[pad] {state.PlayerId} {state.Buttons}: style={currentNpad.StyleSet} supported={SupportedStyleSets} active={Active} fullkey#={currentNpad.FullKey.GetCurrentEntryRef().SamplingNumber} sysext#={currentNpad.SystemExt.GetCurrentEntryRef().SamplingNumber} handheld#={currentNpad.Handheld.GetCurrentEntryRef().SamplingNumber} attr={currentNpad.FullKey.GetCurrentEntryRef().Attributes} assign={currentNpad.JoyAssignmentMode} dev={currentNpad.DeviceType}");
+                // [OpenPak] Input trace disabled to avoid flooding the log.
+                // Ryujinx.Common.Logging.Logger.Notice.Print(Ryujinx.Common.Logging.LogClass.Hid, $"[pad] {state.PlayerId} {state.Buttons}: style={currentNpad.StyleSet} supported={SupportedStyleSets} active={Active} fullkey#={currentNpad.FullKey.GetCurrentEntryRef().SamplingNumber} sysext#={currentNpad.SystemExt.GetCurrentEntryRef().SamplingNumber} handheld#={currentNpad.Handheld.GetCurrentEntryRef().SamplingNumber} attr={currentNpad.FullKey.GetCurrentEntryRef().Attributes} assign={currentNpad.JoyAssignmentMode} dev={currentNpad.DeviceType}");
             }
 
             _lastTraced = state.Buttons;
@@ -477,8 +478,8 @@ namespace Ryujinx.HLE.HOS.Services.Hid
 
             NpadCommonState newState = new()
             {
-                // [Nextendo, HOME Menu work] Through the button mapping chosen in the HOME Menu.
-                Buttons = NextendoButtonConfig.Apply((int)state.PlayerId, (NpadButton)state.Buttons),
+                // [OpenPak, HOME Menu work] Through the button mapping chosen in the HOME Menu.
+                Buttons = OpenPakButtonConfig.Apply((int)state.PlayerId, (NpadButton)state.Buttons),
                 AnalogStickL = new AnalogStickState
                 {
                     X = state.LStick.Dx,

@@ -1,4 +1,4 @@
-using Ryujinx.Common;
+﻿using Ryujinx.Common;
 using Ryujinx.Cpu;
 using Ryujinx.HLE.HOS.Ipc;
 using Ryujinx.HLE.HOS.Services.Time.Clock;
@@ -168,10 +168,10 @@ namespace Ryujinx.HLE.HOS.Services.Time
 
             ResultCode result = userClock.SetAutomaticCorrectionEnabled(tickSource, autoCorrectionEnabled);
 
-            // [Nextendo, HOME Menu work] "Synchronise clock via Internet": the computer's clock.
+            // [OpenPak, HOME Menu work] "Synchronise clock via Internet": the computer's clock.
             if (result == ResultCode.Success)
             {
-                Ryujinx.Common.Configuration.NextendoSystemSettings.SetAutomaticTime(autoCorrectionEnabled);
+                Ryujinx.Common.Configuration.OpenPakSystemSettings.SetAutomaticTime(autoCorrectionEnabled);
             }
 
             if (result == ResultCode.Success)

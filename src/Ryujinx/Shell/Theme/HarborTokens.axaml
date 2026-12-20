@@ -1,13 +1,7 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- ============================================================
-         Harbor design tokens — ported 1:1 from Harbor's src/index.css
-         (Tailwind v4 @theme, authored in OKLCH).
-         Colors converted OKLCH -> sRGB (Ottosson matrices).
-         Source of truth: github.com/harborstremio/harbor
-         Do NOT hand-tweak values here; re-derive from Harbor's index.css.
-         ============================================================ -->
+    
 
     <!-- Surfaces: neutral dark ladder (canvas -> raised) -->
     <Color x:Key="HarborCanvasColor">#111213</Color>

@@ -5,7 +5,7 @@ using Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.SystemA
 
 namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService
 {
-    // [Nextendo, HOME Menu work] The proxy of the overlay applet (overlayDisp), which draws the
+    // [OpenPak, HOME Menu work] The proxy of the overlay applet (overlayDisp), which draws the
     // notifications of the system above everything else.
     class IOverlayAppletProxy : IpcService
     {

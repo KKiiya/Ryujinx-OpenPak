@@ -12,7 +12,7 @@ namespace Ryujinx.Horizon.Ovln.Ipc
         {
             receiver = new Receiver();
 
-            Logger.Info?.Print(LogClass.Service, "[Nextendo] ovln:rcv OpenReceiver -> IReceiver");
+            Logger.Info?.Print(LogClass.Service, "[OpenPak] ovln:rcv OpenReceiver -> IReceiver");
 
             return Result.Success;
         }

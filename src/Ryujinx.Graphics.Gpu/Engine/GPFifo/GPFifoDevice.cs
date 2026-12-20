@@ -200,7 +200,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
         private volatile bool _dispatching;
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] No command waiting nor being processed: the memory of a
+        /// [OpenPak, HOME Menu work] No command waiting nor being processed: the memory of a
         /// program that ended can go (its last commands are done).
         /// </summary>
         public bool IsIdle => _commandBufferQueue.IsEmpty && !_dispatching;

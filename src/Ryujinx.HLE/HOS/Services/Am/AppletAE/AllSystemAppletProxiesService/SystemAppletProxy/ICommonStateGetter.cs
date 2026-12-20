@@ -67,7 +67,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
         // PushToGeneralChannel(object<nn::am::service::IStorage>)
         public ResultCode PushToGeneralChannel(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] A message for the HOME Menu (the initial setup asks it to
+            // [OpenPak, HOME Menu work] A message for the HOME Menu (the initial setup asks it to
             // open the parental controls, for instance): kept until the HOME Menu takes it.
             RealAppletManager.PushToGeneralChannel(GetObject<IStorage>(context, 0).Data);
 
@@ -337,6 +337,24 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
         {
             // TODO : Find where the field is used.
             _requestExitToLibraryAppletAtExecuteNextProgramEnabled = true;
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(610)] // 21.0.0+
+        // Unknown610(u32)
+        public ResultCode Unknown610(ServiceCtx context)
+        {
+            context.RequestData.ReadUInt32();
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(611)] // 22.0.0+
+        // Unknown611(u32)
+        public ResultCode Unknown611(ServiceCtx context)
+        {
+            context.RequestData.ReadUInt32();
 
             return ResultCode.Success;
         }

@@ -2,6 +2,7 @@ using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Ipc;
 using Ryujinx.HLE.HOS.Kernel;
 using Ryujinx.HLE.HOS.Kernel.Ipc;
+using Ryujinx.HLE.HOS.Kernel.Process;
 using Ryujinx.Horizon.Common;
 using System;
 using System.Collections.Generic;
@@ -14,7 +15,7 @@ namespace Ryujinx.HLE.HOS.Services.Sm
 {
     partial class IUserInterface : IpcService
     {
-        // [Nextendo, HOME Menu work] The Atmosphere extension homebrew uses to know whether a
+        // [OpenPak, HOME Menu work] The Atmosphere extension homebrew uses to know whether a
         // service is there before opening it.
         [CommandCmif(65100)]
         // AtmosphereHasService(ServiceName name) -> bool
@@ -82,6 +83,48 @@ namespace Ryujinx.HLE.HOS.Services.Sm
             return GetService(context);
         }
 
+        private static bool IsAccessAllowed(ServiceCtx context, string name, bool isHost)
+        {
+            KProcess process = context.ClientProcess;
+
+            if (process == null && context.Request.HandleDesc is { HasPId: true })
+            {
+                context.Device.System.KernelContext.Processes.TryGetValue(context.ClientProcessId, out process);
+            }
+
+            if (process == null || (process.TitleId & ~0xFFFFUL) != 0x0100000000000000UL)
+            {
+                return true;
+            }
+
+            IReadOnlyList<KProcess.ServiceAccessEntry> list = process.ServiceAccessList;
+
+            if (list == null || list.Count == 0)
+            {
+                return true;
+            }
+
+            foreach (KProcess.ServiceAccessEntry entry in list)
+            {
+                if (entry.IsHost != isHost)
+                {
+                    continue;
+                }
+
+                if (entry.Name.EndsWith('*')
+                    ? name.StartsWith(entry.Name[..^1], StringComparison.Ordinal)
+                    : name == entry.Name)
+                {
+                    return true;
+                }
+            }
+
+            Logger.Info?.Print(LogClass.ServiceSm,
+                $"program {process.TitleId:X16}: {(isHost ? "RegisterService" : "GetService")} '{name}' refused, not in its service access list");
+
+            return false;
+        }
+
         [CommandCmif(1)]
         public ResultCode GetService(ServiceCtx context)
         {
@@ -97,9 +140,14 @@ namespace Ryujinx.HLE.HOS.Services.Sm
                 return ResultCode.InvalidName;
             }
 
-            if (System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1")
+            if (!IsAccessAllowed(context, name, false))
             {
-                Logger.Notice.Print(LogClass.KernelIpc, $"[sm] GetService {name} for process {context.Process.Pid}");
+                return ResultCode.NotAllowed;
+            }
+
+            if (System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1")
+            {
+                Logger.Notice.Print(LogClass.KernelIpc, $"[sm] GetService {name} for process {context.ClientProcess?.Pid ?? context.Process.Pid}");
             }
 
             KSession session = new(context.Device.System.KernelContext);
@@ -215,6 +263,11 @@ namespace Ryujinx.HLE.HOS.Services.Sm
             if (string.IsNullOrEmpty(name))
             {
                 return ResultCode.InvalidName;
+            }
+
+            if (!IsAccessAllowed(context, name, true))
+            {
+                return ResultCode.NotAllowed;
             }
 
             Logger.Debug?.Print(LogClass.ServiceSm, $"Register \"{name}\".");

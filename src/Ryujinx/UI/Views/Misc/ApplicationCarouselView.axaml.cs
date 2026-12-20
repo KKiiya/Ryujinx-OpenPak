@@ -53,13 +53,13 @@ namespace Ryujinx.Ava.UI.Views.Misc
         private bool _gamepadMenuDown;
         private bool _gamepadBackDown;
 
-        // [Nextendo] Joystick-driven context menu: the selected option index plus the UI
+        // [OpenPak] Joystick-driven context menu: the selected option index plus the UI
         // elements it moves across. The Y/X buttons open it and the joystick / A / B drive it.
         private int _contextMenuIndex;
         private readonly List<Border> _contextMenuItemBorders = [];
         private readonly List<Action> _contextMenuActions = [];
 
-        // [Nextendo] Edge tracking for the physical controller Home button. This poll remains
+        // [OpenPak] Edge tracking for the physical controller Home button. This poll remains
         // active while the renderer replaces the launcher content.
         private bool _profileHomePressed;
         private bool _consoleCapturePressed;
@@ -89,7 +89,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
             _connectionTimer.Start();
 
             _gamepadTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-            // [Nextendo] Home must keep working while a game/applet runs, so poll it before the
+            // [OpenPak] Home must keep working while a game/applet runs, so poll it before the
             // gated launcher controls.
             _gamepadTimer.Tick += (_, _) =>
             {
@@ -110,7 +110,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
             _window = VisualRoot as MainWindow;
         }
 
-        // [Nextendo] Loads the Discord logo (PNG) into the round Discord button.
+        // [OpenPak] Loads the Discord logo (PNG) into the round Discord button.
         private void LoadDiscordSvg()
         {
             if (DiscordButton == null)
@@ -118,7 +118,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
             try
             {
-                using var stream = AssetLoader.Open(new Uri("resm:Ryujinx.Assets.UIImages.Logo_Discord_Nextendo.png?assembly=Ryujinx"));
+                using var stream = AssetLoader.Open(new Uri("resm:Ryujinx.Assets.UIImages.Logo_Discord_OpenPak.png?assembly=Ryujinx"));
                 Image discordImage = new()
                 {
                     Source = new Bitmap(stream),
@@ -135,7 +135,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
             }
         }
 
-        // [Nextendo] Applies the user's chosen wallpaper image as the launcher background.
+        // [OpenPak] Applies the user's chosen wallpaper image as the launcher background.
         private void LoadWallpaper()
         {
             try
@@ -175,15 +175,15 @@ namespace Ryujinx.Ava.UI.Views.Misc
                 RaiseEvent(new ApplicationOpenedEventArgs(selected, ApplicationOpenedEvent));
         }
 
-        private void ProfileButton_OnClick(object? sender, RoutedEventArgs e) => OpenNextendoProfile();
+        private void ProfileButton_OnClick(object? sender, RoutedEventArgs e) => OpenOpenPakProfile();
 
         /// <summary>
-        /// [Nextendo] Toggles the dashboard from the launcher's profile button.
+        /// [OpenPak] Toggles the dashboard from the launcher's profile button.
         /// </summary>
-        public void OpenNextendoProfile()
+        public void OpenOpenPakProfile()
         {
             ClearBottomFocus();
-            ViewModel?.Window?.ToggleNextendoDashboard();
+            ViewModel?.Window?.ToggleOpenPakDashboard();
         }
 
         private void ClearBottomFocus()
@@ -195,33 +195,33 @@ namespace Ryujinx.Ava.UI.Views.Misc
         private void WebsiteButton_OnClick(object? sender, RoutedEventArgs e)
         {
             ClearBottomFocus();
-            try { Ryujinx.Common.Helper.OpenHelper.OpenUrl(Ryujinx.Ava.Common.NextendoApi.SiteUrl()); }
+            try { Ryujinx.Common.Helper.OpenHelper.OpenUrl(Ryujinx.Ava.Common.OpenPakApi.SiteUrl()); }
             catch (Exception) { /* ignore */ }
         }
 
         private void StatusButton_OnClick(object? sender, RoutedEventArgs e)
         {
             ClearBottomFocus();
-            try { Ryujinx.Common.Helper.OpenHelper.OpenUrl("https://nextendo.network/status"); }
+            try { Ryujinx.Common.Helper.OpenHelper.OpenUrl("https://openpak.org/status"); }
             catch (Exception) { /* ignore */ }
         }
 
         private void DiscordButton_OnClick(object? sender, RoutedEventArgs e)
         {
             ClearBottomFocus();
-            try { Ryujinx.Common.Helper.OpenHelper.OpenUrl("https://discord.com/invite/nextendonetwork"); }
+            try { Ryujinx.Common.Helper.OpenHelper.OpenUrl("https://discord.com/invite/openpaknetwork"); }
             catch (Exception) { /* ignore */ }
         }
 
         private async void NewsButton_OnClick(object? sender, RoutedEventArgs e)
         {
-            // [Nextendo] LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_NxCarouselWhatNew] news panel.
+            // [OpenPak] LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NxCarouselWhatNew] news panel.
             ClearBottomFocus();
-            try { await Ryujinx.Ava.Common.NextendoPatchNotes.ShowAsync(); }
+            try { await Ryujinx.Ava.Common.OpenPakPatchNotes.ShowAsync(); }
             catch (Exception) { /* ignore */ }
         }
 
-        // [Nextendo] Fast-open the Mii editor applet: the same action as Actions > Tools > Mii editor.
+        // [OpenPak] Fast-open the Mii editor applet: the same action as Actions > Tools > Mii editor.
         private async void MiiEditorButton_OnClick(object? sender, RoutedEventArgs e)
         {
             ClearBottomFocus();
@@ -243,7 +243,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
             }
         }
 
-        // [Nextendo] Fast-open the controller configuration (Settings > the Input page).
+        // [OpenPak] Fast-open the controller configuration (Settings > the Input page).
         private async void ControlsButton_OnClick(object? sender, RoutedEventArgs e)
         {
             ClearBottomFocus();
@@ -269,7 +269,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
             }
         }
 
-        // [Nextendo] Fast-open the emulator settings; same behaviour as Options > Settings (it
+        // [OpenPak] Fast-open the emulator settings; same behaviour as Options > Settings (it
         // respects a running game's own configuration).
         private async void SettingsButton_OnClick(object? sender, RoutedEventArgs e)
         {
@@ -430,7 +430,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
             OpenContextMenu();
         }
 
-        // [Nextendo] Opens the per-game options flyout for the currently selected tile. Shared
+        // [OpenPak] Opens the per-game options flyout for the currently selected tile. Shared
         // between the mouse right-click (ContextRequested) and the Y/X buttons on the gamepad,
         // and fully navigable with the joystick/d-pad: A accepts the highlighted option, B closes.
         private void OpenContextMenu()
@@ -452,6 +452,8 @@ namespace Ryujinx.Ava.UI.Views.Misc
             _contextMenuActions.Add(() => MainWindowViewModel.OpenTitleUpdateManager.Execute(ViewModel));
             _contextMenuActions.Add(() => MainWindowViewModel.OpenDownloadableContentManager.Execute(ViewModel));
             _contextMenuActions.Add(() => MainWindowViewModel.OpenModManager.Execute(ViewModel));
+            _contextMenuActions.Add(() => MainWindowViewModel.DownloadCloudSave.Execute(ViewModel));
+            _contextMenuActions.Add(() => MainWindowViewModel.UploadCloudSave.Execute(ViewModel));
 
             string[] labels =
             {
@@ -460,6 +462,8 @@ namespace Ryujinx.Ava.UI.Views.Misc
                 LocaleManager.Instance[LocaleKeys.GameListContextMenuManageTitleUpdates],
                 LocaleManager.Instance[LocaleKeys.GameListContextMenuManageDlc],
                 LocaleManager.Instance[LocaleKeys.GameListContextMenuManageMod],
+                LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ContextMenuCloudSaveDownload],
+                LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ContextMenuCloudSaveUpload],
             };
 
             var panel = new StackPanel
@@ -569,12 +573,12 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
         private void CarouselList_SelectionChanged(object? sender, SelectionChangedEventArgs e)
         {
-            // [Nextendo] Feed the library commands (Run, Favorite, managers...) which read
+            // [OpenPak] Feed the library commands (Run, Favorite, managers...) which read
             // MainWindowViewModel.SelectedApplication.
             ViewModel.CarouselSelectedApplication = CarouselList.SelectedItem as ApplicationData;
         }
 
-        // [Nextendo] Mouse wheel selects games like the stick does: wheel up = previous tile,
+        // [OpenPak] Mouse wheel selects games like the stick does: wheel up = previous tile,
         // wheel down = next tile. Works in the carousel nav level only.
         private void CarouselList_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
         {
@@ -611,7 +615,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
         }
 
         /// <summary>
-        /// [Nextendo] Physical controller Home toggles the dashboard. The raw snapshot keeps this
+        /// [OpenPak] Physical controller Home toggles the dashboard. The raw snapshot keeps this
         /// system button independent of in-game remapping, and polling outside PollGamepad keeps
         /// it available while a game or applet runs.
         /// </summary>
@@ -645,8 +649,8 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
             bool home = snapshot.IsPressed(homeButton);
 
-            // [Nextendo, HOME Menu work] In a HOME Menu session the controller is the console's:
-            // its Home button is the console's HOME button (the dashboard stays in the Nextendo
+            // [OpenPak, HOME Menu work] In a HOME Menu session the controller is the console's:
+            // its Home button is the console's HOME button (the dashboard stays in the OpenPak
             // menu), its Share/Capture button takes a capture.
             bool console = Ryujinx.HLE.HOS.HomeMenuStatus.Running;
 
@@ -660,7 +664,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
                 }
                 else
                 {
-                    OpenNextendoProfile();
+                    OpenOpenPakProfile();
                 }
             }
             else if (!home)
@@ -680,15 +684,14 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
         private void PollGamepad()
         {
-            // [Nextendo] While a game/applet (Mii editor, controller applet, ...) runs in the
-            // embedded renderer, or the Nextendo dashboard is open, the
-            // controller belongs to that thing — the launcher must not keep consuming it (it
+            // [OpenPak] While a game/applet (Mii editor, controller applet, ...) runs in the
+            // embedded renderer, or the OpenPak dashboard is open, the
             // would move the menu, open panels, or even launch titles behind the Mii editor).
             // Also skip when the carousel is not on screen (another library view, or the renderer
             // replaced it). Edge flags are cleared so resumed input never triggers a phantom press.
             if (ViewModel.IsGameRunning ||
                 !IsEffectivelyVisible ||
-                ViewModel.Window?.IsNextendoDashboardOpen == true ||
+                ViewModel.Window?.IsOpenPakDashboardOpen == true ||
                 (_window != null && _window.SettingsWindow != null))
             {
                 ResetGamepadInputFlags();
@@ -712,7 +715,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
             bool right = snapshot.IsPressed(GamepadButtonInputId.DpadRight) || stickX > 0.5f;
             bool up = snapshot.IsPressed(GamepadButtonInputId.DpadUp) || stickY > 0.5f;
             bool down = snapshot.IsPressed(GamepadButtonInputId.DpadDown) || stickY < -0.5f;
-            // [Nextendo] Swapped A/B: the physical bottom button (logical B, i.e. Xbox "A") confirms /
+            // [OpenPak] Swapped A/B: the physical bottom button (logical B, i.e. Xbox "A") confirms /
             // accepts, and the physical right/side button (logical A) is "back" (close menus,
             // exit the profile ring). This is the usual PC controller convention; the mapped
             // snapshot means whatever the user assigned still drives these actions.
@@ -864,14 +867,14 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
         private async Task LoadAvatarAsync()
         {
-            // [Nextendo] Profile photo for the circular profile button. Loaded async so the
+            // [OpenPak] Profile photo for the circular profile button. Loaded async so the
             // UI never blocks on the network. Falls back to a blank avatar on failure.
-            if (!NextendoAccount.IsLinked)
+            if (!OpenPakAccount.IsLinked)
                 return;
 
             try
             {
-                var profile = await Ryujinx.Ava.Common.NextendoApi.GetProfileSyncAsync();
+                var profile = await Ryujinx.Ava.Common.OpenPakApi.GetProfileSyncAsync();
                 if (profile.image != null && profile.image.Length > 0 && ProfileAvatarImage != null)
                 {
                     using var mem = new MemoryStream(profile.image);
@@ -901,7 +904,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
             _connectionLastCheck = DateTime.UtcNow;
 
             bool hasInternet = System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
-            bool linked = NextendoAccount.IsLinked && !NextendoServerOverride.HorsNextendo;
+            bool linked = OpenPakAccount.IsLinked && !OpenPakServerOverride.IsCustomServer;
 
             await Dispatcher.UIThread.InvokeAsync(() => UpdateConnectionDots(hasInternet, linked));
         }
@@ -916,9 +919,9 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
         private void UpdateConnectionDots(bool hasInternet, bool linked)
         {
-            if (NextendoStatusDot != null)
+            if (OpenPakStatusDot != null)
             {
-                NextendoStatusDot.Fill = linked ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#33E86B"))
+                OpenPakStatusDot.Fill = linked ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#33E86B"))
                                                 : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#7A7A7A"));
             }
 

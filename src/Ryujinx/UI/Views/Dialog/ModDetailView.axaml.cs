@@ -21,7 +21,7 @@ namespace Ryujinx.Ava.UI.Views.Dialog
             {
                 PrimaryButtonText = string.Empty,
                 SecondaryButtonText = string.Empty,
-                CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ModStoreClose],
+                CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ModStoreClose],
                 Content = new ModDetailView
                 {
                     ViewModel = new ModDetailViewModel(item, store),

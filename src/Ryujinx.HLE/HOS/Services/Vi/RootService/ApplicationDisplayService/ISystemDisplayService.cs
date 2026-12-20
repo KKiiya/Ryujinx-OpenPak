@@ -77,9 +77,9 @@ namespace Ryujinx.HLE.HOS.Services.Vi.RootService.ApplicationDisplayService
 
             return ResultCode.Success;
         }
-        // [Nextendo, HOME Menu work] nn::vi::fbshare, see SystemSharedBuffer.
+        // [OpenPak, HOME Menu work] nn::vi::fbshare, see SystemSharedBuffer.
 
-        private static readonly bool _trace = System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1";
+        private static readonly bool _trace = System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1";
 
         private int _acquirableEventHandle;
         private SystemSharedBuffer _shared;

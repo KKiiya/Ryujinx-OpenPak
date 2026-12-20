@@ -11,5 +11,6 @@ namespace Ryujinx.HLE.HOS.Services.Sm
         AlreadyRegistered = (4 << ErrorCodeShift) | ModuleId,
         InvalidName = (6 << ErrorCodeShift) | ModuleId,
         NotRegistered = (7 << ErrorCodeShift) | ModuleId,
+        NotAllowed = (8 << ErrorCodeShift) | ModuleId,
     }
 }

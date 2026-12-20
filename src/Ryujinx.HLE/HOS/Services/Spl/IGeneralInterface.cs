@@ -14,7 +14,7 @@ namespace Ryujinx.HLE.HOS.Services.Spl
     {
         public IGeneralInterface(ServiceCtx context) { }
 
-        // [Nextendo, HOME Menu work] The part of the crypto service homebrew uses to read system
+        // [OpenPak, HOME Menu work] The part of the crypto service homebrew uses to read system
         // content themselves (NXThemes Installer reads the HOME Menu this way to learn its
         // version and to extract its layouts). A console derives the NCA header key from public
         // sources through these two calls; the emulator already holds that key.

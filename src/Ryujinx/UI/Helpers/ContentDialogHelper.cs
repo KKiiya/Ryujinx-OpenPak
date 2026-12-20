@@ -198,8 +198,7 @@ namespace Ryujinx.Ava.UI.Helpers
                 MinHeight = 80,
             };
 
-            // [Nextendo] A symbol >= 0xE000 is a raw Segoe Fluent Icons glyph codepoint (e.g. the
-            // cloud, 0xE753) — FluentAvalonia's Symbols font has no cloud, so fall back to the
+            // [OpenPak] A symbol >= 0xE000 is a raw Segoe Fluent Icons glyph codepoint (e.g. the
             // Windows system icon font for those. Everything else stays a normal SymbolIcon.
             if (symbol >= 0xE000)
             {

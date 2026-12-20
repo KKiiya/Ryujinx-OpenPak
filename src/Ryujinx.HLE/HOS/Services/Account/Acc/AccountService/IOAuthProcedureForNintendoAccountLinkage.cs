@@ -5,19 +5,20 @@ using Ryujinx.HLE.HOS.Services.Account.Acc.AsyncContext;
 using System;
 using System.Text;
 using System.Threading.Tasks;
+using Ryujinx.OpenPak;
 
 namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 {
     /// <summary>
-    /// [Nextendo, HOME Menu work] "Link a Nintendo Account" for a user of the console (the initial
-    /// setup after "Add User", the user's settings): the account linked is the Nextendo account,
+    /// [OpenPak, HOME Menu work] "Link a Nintendo Account" for a user of the console (the initial
+    /// setup after "Add User", the user's settings): the account linked is the OpenPak account,
     /// signed in to in the browser of the computer as for the user import. The user is then the
     /// one bound to that account.
     /// </summary>
     class IOAuthProcedureForNintendoAccountLinkage : IpcService
     {
-        private const string RequestUrl = "https://nextendo.network/connect/console";
-        private const string CallbackUri = "nintendo://nextendo.link/callback";
+        private const string RequestUrl = "https://openpak.org/login";
+        private const string CallbackUri = "nintendo://openpak.link/callback";
 
         // 2124-0291: the account signed in already has another user on this console.
         private const int AlreadyLinkedDescription = 291;
@@ -97,45 +98,43 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             return ResultCode.Success;
         }
 
-        // The Nextendo sign-in, then the user bound to the account.
+        // The OpenPak sign-in, then the user bound to the account.
         private async Task<ResultCode> Link(AccountManager accounts)
         {
-            bool signedIn = NextendoAccountLink.SignedIn && NextendoAccount.IsLinked;
-
-            if (!signedIn)
+            if (!OpenPakWebAccount.HasAccount)
             {
-                if (NextendoAccountLink.SignIn == null)
+                if (OpenPakAccountLink.SignIn == null)
                 {
                     return ResultCode.InternetRequestDenied;
                 }
 
-                (bool ok, string error) = await NextendoAccountLink.SignIn();
-
-                Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] link: Nextendo sign-in {(ok ? "done, " + NextendoAccount.Username : "failed: " + error)}");
-
-                signedIn = ok && NextendoAccount.IsLinked;
+                (bool ok, string error) = await OpenPakAccountLink.SignIn();
+                Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] link: OpenPak sign-in {(ok ? "done" : "failed: " + error)}");
+                if (!ok || !OpenPakWebAccount.HasAccount)
+                {
+                    return ResultCode.InternetRequestDenied;
+                }
             }
 
-            if (!signedIn)
-            {
-                return ResultCode.InternetRequestDenied;
-            }
-
-            // The account already has another user here: the console says so (2124-0291).
+            string userId = _userId.ToString();
             foreach (UserProfile profile in accounts.GetAllUsers())
             {
-                if (profile.UserId != _userId && string.Equals(profile.UserId.ToString(), NextendoAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
+                if (profile.UserId != _userId && string.Equals(profile.UserId.ToString(), OpenPakAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
                 {
-                    Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] link: the Nextendo account already has the user {profile.UserId} (2124-0291)");
-
                     return (ResultCode)((AlreadyLinkedDescription << 9) | 124);
                 }
             }
 
-            NextendoAccount.SetProfileUserId(_userId.ToString());
+            string linkError = await OpenPakWebAccount.LinkCurrentUserAsync(userId);
+            if (!string.IsNullOrEmpty(linkError))
+            {
+                Logger.Warning?.Print(LogClass.ServiceAcc, $"[acc] link: OpenPak federation failed: {linkError}");
+                return ResultCode.InternetRequestDenied;
+            }
 
-            Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] link: user {_userId} linked to {NextendoAccount.Username}");
-
+            OpenPakAccount.SetProfileUserId(userId);
+            OpenPakAccountLink.SignedIn = true;
+            Logger.Info?.Print(LogClass.ServiceAcc, "[acc] link: user linked to the OpenPak account");
             return ResultCode.Success;
         }
 

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 
 namespace Ryujinx.Common.Utilities
@@ -26,6 +27,22 @@ namespace Ryujinx.Common.Utilities
             return (null, null);
         }
 
+        // The address the host's internet route leaves from. A connected UDP socket sends
+        // nothing; it only asks the kernel which route and source address it would use.
+        private static IPAddress GetDefaultRouteAddress()
+        {
+            try
+            {
+                using Socket socket = new(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                socket.Connect(IPAddress.Parse("1.1.1.1"), 53);
+                return (socket.LocalEndPoint as IPEndPoint)?.Address;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public static (IPInterfaceProperties, UnicastIPAddressInformation) GetLocalInterface(string lanInterfaceId = "0")
         {
             if (!NetworkInterface.GetIsNetworkAvailable())
@@ -40,6 +57,36 @@ namespace Ryujinx.Common.Utilities
 
             string guid = lanInterfaceId;
             bool hasPreference = guid != "0";
+
+            // Without an explicit choice, prefer the interface that actually carries the
+            // default route. Virtual adapters (VPN tunnels, host-only networks) may be listed
+            // first and would otherwise hand the guest an address its traffic never uses.
+            if (!hasPreference)
+            {
+                IPAddress routeAddress = GetDefaultRouteAddress();
+                if (routeAddress != null)
+                {
+                    foreach (NetworkInterface adapter in interfaces)
+                    {
+                        if (adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                        {
+                            continue;
+                        }
+
+                        foreach (UnicastIPAddressInformation info in adapter.GetIPProperties().UnicastAddresses)
+                        {
+                            if (info.Address.AddressFamily == AddressFamily.InterNetwork && info.Address.Equals(routeAddress))
+                            {
+                                (IPInterfaceProperties properties, UnicastIPAddressInformation addressInfo) = GetLocalInterface(adapter, false);
+                                if (properties != null)
+                                {
+                                    return (properties, addressInfo);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             foreach (NetworkInterface adapter in interfaces)
             {

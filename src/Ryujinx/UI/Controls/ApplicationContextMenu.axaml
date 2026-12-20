@@ -66,6 +66,16 @@
         Header="{ext:Locale GameListContextMenuOpenBcatSaveDirectory}"
         Icon="{ext:Icon fa-solid fa-box-archive}"
         IsEnabled="{Binding OpenBcatSaveDirectoryEnabled}" />
+    <MenuItem
+        Command="{Binding DownloadCloudSave}"
+        CommandParameter="{Binding}"
+        Header="{ext:Locale Dialog_OpenPak_ContextMenuCloudSaveDownload}"
+        Icon="{ext:Icon fa-solid fa-cloud-arrow-down}" />
+    <MenuItem
+        Command="{Binding UploadCloudSave}"
+        CommandParameter="{Binding}"
+        Header="{ext:Locale Dialog_OpenPak_ContextMenuCloudSaveUpload}"
+        Icon="{ext:Icon fa-solid fa-cloud-arrow-up}" />
     <Separator />
     <MenuItem
         Command="{Binding OpenTitleUpdateManager}"
@@ -164,14 +174,14 @@
     </MenuItem>
     <Separator />
     <MenuItem
-        IsVisible="{Binding SelectedApplication.RequiresNextendoByaml, FallbackValue=False}"
-        Command="{Binding DownloadNextendoByaml}"
+        IsVisible="{Binding SelectedApplication.RequiresOpenPakByaml, FallbackValue=False}"
+        Command="{Binding DownloadOpenPakByaml}"
         CommandParameter="{Binding}"
-        Header="{ext:Locale Dialog_Nextendo_ContextMenuDownloadByaml}"
+        Header="{ext:Locale Dialog_OpenPak_ContextMenuDownloadByaml}"
         Icon="{ext:Icon fa-solid fa-cloud-arrow-down}" />
     <MenuItem
         Command="{Binding OpenModStore}"
         CommandParameter="{Binding}"
-        Header="{ext:Locale Dialog_Nextendo_ContextMenuModStore}"
+        Header="{ext:Locale Dialog_OpenPak_ContextMenuModStore}"
         Icon="{ext:Icon fa-solid fa-store}" />
 </MenuFlyout>

@@ -78,6 +78,22 @@ namespace Ryujinx.Graphics.Gpu.Image
         /// </summary>
         public long ModifiedSequence { get; private set; }
 
+        /// <summary>
+        /// Monotonic counter incremented whenever the texture contents may have changed.
+        /// </summary>
+        public long ModifiedVersion { get; private set; }
+
+        /// <summary>
+        /// Signal that the texture contents may have changed.
+        /// </summary>
+        public void NotifyModified()
+        {
+            if (HasCopyDependencies)
+            {
+                ModifiedVersion++;
+            }
+        }
+
         private readonly GpuContext _context;
         private readonly PhysicalMemory _physicalMemory;
 
@@ -321,6 +337,7 @@ namespace Ryujinx.Graphics.Gpu.Image
         /// <param name="texture">The texture being used</param>
         public void SynchronizeMemory(Texture texture)
         {
+            long syncStart = System.Diagnostics.Stopwatch.GetTimestamp();
             FlushIncompatibleOverlapsIfNeeded();
 
             EvaluateRelevantHandles(texture, (baseHandle, regionCount, split, bound) =>
@@ -328,6 +345,7 @@ namespace Ryujinx.Graphics.Gpu.Image
                 bool dirty = false;
                 bool anyModified = false;
                 bool anyNotDirty = false;
+                TextureCopyBatch copyBatch = null;
 
                 for (int i = 0; i < regionCount; i++)
                 {
@@ -361,7 +379,7 @@ namespace Ryujinx.Graphics.Gpu.Image
                     // If the copy handle needs to be synchronized, prefer our own state.
                     // If we need to be synchronized and there is a copy present, prefer the copy.
 
-                    if (group.NeedsCopy && group.Copy(_context))
+                    if (group.NeedsCopy && group.Copy(_context, ref copyBatch))
                     {
                         anyModified |= true; // The copy target has been modified.
                         handleDirty = false;
@@ -384,6 +402,12 @@ namespace Ryujinx.Graphics.Gpu.Image
                     _loadNeeded[baseHandle + i] = loadNeeded;
                 }
 
+                if (copyBatch != null)
+                {
+                    copyBatch.Flush();
+                    copyBatch.Dispose();
+                }
+
                 if (dirty)
                 {
                     if (anyNotDirty || (_handles.Length > 1 && (anyModified || split)))
@@ -402,6 +426,8 @@ namespace Ryujinx.Graphics.Gpu.Image
 
                 return true;
             }, out _);
+
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotTexSync, System.Diagnostics.Stopwatch.GetTimestamp() - syncStart);
         }
 
         /// <summary>
@@ -712,6 +738,7 @@ namespace Ryujinx.Graphics.Gpu.Image
         public void SignalModified(Texture texture)
         {
             ModifiedSequence = _context.GetModifiedSequence();
+            ModifiedVersion++;
 
             ClearIncompatibleOverlaps(texture);
 
@@ -736,6 +763,7 @@ namespace Ryujinx.Graphics.Gpu.Image
         public void SignalModifying(Texture texture, bool bound)
         {
             ModifiedSequence = _context.GetModifiedSequence();
+            ModifiedVersion++;
 
             ClearIncompatibleOverlaps(texture);
             

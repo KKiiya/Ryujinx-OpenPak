@@ -127,22 +127,13 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletOE.ApplicationProxyService.Applicati
             LibHac.HorizonClient hos = context.Device.System.LibHacHorizonManager.AmClient;
             LibHac.Result result = hos.Fs.EnsureApplicationSaveData(out long requiredSize, applicationId, in nacp, in userId);
 
-            // [Nextendo] Provisionner AUSSI le cache de livraison BCAT du jeu, ce que l'emulateur ne
-            // faisait pas.
             //
-            // Une console cree ce stockage au premier lancement d'un titre qui declare en avoir besoin
-            // (champ BcatDeliveryCacheStorageSize du NACP). Ryujinx ne creait que la sauvegarde
-            // utilisateur, si bien que le cache n'existait pour aucun jeu. Les titres qui empruntent le
-            // chemin BCAT moderne s'y cassaient : Splatoon 3 demande son cache au demarrage, LibHac
-            // refuse d'ouvrir un stockage jamais provisionne (2002-6400, PermissionDenied), le jeu
-            // reessaie toutes les demi-secondes puis affiche l'erreur. Splatoon 2, qui passe par la
-            // commande heritee, ne rencontrait pas ce mur — d'ou des annees sans que ca se voie.
             if (nacp.BcatDeliveryCacheStorageSize > 0)
             {
                 LibHac.Result bcatResult = hos.Fs.EnsureApplicationBcatDeliveryCacheStorage(out long bcatSize, applicationId, in nacp);
 
                 Logger.Info?.Print(LogClass.ServiceAm,
-                    $"[Nextendo] cache de livraison BCAT du titre {applicationId.Value:X16} : {(bcatResult.IsSuccess() ? "pret" : $"echec 0x{bcatResult.Value:X}")} ({bcatSize} octets demandes)");
+                    $"[OpenPak] BCAT delivery cache for title {applicationId.Value:X16}: {(bcatResult.IsSuccess() ? "ready" : $"failed 0x{bcatResult.Value:X}")} ({bcatSize} bytes requested)");
             }
 
             context.ResponseData.Write(requiredSize);
@@ -353,7 +344,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletOE.ApplicationProxyService.Applicati
         // GetPseudoDeviceId() -> nn::util::Uuid
         public ResultCode GetPseudoDeviceId(ServiceCtx context)
         {
-            // [Nextendo] Real HW returns a NON-ZERO per-title pseudo device id (derived from
+            // [OpenPak] Real HW returns a NON-ZERO per-title pseudo device id (derived from
             // a console seed + the NACP SeedForPseudoDeviceId). Splatoon 2's account/NSA online bring-up
             // appears to reject an all-zero (unprovisioned) id (lobby_error_event error_from:3). MK8 calls
             // this too but ignores the value, so a fixed non-zero Uuid cannot regress MK8. Stable across boots.
@@ -633,7 +624,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletOE.ApplicationProxyService.Applicati
         // TryPopFromFriendInvitationStorageChannel() -> object<nn::am::service::IStorage>
         public ResultCode TryPopFromFriendInvitationStorageChannel(ServiceCtx context)
         {
-            // Filled by Horizon.PushFriendInvitation when the user accepts a Nextendo game invitation.
+            // Filled by Horizon.PushFriendInvitation when the user accepts an OpenPak game invitation.
             if (context.Device.System.AppletState.FriendInvitations.TryDequeue(out byte[] storage))
             {
                 MakeObject(context, new AppletAE.IStorage(storage));

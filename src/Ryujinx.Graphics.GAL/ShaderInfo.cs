@@ -6,6 +6,7 @@ namespace Ryujinx.Graphics.GAL
         public ResourceLayout ResourceLayout { get; }
         public ProgramPipelineState? State { get; }
         public bool FromCache { get; set; }
+        public string PipelineCacheTag { get; set; }
 
         public ShaderInfo(int fragmentOutputMap, ResourceLayout resourceLayout, ProgramPipelineState state, bool fromCache = false)
         {

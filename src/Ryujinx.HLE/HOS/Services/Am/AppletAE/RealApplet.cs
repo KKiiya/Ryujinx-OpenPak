@@ -77,7 +77,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             _systemApplets.Clear();
             _application = null;
 
-            Ryujinx.Common.Configuration.NextendoGames.Playing = Ryujinx.Common.Configuration.NextendoGames.HomeMenuId;
+            Ryujinx.Common.Configuration.OpenPakGames.Playing = Ryujinx.Common.Configuration.OpenPakGames.HomeMenuId;
             HomeMenuStatus.Set("");
             HomeMenuStatus.Running = false;
         }
@@ -103,12 +103,12 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
 
                 if (first)
                 {
-                    NextendoHomeResolution.HomeInFront(system);
+                    OpenPakHomeResolution.HomeInFront(system);
                 }
 
                 _systemApplets[pid] = state;
 
-                // [Nextendo, HOME Menu work] With the HOME Menu, the overlay applet that draws the
+                // [OpenPak, HOME Menu work] With the HOME Menu, the overlay applet that draws the
                 // notifications of the system.
                 if (first)
                 {
@@ -192,7 +192,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             // keep seeing the HOME Menu.
             if (!IsSystemProgram(title))
             {
-                Ryujinx.Common.Configuration.NextendoGames.Playing = title.Id;
+                Ryujinx.Common.Configuration.OpenPakGames.Playing = title.Id;
             }
 
             // The initial setup asks to take the console out of its dock and shows the Joy-Con
@@ -206,7 +206,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                 system.ChangeDockedModeState(false);
             }
 
-            NextendoHomeResolution.GameInFront();
+            OpenPakHomeResolution.GameInFront();
 
             Thread thread = new(() =>
             {
@@ -232,8 +232,12 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                     }
                     else
                     {
+                        Ryujinx.OpenPak.OpenPakSession.BeginApplication();
+
+                        Ryujinx.HLE.HOS.Services.Olsc.OlscHost.RestoreBeforeLaunch(device, title.Id);
+
                         // its online data up to date first, as from the game list
-                        Ryujinx.Common.Configuration.NextendoHomeLaunch.Run(title.Id);
+                        Ryujinx.Common.Configuration.OpenPakHomeLaunch.Run(title.Id);
 
                         started = isXci ? device.Processes.LoadXci(title.Path, title.Id) : device.Processes.LoadNsp(title.Path, title.Id);
                     }
@@ -257,6 +261,11 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                 }
 
                 application.Pid = pid;
+
+                if (!IsSystemProgram(title))
+                {
+                    Ryujinx.HLE.HOS.Services.Olsc.OlscTransferQueue.OnApplicationStarted(device, title.Id);
+                }
 
                 Logger.Notice.Print(LogClass.ServiceAm, $"HOME Menu: {title.Name} [{title.Id:X16}] started as process {pid}.");
 
@@ -307,6 +316,11 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
 
             application.Exited = true;
 
+            if (!IsSystemProgram(application.Title))
+            {
+                Ryujinx.HLE.HOS.Services.Olsc.OlscTransferQueue.OnApplicationExited(device, application.Title.Id);
+            }
+
             if (application.Title.Id == StarterId)
             {
                 system.AccountManager.EndSetup();
@@ -317,8 +331,8 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             if (_application == application)
             {
                 _application = null;
-                Ryujinx.Common.Configuration.NextendoGames.Playing = Ryujinx.Common.Configuration.NextendoGames.HomeMenuId;
-                NextendoHomeResolution.HomeInFront(system);
+                Ryujinx.Common.Configuration.OpenPakGames.Playing = Ryujinx.Common.Configuration.OpenPakGames.HomeMenuId;
+                OpenPakHomeResolution.HomeInFront(system);
             }
 
             if (application.Pid != 0)
@@ -572,14 +586,14 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
         {
             ulong programId = ProgramIdOf(appletId);
 
-            // [Nextendo, HOME Menu work] The eShop button opens the Nintendo website in the
+            // [OpenPak, HOME Menu work] The eShop button opens the Nintendo website in the
             // browser of the computer (the shop applet of the firmware cannot reach a store).
             if (appletId == AppletId.LibAppletShop)
             {
                 return null;
             }
 
-            // [Nextendo] The web applets of the firmware need the browser engine of the console
+            // [OpenPak] The web applets of the firmware need the browser engine of the console
             // (system data the emulator does not run): started by the HOME Menu (Parental
             // Controls, the help pages), the real one ended at once and the HOME Menu stopped
             // (2000-0000). The emulator's own answers as a page the user closed.
@@ -593,9 +607,9 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                 return null;
             }
 
-            // [Nextendo] As on a console running Atmosphere: the album opens the homebrew menu
+            // [OpenPak] As on a console running Atmosphere: the album opens the homebrew menu
             // when there is one on the SD card. Sphaira first, unless hbmenu was chosen (setting
-            // "nextendo_album_menu.txt": "sphaira" or "hbmenu"); either one, when the other is
+            // "openpak_album_menu.txt": "sphaira" or "hbmenu"); either one, when the other is
             // missing.
             if (appletId == AppletId.PhotoViewer && HomebrewMenuPath() is { } homebrewMenu)
             {
@@ -607,7 +621,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             return string.IsNullOrEmpty(path) ? null : VirtualFileSystem.SwitchPathToSystemPath(path);
         }
 
-        // [Nextendo] The homebrew the emulator puts on the SD card when it is not there, as on a
+        // [OpenPak] The homebrew the emulator puts on the SD card when it is not there, as on a
         // console set up with Atmosphere: the homebrew menus (Sphaira, chosen by default, and
         // switchbrew's hbmenu). Nothing else is bundled.
         private static readonly (string Resource, string[] Path)[] _bundledHomebrew =
@@ -663,7 +677,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
 
             try
             {
-                string setting = System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "nextendo_album_menu.txt");
+                string setting = System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "openpak_album_menu.txt");
 
                 if (System.IO.File.Exists(setting))
                 {
@@ -832,7 +846,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                     Thread.Sleep(30);
                 }
 
-                // [Nextendo, HOME Menu work] Winding: the reserved applet runs in the place of
+                // [OpenPak, HOME Menu work] Winding: the reserved applet runs in the place of
                 // this one, and when it is over this one starts again, told why.
                 if (applet.WindRequested && !applet.Exited && !system.Stopping &&
                     applet.Reserved is AllSystemAppletProxiesService.LibraryAppletCreator.ILibraryAppletAccessor reserved)
@@ -967,7 +981,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             return "\"sdmc:/" + relative + "\"";
         }
 
-        // [Nextendo, HOME Menu work] The applet winds (WindAndDoReserved): its process ends at
+        // [OpenPak, HOME Menu work] The applet winds (WindAndDoReserved): its process ends at
         // once, and its loop (see Start) starts the reserved applet, then this one again.
         public static void Wind(Switch device, RealApplet applet)
         {

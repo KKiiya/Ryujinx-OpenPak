@@ -17,7 +17,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
     [Service("set:sys")]
     class ISystemSettingsServer : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(201)] // 10.1.0+
         // GetFieldTestingFlag() -> bool
         public ResultCode GetFieldTestingFlag(ServiceCtx context)
@@ -44,13 +44,13 @@ namespace Ryujinx.HLE.HOS.Services.Settings
         // SetRegionCode(u32)
         public ResultCode SetRegionCode(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] "Region" of the HOME Menu settings: the emulator's.
+            // [OpenPak, HOME Menu work] "Region" of the HOME Menu settings: the emulator's.
             int region = context.RequestData.ReadInt32();
 
             if (region is >= 0 and <= 6)
             {
                 context.Device.System.State.SetRegion((Ryujinx.HLE.HOS.SystemState.RegionCode)region);
-                Ryujinx.Common.Configuration.NextendoSystemSettings.SetRegion(region);
+                Ryujinx.Common.Configuration.OpenPakSystemSettings.SetRegion(region);
             }
 
             return ResultCode.Success;
@@ -60,7 +60,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
         // SetLanguageCode(nn::settings::LanguageCode)
         public ResultCode SetLanguageCode(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] "Language" of the HOME Menu settings: the language of the
+            // [OpenPak, HOME Menu work] "Language" of the HOME Menu settings: the language of the
             // emulator, kept in its settings (the HOME Menu then restarts in it).
             string code = System.Text.Encoding.ASCII.GetString(context.RequestData.ReadBytes(8)).TrimEnd('\0');
             int index = System.Array.IndexOf(Ryujinx.HLE.HOS.SystemState.SystemStateMgr.LanguageCodes, code);
@@ -71,7 +71,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
             }
 
             context.Device.System.State.SetLanguage((Ryujinx.HLE.HOS.SystemState.SystemLanguage)index);
-            Ryujinx.Common.Configuration.NextendoSystemSettings.SetLanguage(index);
+            Ryujinx.Common.Configuration.OpenPakSystemSettings.SetLanguage(index);
 
             Ryujinx.Common.Logging.Logger.Info?.Print(Ryujinx.Common.Logging.LogClass.ServiceSet, $"[home] system language: {code}");
 
@@ -192,7 +192,6 @@ namespace Ryujinx.HLE.HOS.Services.Settings
         // default theme again.
         private static object _colorSetReadFor;
 
-        // The theme the user chose last; with none chosen yet, Basic Black when a custom HOME Menu
         // theme is installed (those are made for it: on Basic White their text comes out dark on
         // a dark background).
         private static ColorSet SavedColorSet(ServiceCtx context)
@@ -204,12 +203,12 @@ namespace Ryujinx.HLE.HOS.Services.Settings
                 try
                 {
                     string baseDir = Ryujinx.Common.Configuration.AppDataManager.BaseDirPath;
-                    string saved = System.IO.Path.Combine(baseDir, "nextendo_color_set.txt");
+                    string saved = System.IO.Path.Combine(baseDir, "openpak_color_set.txt");
 
                     // a theme chosen in the themes page is made for Basic Black (the page offers
                     // Basic White and Basic Black only as "no theme"): an older choice of Basic
                     // White would leave its text dark on a dark background
-                    if (Ryujinx.HLE.HOS.Themes.NextendoThemes.Chosen != null && !Ryujinx.HLE.HOS.Themes.NextendoThemes.InstalledWins)
+                    if (Ryujinx.HLE.HOS.Themes.OpenPakThemes.Chosen != null && !Ryujinx.HLE.HOS.Themes.OpenPakThemes.InstalledWins)
                     {
                         context.Device.System.State.ThemeColor = ColorSet.BasicBlack;
                     }
@@ -217,7 +216,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
                     {
                         context.Device.System.State.ThemeColor = (ColorSet)id;
                     }
-                    else if (Ryujinx.HLE.HOS.Themes.NextendoThemes.Chosen != null ||
+                    else if (Ryujinx.HLE.HOS.Themes.OpenPakThemes.Chosen != null ||
                              System.IO.Directory.Exists(System.IO.Path.Combine(baseDir, "sdcard", "atmosphere", "contents", "0100000000001000", "romfs", "lyt")))
                     {
                         context.Device.System.State.ThemeColor = ColorSet.BasicBlack;
@@ -240,7 +239,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
         {
             int colorSetId = context.RequestData.ReadInt32();
 
-            // [Nextendo, HOME Menu work] The "Ryujinx | Nextendo" section is the themes page: its
+            // [OpenPak, HOME Menu work] The "Ryujinx | OpenPak" section is the themes page: its
             // first two entries are Basic White and Basic Black, picking them is no theme.
             if (Ryujinx.HLE.HOS.Themes.QlaunchSettingsPage.Active)
             {
@@ -251,18 +250,18 @@ namespace Ryujinx.HLE.HOS.Services.Settings
 
             context.Device.System.State.ThemeColor = (ColorSet)colorSetId;
 
-            // [Nextendo, HOME Menu themes] An installed theme picked on the themes page: made for
+            // [OpenPak, HOME Menu themes] An installed theme picked on the themes page: made for
             // Basic Black.
-            if (Ryujinx.HLE.HOS.Themes.QlaunchThemePage.TakePick() && Ryujinx.HLE.HOS.Themes.NextendoThemes.Chosen != null)
+            if (Ryujinx.HLE.HOS.Themes.QlaunchThemePage.TakePick() && Ryujinx.HLE.HOS.Themes.OpenPakThemes.Chosen != null)
             {
                 colorSetId = (int)ColorSet.BasicBlack;
                 context.Device.System.State.ThemeColor = ColorSet.BasicBlack;
             }
 
-            // [Nextendo, HOME Menu work] The theme chosen in the HOME Menu settings is kept.
+            // [OpenPak, HOME Menu work] The theme chosen in the HOME Menu settings is kept.
             try
             {
-                System.IO.File.WriteAllText(System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "nextendo_color_set.txt"), colorSetId.ToString());
+                System.IO.File.WriteAllText(System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "openpak_color_set.txt"), colorSetId.ToString());
             }
             catch (System.Exception)
             {
@@ -440,10 +439,10 @@ namespace Ryujinx.HLE.HOS.Services.Settings
         // GetBatteryLot() -> nn::settings::system::BatteryLot (0x18 characters)
         public ResultCode GetBatteryLot(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] Shown in the console information of the settings.
+            // [OpenPak, HOME Menu work] Shown in the console information of the settings.
             byte[] lot = new byte[0x18];
 
-            Encoding.ASCII.GetBytes("QLAUNCH BY KAZU").CopyTo(lot, 0);
+            Encoding.ASCII.GetBytes("QLAUNCH BY OPENPAK").CopyTo(lot, 0);
             context.ResponseData.Write(lot);
 
             return ResultCode.Success;
@@ -453,16 +452,16 @@ namespace Ryujinx.HLE.HOS.Services.Settings
         // GetSerialNumber() -> buffer<nn::settings::system::SerialNumber, 0x16>
         public ResultCode GetSerialNumber(ServiceCtx context)
         {
-            context.ResponseData.Write(Encoding.ASCII.GetBytes(NextendoSerialNumber()));
+            context.ResponseData.Write(Encoding.ASCII.GetBytes(OpenPakSerialNumber()));
 
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] "NEXT" and ten random digits, drawn once per installation
+        // [OpenPak, HOME Menu work] "NEXT" and ten random digits, drawn once per installation
         // and kept with its data (the serial of a console does not change).
-        private static string NextendoSerialNumber()
+        private static string OpenPakSerialNumber()
         {
-            string path = System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "nextendo_serial.txt");
+            string path = System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "openpak_serial.txt");
 
             try
             {
@@ -516,7 +515,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] The initial setup of the console (the firmware's starter)
+        // [OpenPak, HOME Menu work] The initial setup of the console (the firmware's starter)
         // runs once, on data never used before: an update of the emulator (from the HOME Menu or
         // the emulator) changes the program, never the data, so it does not bring it back. Data
         // is "used" when it holds the mark of a finished setup, or signs of play from before this
@@ -529,7 +528,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
 
         private static bool? _initialSetupDone;
 
-        private static string InitialSetupPath => System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "nextendo_initial_setup.txt");
+        private static string InitialSetupPath => System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "openpak_initial_setup.txt");
 
         public static bool InitialSetupDone => _initialSetupDone ??= DecideInitialSetupDone();
 
@@ -566,7 +565,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
             try
             {
                 // a theme chosen in the HOME Menu
-                string colorSet = System.IO.Path.Combine(baseDir, "nextendo_color_set.txt");
+                string colorSet = System.IO.Path.Combine(baseDir, "openpak_color_set.txt");
 
                 if (System.IO.File.Exists(colorSet) && Before(colorSet))
                 {
@@ -813,7 +812,7 @@ namespace Ryujinx.HLE.HOS.Services.Settings
         // GetAccountNotificationSettings() -> (s32 count, buffer<AccountNotificationSettings, 6>)
         public ResultCode GetAccountNotificationSettings(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] Each user gets the notifications of the console (the
+            // [OpenPak, HOME Menu work] Each user gets the notifications of the console (the
             // overlay shows none for a user without settings): friends online and friend requests,
             // for all friends. 0x18 bytes each: uid, flags (bit 0 online, bit 1 requests), then the
             // presence and invitation overlay permissions (3 = friends).

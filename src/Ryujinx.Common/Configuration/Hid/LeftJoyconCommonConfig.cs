@@ -3,7 +3,7 @@ namespace Ryujinx.Common.Configuration.Hid
     public class LeftJoyconCommonConfig<TButton>
     {
         public TButton ButtonMinus { get; set; }
-        // [Nextendo, HOME Menu work] The console's Capture button (HOME Menu sessions).
+        // [OpenPak, HOME Menu work] The console's Capture button (HOME Menu sessions).
         public TButton ButtonCapture { get; set; }
         public TButton ButtonL { get; set; }
         public TButton ButtonZl { get; set; }

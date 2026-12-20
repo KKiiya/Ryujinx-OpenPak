@@ -1,0 +1,346 @@
+
+<window:StyleableAppWindow xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:ext="using:Ryujinx.Ava.Common.Markup"
+             xmlns:helpers="using:Ryujinx.Ava.UI.Helpers"
+             xmlns:models="using:Ryujinx.Ava.UI.Models"
+             xmlns:window="clr-namespace:Ryujinx.Ava.UI.Windows"
+             mc:Ignorable="d"
+             Width="560"
+             Height="720"
+             MinWidth="480"
+             MinHeight="500"
+             x:Class="Ryujinx.Ava.UI.Windows.OpenPakLobbyWindow">
+
+    <window:StyleableAppWindow.Styles>
+        
+        <Style Selector="Button.reason">
+            <Setter Property="Background" Value="#14808080" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="11,8" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,3" />
+        </Style>
+        <Style Selector="Button.reason:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#2E808080" />
+        </Style>
+    </window:StyleableAppWindow.Styles>
+
+    <Panel>
+        <Grid Margin="16,8,16,16" RowDefinitions="Auto,*,Auto">
+
+            <Border Grid.Row="0" Background="#14808080" CornerRadius="8" Padding="4">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Button Name="TabLobbyButton" Click="TabLobby_Click"
+                            Padding="14,7" CornerRadius="6" BorderThickness="0"
+                            Content="{ext:Locale Dialog_OpenPak_LobbyTabCurrent}" />
+                    <Button Name="TabRecentButton" Click="TabRecent_Click"
+                            Padding="14,7" CornerRadius="6" BorderThickness="0"
+                            Content="{ext:Locale Dialog_OpenPak_LobbyTabRecent}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Tab 1: the current lobby -->
+            <Grid Grid.Row="1" Name="LobbyPanel" RowDefinitions="Auto,*">
+
+                <Border Grid.Row="0" Background="#1A808080" CornerRadius="8" Padding="12" Margin="0,8,0,0">
+                    <StackPanel Spacing="2">
+                        <TextBlock Name="LobbyGameText" FontWeight="SemiBold" FontSize="14" Text="—" />
+                        <TextBlock Name="LobbyStateText" FontSize="12" Opacity="0.75" Text="" />
+                    </StackPanel>
+                </Border>
+
+                
+                <TextBlock Grid.Row="1" Name="NoLobbyText"
+                           Margin="0,24,0,0"
+                           HorizontalAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Opacity="0.7"
+                           Text="{ext:Locale Dialog_OpenPak_LobbyEmpty}" />
+
+                <ScrollViewer Grid.Row="1" Name="LobbyScroll" Margin="0,10,0,0">
+                    <ItemsControl Name="LobbyList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:OpenPakLobbyPlayerModel">
+                                <Border Background="#14808080" CornerRadius="6" Padding="8" Margin="0,0,0,4">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                                        <Border Grid.Column="0" Width="40" Height="40" CornerRadius="5"
+                                                ClipToBounds="True" Background="#33000000">
+                                            <Panel>
+                                                <TextBlock Text="{Binding Initial}"
+                                                           IsVisible="{Binding ShowInitial}"
+                                                           FontSize="18" FontWeight="Bold"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Opacity="0.75" />
+                                                <Image Source="{Binding Image, Converter={x:Static helpers:BitmapArrayValueConverter.Instance}}"
+                                                       IsVisible="{Binding HasImage}"
+                                                       Stretch="UniformToFill" />
+                                            </Panel>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="1">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                                           Foreground="{Binding NameColor}" />
+                                                <Border IsVisible="{Binding ShowHostBadge}"
+                                                        Background="#33FFFFFF" CornerRadius="3" Padding="4,1">
+                                                    <TextBlock Text="{ext:Locale Dialog_OpenPak_LobbyHostBadge}"
+                                                               FontSize="10" Opacity="0.9" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding SeenLine}" FontSize="11" Opacity="0.6" />
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Click="AddFriend_Click" Tag="{Binding Pid}"
+                                                IsVisible="{Binding CanAct}"
+                                                Content="{ext:Locale Dialog_OpenPak_LobbyAddFriend}" />
+                                        <Button Grid.Column="3" Margin="6,0,0,0" Click="Report_Click" Tag="{Binding Pid}"
+                                                IsVisible="{Binding CanAct}"
+                                                Content="{ext:Locale Dialog_OpenPak_LobbyReport}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+
+            
+            <Grid Grid.Row="1" Name="RecentPanel" IsVisible="False" RowDefinitions="Auto,*">
+
+                <TextBlock Grid.Row="0" Margin="0,10,0,0" FontSize="12" Opacity="0.7"
+                           TextWrapping="Wrap"
+                           Text="{ext:Locale Dialog_OpenPak_RecentHint}" />
+
+                <TextBlock Grid.Row="1" Name="NoRecentText"
+                           Margin="0,24,0,0"
+                           HorizontalAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Opacity="0.7"
+                           Text="{ext:Locale Dialog_OpenPak_RecentEmpty}" />
+
+                <ScrollViewer Grid.Row="1" Name="RecentScroll" Margin="0,10,0,0">
+                    <ItemsControl Name="RecentList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:OpenPakLobbyPlayerModel">
+                                <Border Background="#14808080" CornerRadius="6" Padding="8" Margin="0,0,0,4">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                                        <Border Grid.Column="0" Width="40" Height="40" CornerRadius="5"
+                                                ClipToBounds="True" Background="#33000000">
+                                            <Panel>
+                                                <TextBlock Text="{Binding Initial}"
+                                                           IsVisible="{Binding ShowInitial}"
+                                                           FontSize="18" FontWeight="Bold"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Opacity="0.75" />
+                                                <Image Source="{Binding Image, Converter={x:Static helpers:BitmapArrayValueConverter.Instance}}"
+                                                       IsVisible="{Binding HasImage}"
+                                                       Stretch="UniformToFill" />
+                                            </Panel>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="1">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SeenLine}" FontSize="11" Opacity="0.6" />
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Click="AddFriend_Click" Tag="{Binding Pid}"
+                                                IsVisible="{Binding CanAct}"
+                                                Content="{ext:Locale Dialog_OpenPak_LobbyAddFriend}" />
+                                        <Button Grid.Column="3" Margin="6,0,0,0" Click="Report_Click" Tag="{Binding Pid}"
+                                                IsVisible="{Binding CanAct}"
+                                                Content="{ext:Locale Dialog_OpenPak_LobbyReport}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+
+            
+            <TextBlock Grid.Row="2" Name="MainStatusText" Margin="0,10,0,0"
+                       FontSize="12" TextWrapping="Wrap" IsVisible="False" />
+        </Grid>
+
+        
+        <Border Name="ReportOverlay" IsVisible="False" Background="#B3000000"
+                PointerPressed="ReportOverlay_PointerPressed">
+            
+            <Border Background="#FF1F1F23" CornerRadius="10" Margin="18"
+                    MaxWidth="470"
+                    VerticalAlignment="Stretch" HorizontalAlignment="Stretch">
+                <Grid Margin="18" RowDefinitions="Auto,Auto,Auto,*,Auto">
+
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Name="ReportModalTitleText" FontSize="17" FontWeight="Bold"
+                                       Text="{ext:Locale Dialog_OpenPak_ReportModalTitle}" />
+                            <TextBlock Name="ReportModalSubtitleText" FontSize="12" Opacity="0.7"
+                                       TextWrapping="Wrap"
+                                       Text="{ext:Locale Dialog_OpenPak_ReportModalSubtitle}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Name="ReportCloseButton" Click="ReportCancel_Click"
+                                Width="30" Height="30" Padding="0" CornerRadius="15"
+                                VerticalAlignment="Top"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                Content="✕" />
+                    </Grid>
+
+                    
+                    <Border Grid.Row="1" Margin="0,14,0,0" Background="#14808080" CornerRadius="6" Padding="10">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border Grid.Column="0" Width="38" Height="38" CornerRadius="5"
+                                    ClipToBounds="True" Background="#33000000">
+                                <Panel>
+                                    <TextBlock Name="ReportInitialText" FontSize="17" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Opacity="0.75" />
+                                    <Image Name="ReportAvatarImage" Stretch="UniformToFill" IsVisible="False" />
+                                </Panel>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="1">
+                                <TextBlock Name="ReportTargetText" FontWeight="SemiBold" />
+                                <TextBlock Name="ReportTargetSubText" FontSize="11" Opacity="0.6" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    
+                    <Border Grid.Row="2" Name="ReportChosenBox" IsVisible="False"
+                            Margin="0,10,0,0" Background="#1F3EA9FF" CornerRadius="6" Padding="10,8">
+                        <StackPanel Spacing="1">
+                            <TextBlock Name="ReportChosenText" FontWeight="SemiBold" FontSize="13" />
+                            <TextBlock Name="ReportChosenDescText" FontSize="11" Opacity="0.75" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    
+                    <ScrollViewer Grid.Row="3" Name="ReportReasonScroll" Margin="0,12,0,0"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Button Classes="reason" Tag="cheating" Click="ReportReason_Click">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1">
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonCheating}" />
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonCheatingDesc}"
+                                                   FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Button Classes="reason" Tag="name" Click="ReportReason_Click">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1">
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonName}" />
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonNameDesc}"
+                                                   FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Button Classes="reason" Tag="name_mismatch" Click="ReportReason_Click">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1">
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonNameMismatch}" />
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonNameMismatchDesc}"
+                                                   FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Button Classes="reason" Tag="avatar" Click="ReportReason_Click">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1">
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonAvatar}" />
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonAvatarDesc}"
+                                                   FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Button Classes="reason" Tag="harassment" Click="ReportReason_Click">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1">
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonHarassment}" />
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonHarassmentDesc}"
+                                                   FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Button Classes="reason" Tag="griefing" Click="ReportReason_Click">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1">
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonGriefing}" />
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonGriefingDesc}"
+                                                   FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Button Classes="reason" Tag="impersonation" Click="ReportReason_Click">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1">
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonImpersonation}" />
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonImpersonationDesc}"
+                                                   FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Button Classes="reason" Tag="other" Click="ReportReason_Click">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1">
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonOther}" />
+                                        <TextBlock Text="{ext:Locale Dialog_OpenPak_ReportReasonOtherDesc}"
+                                                   FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    
+                    <StackPanel Grid.Row="3" Name="ReportCommentArea" IsVisible="False"
+                                Margin="0,12,0,0" Spacing="6" VerticalAlignment="Top">
+                        <TextBlock FontSize="12" Opacity="0.75" TextWrapping="Wrap"
+                                   Text="{ext:Locale Dialog_OpenPak_ReportCommentLead}" />
+                        <TextBox Name="ReportCommentBox" AcceptsReturn="True" TextWrapping="Wrap"
+                                 Height="110" MaxLength="1000" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="4" Margin="0,12,0,0" ColumnDefinitions="*,Auto,Auto">
+                        <TextBlock Grid.Column="0" Name="StatusText" VerticalAlignment="Center"
+                                   FontSize="12" TextWrapping="Wrap" IsVisible="False" />
+                        <Button Grid.Column="1" Name="ReportBackButton" Margin="0,0,8,0"
+                                Click="ReportBack_Click" IsVisible="False"
+                                Content="{ext:Locale Dialog_OpenPak_ReportBack}" />
+                        <Button Grid.Column="2" Name="ReportSendButton" Classes="accent"
+                                Click="ReportSend_Click" IsVisible="False"
+                                Content="{ext:Locale Dialog_OpenPak_ReportSend}" />
+                    </Grid>
+                </Grid>
+            </Border>
+        </Border>
+    </Panel>
+</window:StyleableAppWindow>

@@ -7,6 +7,7 @@ using LibHac.Tools.Fs;
 using LibHac.Tools.FsSystem;
 using LibHac.Tools.FsSystem.NcaUtils;
 using Ryujinx.Common;
+using Ryujinx.Common.Configuration;
 using Ryujinx.Common.Logging;
 using Ryujinx.Graphics.Gpu;
 using Ryujinx.HLE.HOS.SystemState;
@@ -28,9 +29,24 @@ namespace Ryujinx.HLE.Loaders.Processes
 
         private ulong _latestPid;
 
-        // [Nextendo, HOME Menu work] The system applet that started the active application: it
+        // [OpenPak, HOME Menu work] The system applet that started the active application: it
         // becomes the active program again when that application ends.
         private ulong _fallbackPid;
+
+        // [OpenPak] Presence and friend listing need the application's NACP presence group,
+        // which can differ from its title id (Splatoon 2 shares one group across regions).
+        private static void SetCurrentApplication(ProcessResult processResult)
+        {
+            SetCurrentApplication(
+                processResult?.ProgramIdText,
+                processResult?.ApplicationControlProperties.PresenceGroupId ?? 0);
+        }
+
+        private static void SetCurrentApplication(string titleId, ulong presenceGroupId)
+        {
+            OpenPakFriends.CurrentPresenceGroupId = presenceGroupId;
+            TitleIDs.CurrentApplication.Value = titleId;
+        }
 
         public void SetFallback(ulong pid)
         {
@@ -49,14 +65,14 @@ namespace Ryujinx.HLE.Loaders.Processes
                     AppletExitRequested = false;
                     _latestPid = pid;
 
-                    TitleIDs.CurrentApplication.Value = process.ProgramIdText;
+                    SetCurrentApplication(process);
                 }
             }
         }
 
         private readonly object _pidLock = new();
 
-        // [Nextendo] A standalone applet (e.g. Mii editor) requested to exit and return to the
+        // [OpenPak] A standalone applet (e.g. Mii editor) requested to exit and return to the
         // home menu (ExitProcessAndReturn). Since the home menu isn't emulated, this signals the
         // host to stop emulation instead of leaving the guest asleep forever at 0 FPS.
         public bool AppletExitRequested { get; set; }
@@ -68,14 +84,14 @@ namespace Ryujinx.HLE.Loaders.Processes
             {
                 lock (_pidLock)
                 {
-                    // [Nextendo] Applet requested exit -> treat as no active application so the
+                    // [OpenPak] Applet requested exit -> treat as no active application so the
                     // host loop stops emulation and returns to the launcher.
                     if (AppletExitRequested)
                     {
                         return null;
                     }
 
-                    // [Nextendo, HOME Menu work] The game started from the HOME Menu is over: the
+                    // [OpenPak, HOME Menu work] The game started from the HOME Menu is over: the
                     // HOME Menu is the active program again, the emulation goes on.
                     if (_fallbackPid != 0 && _latestPid != _fallbackPid &&
                         _processesByPid.TryGetValue(_fallbackPid, out ProcessResult? fallback) &&
@@ -85,7 +101,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                     {
                         _processesByPid.TryRemove(_latestPid, out _);
                         _latestPid = _fallbackPid;
-                        TitleIDs.CurrentApplication.Value = fallback.ProgramIdText;
+                        SetCurrentApplication(fallback);
                     }
 
                     // Check if _latestPid is still valid
@@ -103,7 +119,7 @@ namespace Ryujinx.HLE.Loaders.Processes
 
                         _processesByPid.TryRemove(_latestPid, out _);
                         _latestPid = 0;
-                        TitleIDs.CurrentApplication.Value = null;
+                        SetCurrentApplication(null, 0);
 
                         return null;
                     }
@@ -120,7 +136,7 @@ namespace Ryujinx.HLE.Loaders.Processes
 
                             _processesByPid.TryRemove(_latestPid, out _);
                             _latestPid = 0;
-                            TitleIDs.CurrentApplication.Value = null;
+                            SetCurrentApplication(null, 0);
 
                             return null;
                         }
@@ -189,7 +205,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                     AppletExitRequested = false;
                     _latestPid = processResult.ProcessId;
 
-                    TitleIDs.CurrentApplication.Value = processResult.ProgramIdText;
+                    SetCurrentApplication(processResult);
 
                     return true;
                 }
@@ -219,7 +235,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                     AppletExitRequested = false;
                     _latestPid = processResult.ProcessId;
 
-                    TitleIDs.CurrentApplication.Value = processResult.ProgramIdText;
+                    SetCurrentApplication(processResult);
 
                     return true;
                 }
@@ -250,7 +266,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                         AppletExitRequested = false;
                         _latestPid = processResult.ProcessId;
 
-                        TitleIDs.CurrentApplication.Value = processResult.ProgramIdText;
+                        SetCurrentApplication(processResult);
                     }
 
                     return true;
@@ -260,7 +276,7 @@ namespace Ryujinx.HLE.Loaders.Processes
             return false;
         }
 
-        // [Nextendo, HOME Menu work] A library applet started by a running system applet: a
+        // [OpenPak, HOME Menu work] A library applet started by a running system applet: a
         // process next to the active one, which stays the active one.
         public ulong LoadApplet(string path, System.Action<ulong> beforeStart, string homebrewArguments = null)
         {
@@ -289,7 +305,7 @@ namespace Ryujinx.HLE.Loaders.Processes
             return 0;
         }
 
-        // [Nextendo] A homebrew program (.nro) started next to the HOME Menu, in the place of
+        // [OpenPak] A homebrew program (.nro) started next to the HOME Menu, in the place of
         // one of its applets (the homebrew menu in the place of the album).
         private ulong LoadHomebrewApplet(string path, System.Action<ulong> beforeStart, string arguments)
         {
@@ -382,7 +398,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                     AppletExitRequested = false;
                     _latestPid = processResult.ProcessId;
 
-                    TitleIDs.CurrentApplication.Value = processResult.ProgramIdText;
+                    SetCurrentApplication(processResult);
 
                     return true;
                 }
@@ -445,17 +461,17 @@ namespace Ryujinx.HLE.Loaders.Processes
                     if (nacpData.Value.PresenceGroupId != 0)
                     {
                         programId = nacpData.Value.PresenceGroupId;
-                        TitleIDs.CurrentApplication.Value = programId.ToString("X16");
+                        SetCurrentApplication(programId.ToString("X16"), nacpData.Value.PresenceGroupId);
                     }
                     else if (nacpData.Value.SaveDataOwnerId != 0)
                     {
                         programId = nacpData.Value.SaveDataOwnerId;
-                        TitleIDs.CurrentApplication.Value = programId.ToString("X16");
+                        SetCurrentApplication(programId.ToString("X16"), nacpData.Value.PresenceGroupId);
                     }
                     else if (nacpData.Value.AddOnContentBaseId != 0)
                     {
                         programId = nacpData.Value.AddOnContentBaseId - 0x1000;
-                        TitleIDs.CurrentApplication.Value = programId.ToString("X16");
+                        SetCurrentApplication(programId.ToString("X16"), nacpData.Value.PresenceGroupId);
                     }
                 }
 
@@ -524,12 +540,12 @@ namespace Ryujinx.HLE.Loaders.Processes
                     if (_latestPid == pid && _fallbackPid != 0 && _fallbackPid != pid && _processesByPid.TryGetValue(_fallbackPid, out ProcessResult fallback))
                     {
                         _latestPid = _fallbackPid;
-                        TitleIDs.CurrentApplication.Value = fallback.ProgramIdText;
+                        SetCurrentApplication(fallback);
                     }
                     else if (_latestPid == pid)
                     {
                         _latestPid = 0;
-                        TitleIDs.CurrentApplication.Value = null;
+                        SetCurrentApplication(null, 0);
                     }
                 }
             }
@@ -545,7 +561,7 @@ namespace Ryujinx.HLE.Loaders.Processes
             {
                 _processesByPid.Clear();
                 _latestPid = 0;
-                TitleIDs.CurrentApplication.Value = null;
+                SetCurrentApplication(null, 0);
             }
         }
     }

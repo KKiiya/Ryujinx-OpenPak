@@ -11,7 +11,7 @@ namespace Ryujinx.Graphics.Vulkan
 
     class HashTableSlim<TKey, TValue> where TKey : IRefEquatable<TKey>
     {
-        private const int TotalBuckets = 16; // Must be power of 2
+        private const int TotalBuckets = 64; // Must be power of 2
         private const int TotalBucketsMask = TotalBuckets - 1;
 
         private struct Entry
@@ -65,14 +65,15 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void Add(ref TKey key, TValue value)
         {
+            int hashCode = key.GetHashCode();
+
             Entry entry = new()
             {
-                Hash = key.GetHashCode(),
+                Hash = hashCode,
                 Key = key,
                 Value = value,
             };
 
-            int hashCode = key.GetHashCode();
             int bucketIndex = hashCode & TotalBucketsMask;
 
             ref Bucket bucket = ref _hashTable[bucketIndex];

@@ -5,19 +5,20 @@ using Ryujinx.HLE.HOS.Services.Account.Acc.AsyncContext;
 using System;
 using System.Text;
 using System.Threading.Tasks;
+using Ryujinx.OpenPak;
 
 namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 {
     /// <summary>
-    /// [Nextendo, HOME Menu work] "Link a Nintendo Account" when a user is imported (PlayerSelect):
-    /// the account linked is the Nextendo account. The sign-in happens in the browser of the
-    /// computer (the emulator's own Nextendo OAuth sign-in), when the applet applies the answer of
+    /// [OpenPak, HOME Menu work] "Link a Nintendo Account" when a user is imported (PlayerSelect):
+    /// the account linked is the OpenPak account. The sign-in happens in the browser of the
+    /// computer (the emulator's own OpenPak OAuth sign-in), when the applet applies the answer of
     /// its web page; the user made is then bound to that account, with its nickname and picture.
     /// </summary>
     class IOAuthProcedureForUserRegistration : IpcService
     {
-        private const string RequestUrl = "https://nextendo.network/connect/console";
-        private const string CallbackUri = "nintendo://nextendo.link/callback";
+        private const string RequestUrl = "https://openpak.org/login";
+        private const string CallbackUri = "nintendo://openpak.link/callback";
 
         // 2124-0291: the Nintendo Account signed in already has a user on this console. Read in
         // PlayerSelect (SceneApplyLoginResponse): this answer to the sign-in shows "This Nintendo
@@ -101,28 +102,21 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             return ResultCode.Success;
         }
 
-        // The Nextendo sign-in in the browser of the computer.
+        // The OpenPak sign-in in the browser of the computer.
         private async Task<ResultCode> SignIn(AccountManager accounts)
         {
-            // Already signed in by the sign-in page of the console (NextendoLoginApplet).
-            if (NextendoAccountLink.SignedIn && NextendoAccount.IsLinked)
+            if (!OpenPakWebAccount.HasAccount)
             {
-                _signedIn = true;
+                if (OpenPakAccountLink.SignIn == null)
+                {
+                    return ResultCode.InternetRequestDenied;
+                }
 
-                return AlreadyLinked(accounts) ? (ResultCode)((AlreadyLinkedDescription << 9) | 124) : ResultCode.Success;
+                (bool ok, string error) = await OpenPakAccountLink.SignIn();
+                Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user import: OpenPak sign-in {(ok ? "done" : "failed: " + error)}");
             }
 
-            if (NextendoAccountLink.SignIn == null)
-            {
-                return ResultCode.InternetRequestDenied;
-            }
-
-            (bool ok, string error) = await NextendoAccountLink.SignIn();
-
-            Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user import: Nextendo sign-in {(ok ? "done, " + NextendoAccount.Username : "failed: " + error)}");
-
-            _signedIn = ok && NextendoAccount.IsLinked;
-
+            _signedIn = OpenPakWebAccount.HasAccount;
             if (!_signedIn)
             {
                 return ResultCode.InternetRequestDenied;
@@ -131,16 +125,16 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             return AlreadyLinked(accounts) ? (ResultCode)((AlreadyLinkedDescription << 9) | 124) : ResultCode.Success;
         }
 
-        // The Nextendo account signed in already has its user on this emulator.
+        // The OpenPak account signed in already has its user on this emulator.
         private static bool AlreadyLinked(AccountManager accounts)
         {
             foreach (UserProfile profile in accounts.GetAllUsers())
             {
-                if (string.Equals(profile.UserId.ToString(), NextendoAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(profile.UserId.ToString(), OpenPakAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
                 {
-                    NextendoAccountLink.AlreadyRegistered = true;
+                    OpenPakAccountLink.AlreadyRegistered = true;
 
-                    Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user import: the Nextendo account already has the user {profile.UserId} (2124-0291)");
+                    Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user import: the OpenPak account already has the user {profile.UserId} (2124-0291)");
 
                     return true;
                 }
@@ -169,7 +163,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         // GetAccountId() -> nn::account::NetworkServiceAccountId
         public ResultCode GetAccountId(ServiceCtx context)
         {
-            context.ResponseData.Write(NextendoAccount.Pid);
+            context.ResponseData.Write(OpenPakAccount.Pid);
 
             return ResultCode.Success;
         }
@@ -178,7 +172,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         // GetLinkedNintendoAccountId() -> nn::account::NintendoAccountId
         public ResultCode GetLinkedNintendoAccountId(ServiceCtx context)
         {
-            context.ResponseData.Write(NextendoAccount.Pid);
+            context.ResponseData.Write(OpenPakAccount.Pid);
 
             return ResultCode.Success;
         }
@@ -189,7 +183,8 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         {
             byte[] nickname = new byte[0x21];
 
-            Encoding.UTF8.GetBytes(NextendoAccount.Username ?? "").AsSpan(0, Math.Min(Encoding.UTF8.GetByteCount(NextendoAccount.Username ?? ""), 0x20)).CopyTo(nickname);
+            string nick = OpenPakWebAccount.DisplayName;
+            Encoding.UTF8.GetBytes(nick ?? "").AsSpan(0, Math.Min(Encoding.UTF8.GetByteCount(nick ?? ""), 0x20)).CopyTo(nickname);
             context.ResponseData.Write(nickname);
 
             return ResultCode.Success;
@@ -211,7 +206,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 
         private static ResultCode WriteImage(ServiceCtx context)
         {
-            byte[] image = NextendoAccountLink.Picture?.Invoke() ?? [];
+            byte[] image = OpenPakAccountLink.Picture?.Invoke() ?? [];
             ulong room = context.Request.ReceiveBuff.Count > 0 ? context.Request.ReceiveBuff[0].Size : 0;
 
             if ((ulong)image.Length > room)
@@ -268,7 +263,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             return RegisterUserAsync(context);
         }
 
-        // The user bound to the Nextendo account: made here, unless the account already has
+        // The user bound to the OpenPak account: made here, unless the account already has
         // one on this emulator (then that one is given, and the import says so).
         private ResultCode Register(ServiceCtx context)
         {
@@ -281,10 +276,10 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 
             foreach (UserProfile profile in accounts.GetAllUsers())
             {
-                if (string.Equals(profile.UserId.ToString(), NextendoAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(profile.UserId.ToString(), OpenPakAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
                 {
                     _created = profile.UserId;
-                    NextendoAccountLink.AlreadyRegistered = true;
+                    OpenPakAccountLink.AlreadyRegistered = true;
 
                     Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user import: the account already has the user {profile.UserId}");
 
@@ -297,14 +292,23 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             }
 
             UserId userId = new(Guid.NewGuid().ToString("N"));
-            byte[] image = NextendoAccountLink.Picture?.Invoke() ?? [];
+            byte[] image = OpenPakAccountLink.Picture?.Invoke() ?? [];
 
-            accounts.AddUser(string.IsNullOrEmpty(NextendoAccount.Username) ? "Nextendo" : NextendoAccount.Username, image, userId);
-            NextendoAccount.SetProfileUserId(userId.ToString());
-            NextendoAccountLink.AlreadyRegistered = false;
+            string displayName = OpenPakWebAccount.DisplayName;
+            accounts.AddUser(string.IsNullOrEmpty(displayName) ? "OpenPak" : displayName, image, userId);
+            string linkError = OpenPakWebAccount.LinkCurrentUserAsync(userId.ToString()).GetAwaiter().GetResult();
+            if (!string.IsNullOrEmpty(linkError))
+            {
+                Logger.Warning?.Print(LogClass.ServiceAcc, $"[acc] user import: federation failed: {linkError}");
+                return ResultCode.InternetRequestDenied;
+            }
+
+            OpenPakAccount.SetProfileUserId(userId.ToString());
+            OpenPakAccountLink.SignedIn = true;
+            OpenPakAccountLink.AlreadyRegistered = false;
             _created = userId;
 
-            Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user import: user {userId} made for {NextendoAccount.Username}");
+            Logger.Info?.Print(LogClass.ServiceAcc, "[acc] user import: user made and linked to the OpenPak account");
 
             return ResultCode.Success;
         }

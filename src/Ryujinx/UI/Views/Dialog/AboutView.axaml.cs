@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Interactivity;
 using FluentAvalonia.UI.Controls;
 using Ryujinx.Ava.Common.Locale;
@@ -21,7 +20,7 @@ namespace Ryujinx.Ava.UI.Views.Dialog
 
         public static async Task Show()
         {
-            using AboutWindowViewModel viewModel = new();
+            AboutWindowViewModel viewModel = new();
 
             ContentDialog contentDialog = new()
             {
@@ -38,14 +37,6 @@ namespace Ryujinx.Ava.UI.Views.Dialog
         {
             if (sender is Button { Tag: string url })
                 OpenHelper.OpenUrl(url);
-        }
-
-        private void AmiiboLabel_OnPointerPressed(object sender, PointerPressedEventArgs e)
-        {
-            if (sender is TextBlock)
-            {
-                OpenHelper.OpenUrl("https://amiiboapi.com");
-            }
         }
     }
 }

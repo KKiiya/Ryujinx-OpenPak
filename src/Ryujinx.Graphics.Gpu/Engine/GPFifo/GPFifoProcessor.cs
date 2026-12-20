@@ -85,6 +85,9 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
         /// <param name="commandBuffer">Command buffer</param>
         public void Process(ulong baseGpuVa, ReadOnlySpan<int> commandBuffer)
         {
+            long processStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            int sendCount = 0;
+
             for (int index = 0; index < commandBuffer.Length; index++)
             {
                 int command = commandBuffer[index];
@@ -98,11 +101,35 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
                         continue;
                     }
 
-                    Send(gpuVa, _state.Method, command, _state.SubChannel, _state.MethodCount <= 1);
+                    int method = _state.Method;
+
+                    if (_state.SubChannel == 0 &&
+                        !_state.NonIncrementing &&
+                        !_state.IncrementOnce &&
+                        method >= 0x60 &&
+                        method < 0xe00)
+                    {
+                        int remaining = Math.Min(_state.MethodCount, commandBuffer.Length - index);
+                        int maxCount = Math.Min(remaining, 0xe00 - method);
+
+                        for (int wordIndex = 0; wordIndex < maxCount; wordIndex++)
+                        {
+                            _3dClass.Write((method + wordIndex) * 4, commandBuffer[index + wordIndex]);
+                        }
+
+                        index += maxCount - 1;
+                        sendCount += maxCount;
+                        _state.Method = method + maxCount;
+                        _state.MethodCount -= maxCount;
+                        continue;
+                    }
+
+                    Send(gpuVa, method, command, _state.SubChannel, _state.MethodCount <= 1);
+                    sendCount++;
 
                     if (!_state.NonIncrementing)
                     {
-                        _state.Method++;
+                        _state.Method = method + 1;
                     }
 
                     if (_state.IncrementOnce)
@@ -135,12 +162,16 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
                             break;
                         case SecOp.ImmdDataMethod:
                             Send(gpuVa, meth.MethodAddress, meth.ImmdData, meth.MethodSubchannel, true);
+                            sendCount++;
                             break;
                     }
                 }
             }
 
             _3dClass.FlushUboDirty();
+
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordFifoCounts(commandBuffer.Length, sendCount);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotProcess, System.Diagnostics.Stopwatch.GetTimestamp() - processStart);
         }
 
         /// <summary>
@@ -160,6 +191,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
                 int consumeCount = Math.Min(_state.MethodCount, availableCount);
 
                 ReadOnlySpan<int> data = commandBuffer.Slice(offset, consumeCount);
+                long fastStart = System.Diagnostics.Stopwatch.GetTimestamp();
 
                 if (_state.SubChannel == 0)
                 {
@@ -173,6 +205,8 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
                 {
                     _i2mClass.LoadInlineData(data);
                 }
+
+                Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotFastI2m, System.Diagnostics.Stopwatch.GetTimestamp() - fastStart);
 
                 offset += consumeCount - 1;
                 _state.MethodCount -= consumeCount;
@@ -201,7 +235,9 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
                 meth.MethodCount < availableCount &&
                 meth.SecOp == SecOp.NonIncMethod)
             {
+                long fastStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 _3dClass.ConstantBufferUpdate(commandBuffer.Slice(offset + 1, meth.MethodCount));
+                Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotFastUbo, System.Diagnostics.Stopwatch.GetTimestamp() - fastStart);
 
                 return true;
             }
@@ -230,8 +266,12 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
                         _3dClass.Write(offset, argument);
                         break;
                     case 1:
+                    {
+                        long computeStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         _computeClass.Write(offset, argument);
+                        Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotComputeWrite, System.Diagnostics.Stopwatch.GetTimestamp() - computeStart);
                         break;
+                    }
                     case 2:
                         _i2mClass.Write(offset, argument);
                         break;
@@ -267,7 +307,9 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
 
                     if (isLastCall)
                     {
+                        long mmeStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         _fifoClass.CallMme(macroIndex, state);
+                        Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotMme, System.Diagnostics.Stopwatch.GetTimestamp() - mmeStart);
 
                         _3dClass.PerformDeferredDraws();
                     }

@@ -313,7 +313,7 @@ namespace Ryujinx.Tests.HLE
             const int ResolvedPort = 3478;
             const int UnrelatedPort = 3479;
 
-            DnsMitmResolver.NoterRedirection(ResolvedPort, IPAddress.Loopback);
+            DnsMitmResolver.RecordRedirect(ResolvedPort, IPAddress.Loopback);
 
             IPEndPoint recovered = ManagedSocket.RecoverLostRedirectedDatagramEndpoint(
                 new IPEndPoint(IPAddress.Any, ResolvedPort));
@@ -524,7 +524,6 @@ namespace Ryujinx.Tests.HLE
             // A game with its own LAN mode (a Splatoon private battle over LAN, for instance) asks nifm for
             // the console's address and broadcasts on that network. Until the console presents its LAN Play
             // address that is the *host* network's broadcast address, so it used to leave through the host
-            // network — where no relay peer could ever see it, and where Linux and macOS reject it with
             // EACCES unless the game asked for SO_BROADCAST, which the game reads as the search failing.
             uint hostBroadcast = FindHostBroadcastAddress();
 

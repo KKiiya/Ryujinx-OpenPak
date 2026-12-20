@@ -37,7 +37,7 @@ namespace Ryujinx.HLE.HOS.Services.Time
         // TODO: 9.0.0+ power states and alarms
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] A new emulation (a restart of the HOME Menu) starts with new
+        /// [OpenPak, HOME Menu work] A new emulation (a restart of the HOME Menu) starts with new
         /// clocks: those of the previous one were set against a steady clock that started again
         /// from zero, and the HOME Menu showed 01:00. The time zone data is kept.
         /// </summary>

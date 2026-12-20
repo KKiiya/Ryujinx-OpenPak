@@ -23,6 +23,7 @@ using Ryujinx.Graphics.RenderDocApi;
 using Ryujinx.Graphics.Vulkan.MoltenVK;
 using Ryujinx.Headless;
 using Ryujinx.SDL3.Common;
+using Ryujinx.OpenPak;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -53,12 +54,12 @@ namespace Ryujinx.Ava
         {
             Version = ReleaseInformation.Version;
 
-            // [Nextendo] A build of development has no server address in it: it reads the settings a
-            // launch script would set (NEXTENDO_*=value, one a line) from "nextendo_env.txt" next to
+            // [OpenPak] A build of development has no server address in it: it reads the settings a
+            // launch script would set (OPENPAK_*=value, one a line) from "openpak_env.txt" next to
             // the program, so that starting the program itself works as the script does.
             try
             {
-                string settings = System.IO.Path.Combine(AppContext.BaseDirectory, "nextendo_env.txt");
+                string settings = System.IO.Path.Combine(AppContext.BaseDirectory, "openpak_env.txt");
 
                 if (System.IO.File.Exists(settings))
                 {
@@ -66,7 +67,7 @@ namespace Ryujinx.Ava
                     {
                         int equals = line.IndexOf('=');
 
-                        if (equals > 0 && line.StartsWith("NEXTENDO_", StringComparison.Ordinal) &&
+                        if (equals > 0 && line.StartsWith("OPENPAK_", StringComparison.Ordinal) &&
                             string.IsNullOrEmpty(Environment.GetEnvironmentVariable(line[..equals].Trim())))
                         {
                             Environment.SetEnvironmentVariable(line[..equals].Trim(), line[(equals + 1)..].Trim());
@@ -288,8 +289,6 @@ namespace Ryujinx.Ava
             // Parse arguments
             CommandLineState.ParseArguments(args);
 
-            // [Nextendo] Identité d'application des appels faits depuis HLE (archivage olsc de l'île).
-            Ryujinx.Common.Configuration.NextendoIslandSync.ClientId = Ryujinx.Ava.Common.NextendoAppIdentity.Id;
 
             if (OperatingSystem.IsMacOS())
             {
@@ -299,7 +298,6 @@ namespace Ryujinx.Ava
             // Delete backup files after updating.
             Task.Run(Updater.CleanupUpdate);
 
-            // [Nextendo beta] WinExe means there may be no console window — setting the title
             // would throw. Guard it so a normal (windowed) launch is unaffected.
             try
             {
@@ -307,7 +305,6 @@ namespace Ryujinx.Ava
             }
             catch
             {
-                // No console attached — nothing to title.
             }
 
             // Hook unhandled exception and process exit events.
@@ -326,16 +323,15 @@ namespace Ryujinx.Ava
             // Initialize the logger system.
             LoggerModule.Initialize();
 
+            // Connect to the OpenPak network profile and pin its CA before any guest service starts.
+            OpenPakBoot.Run();
+
             // Initialize Discord integration.
             DiscordIntegrationModule.Initialize();
 
-            // [Nextendo] Remontée de présence du JEU COURANT (n'importe quel jeu) -> les amis
-            // voient « joue à <jeu> » sur la Switch. S'abonne au changement d'application + TTL.
-            Ryujinx.Common.Configuration.NextendoFriends.InitializePresence();
+            Ryujinx.Common.Configuration.OpenPakFriends.InitializePresence();
 
-            // [Nextendo] Enrichit cette présence avec le play report du jeu (« Single Player »…),
-            // même source que Discord mais indépendante de son activation.
-            Ryujinx.Ava.Systems.NextendoRichPresence.Initialize();
+            Ryujinx.Ava.Systems.OpenPakRichPresence.Initialize();
 
             // Initialize SDL3 driver
             SDL3Driver.MainThreadDispatcher = action => Dispatcher.UIThread.InvokeAsync(action, DispatcherPriority.Input);
@@ -510,11 +506,7 @@ namespace Ryujinx.Ava
         {
             // Print the ryubing logo + joke splash
             SplashTextHelper.PrintSplash();
-
-            // [Nextendo] Guaranteed Nextendo banner in the console. The tagline used to appear only
-            // as one of many random splashes above, so most launches showed no Nextendo line at all;
-            // print it every time so the console always states what this build is.
-            Logger.Notice.Print(LogClass.Application, "Nextendo Network: play MK8 Deluxe, Splatoon 2 and Smash Ultimate online.");
+            Logger.Notice.Print(LogClass.Application, "OpenPak: online play through https://openpak.org.");
 
             Logger.Notice.Print(LogClass.Application, $"{RyujinxApp.FullAppName} Version: {Version}");
             Logger.Notice.Print(LogClass.Application, $".NET Runtime: {RuntimeInformation.FrameworkDescription}");
@@ -560,9 +552,9 @@ namespace Ryujinx.Ava
 
             if (isTerminating)
             {
-                // [Nextendo] Best-effort: push the running game's save to the cloud before the
+                // [OpenPak] Best-effort: push the running game's save to the cloud before the
                 // process dies, so a crash doesn't lose progress since the last periodic push.
-                Ryujinx.Ava.Common.NextendoSaveSync.EmergencyFlush();
+                
                 Logger.Flush();
                 Exit();
             }

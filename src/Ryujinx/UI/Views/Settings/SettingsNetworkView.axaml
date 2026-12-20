@@ -149,36 +149,32 @@
                 </StackPanel>
                 <Separator Height="1" />
 
-                <!-- [Nextendo] Serveur personnalise. Ce n est PAS une redirection partielle :
-                     cocher cette case coupe entierement Nextendo Network — compte, amis,
-                     sauvegardes en ligne, presence, controle de version. L emulateur redevient
-                     un Ryujinx ordinaire pointe sur le serveur indique. C est pour cela que le
-                     reglage vit ici, dans Reseau, et non dans l onglet du service qu il eteint. -->
-                <TextBlock Classes="h1" Text="{ext:Locale Dialog_Nextendo_OverrideTitle}" />
+                
+                <TextBlock Classes="h1" Text="{ext:Locale Dialog_OpenPak_OverrideTitle}" />
                 <TextBlock Margin="10,0,0,0" Opacity="0.8" TextWrapping="Wrap" FontSize="12"
-                           Text="{ext:Locale Dialog_Nextendo_OverrideDesc}" />
+                           Text="{ext:Locale Dialog_OpenPak_OverrideDesc}" />
 
                 <CheckBox Margin="10,0,0,0" Name="ServerOverrideToggle"
-                          Content="{ext:Locale Dialog_Nextendo_OverrideEnable}" />
+                          Content="{ext:Locale Dialog_OpenPak_OverrideEnable}" />
 
                 <Grid Margin="10,0,0,0" ColumnDefinitions="200,300" RowDefinitions="Auto,Auto" Name="OverrideFields">
                     <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center"
-                               Text="{ext:Locale Dialog_Nextendo_OverrideServerIp}" />
+                               Text="{ext:Locale Dialog_OpenPak_OverrideServerIp}" />
                     <TextBox Grid.Row="0" Grid.Column="1" Name="ServerIpBox" MaxLength="45"
-                             Watermark="{ext:Locale Dialog_Nextendo_OverrideServerIpHint}" />
+                             Watermark="{ext:Locale Dialog_OpenPak_OverrideServerIpHint}" />
 
                     <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" VerticalAlignment="Center"
-                               Text="{ext:Locale Dialog_Nextendo_OverrideNatIp}" />
+                               Text="{ext:Locale Dialog_OpenPak_OverrideNatIp}" />
                     <TextBox Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" Name="NatIpBox" MaxLength="45"
-                             Watermark="{ext:Locale Dialog_Nextendo_OverrideNatIpHint}" />
+                             Watermark="{ext:Locale Dialog_OpenPak_OverrideNatIpHint}" />
                 </Grid>
 
                 <TextBlock Margin="10,0,0,0" Opacity="0.7" TextWrapping="Wrap" FontSize="11"
-                           Text="{ext:Locale Dialog_Nextendo_OverrideNatWarning}" />
+                           Text="{ext:Locale Dialog_OpenPak_OverrideNatWarning}" />
 
                 <StackPanel Margin="10,0,0,0" Orientation="Horizontal" Spacing="10">
                     <Button Name="SaveOverrideButton"
-                            Content="{ext:Locale Dialog_Nextendo_OverrideSave}" />
+                            Content="{ext:Locale Dialog_OpenPak_OverrideSave}" />
                     <TextBlock Name="OverrideStatusText" VerticalAlignment="Center"
                                FontSize="12" IsVisible="False" />
                 </StackPanel>

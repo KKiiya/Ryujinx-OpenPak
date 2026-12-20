@@ -25,7 +25,7 @@ namespace Ryujinx.HLE.HOS.Services.Hid
         // GetLastActiveNpad() -> u32 NpadIdType
         public ResultCode GetLastActiveNpad(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] The controller in use: the first one connected.
+            // [OpenPak, HOME Menu work] The controller in use: the first one connected.
             NpadIdType active = NpadIdType.Player1;
 
             foreach (PlayerIndex index in new[] { PlayerIndex.Player1, PlayerIndex.Player2, PlayerIndex.Player3, PlayerIndex.Player4, PlayerIndex.Player5, PlayerIndex.Player6, PlayerIndex.Player7, PlayerIndex.Player8, PlayerIndex.Handheld })
@@ -100,7 +100,7 @@ namespace Ryujinx.HLE.HOS.Services.Hid
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] The commands the HOME Menu asks about its controllers.
+        // [OpenPak, HOME Menu work] The commands the HOME Menu asks about its controllers.
         // The state comes from the emulated controllers themselves.
         private static ref Ryujinx.HLE.HOS.Services.Hid.Types.SharedMemory.Npad.NpadInternalState NpadState(ServiceCtx context, uint npadId)
         {

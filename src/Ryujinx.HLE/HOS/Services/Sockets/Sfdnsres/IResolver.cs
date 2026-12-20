@@ -352,7 +352,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Sfdnsres
             return ResultCode.Success;
         }
 
-        // Atmosphère extension for dns_mitm
         [CommandCmif(65000)]
         // AtmosphereReloadHostsFile()
         public ResultCode AtmosphereReloadHostsFile(ServiceCtx context)
@@ -734,11 +733,8 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Sfdnsres
 
                 data = info.Write(data);
 
-                // [Nextendo] Retenir cette redirection POUR CE PORT : c'est elle que le repli de
-                // ManagedSocket.Connect utilisera si le client perd l'adresse en desassemblant l'addrinfo.
-                // Sans cette cle, le repli piochait la derniere resolution tous services confondus et
-                // envoyait une connexion sur deux vers le serveur d'un autre jeu.
-                DnsMitmResolver.NoterRedirection(port, ip);
+                // Remember the redirect per port so a client that loses the address can still reach it.
+                DnsMitmResolver.RecordRedirect(port, ip);
             }
 
             uint sentinel = 0;

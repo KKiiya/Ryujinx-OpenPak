@@ -7,7 +7,7 @@ using System.Text;
 namespace Ryujinx.HLE.HOS.Themes
 {
     /// <summary>
-    /// [Nextendo, HOME Menu themes] The texture archive of a layout archive (BNTX): a texture is
+    /// [OpenPak, HOME Menu themes] The texture archive of a layout archive (BNTX): a texture is
     /// replaced by an image of another size. The new image data goes after the existing data,
     /// the texture's description is changed to it, and the relocation table follows.
     /// </summary>

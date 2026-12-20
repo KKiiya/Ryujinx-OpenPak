@@ -23,7 +23,7 @@ using System.Threading.Tasks;
 
 namespace Ryujinx.Ava.UI.ViewModels
 {
-    // [Nextendo] Mod Store backed by the live GameBanana API (apiv11). It resolves the running
+    // [OpenPak] Mod Store backed by the live GameBanana API (apiv11). It resolves the running
     // game to its GameBanana id (by name), lists client-side / cosmetic mods for it with
     // thumbnails, supports search + category filters, opens a mod's GameBanana page for details,
     // and installs a mod's archive into the game's local mod folder under gb_<modId>/.
@@ -49,10 +49,10 @@ namespace Ryujinx.Ava.UI.ViewModels
         private const long CatInstalled = -1;
         private const long CatFavorites = -2;
 
-        // Mod ids the signed-in Nextendo account has favorited (synced across PCs).
+        // Mod ids the signed-in OpenPak account has favorited (synced across PCs).
         private readonly HashSet<long> _favoriteIds = new();
 
-        private static string NxBase() => Ryujinx.Ava.Common.NextendoApi.BaseUrl();
+        private static string NxBase() => Ryujinx.Ava.Common.OpenPakApi.BaseUrl();
 
         public ObservableCollection<ModStoreItem> Mods { get; } = [];
         public ObservableCollection<ModCategory> Categories { get; } = [];
@@ -75,7 +75,7 @@ namespace Ryujinx.Ava.UI.ViewModels
         private static HttpClient CreateHttp()
         {
             HttpClient http = new() { Timeout = TimeSpan.FromSeconds(25) };
-            http.DefaultRequestHeaders.Add("User-Agent", "Ryujinx-Nextendo-ModStore");
+            http.DefaultRequestHeaders.Add("User-Agent", "Ryujinx-OpenPak-ModStore");
             http.DefaultRequestHeaders.Add("Accept", "application/json");
             return http;
         }
@@ -88,13 +88,13 @@ namespace Ryujinx.Ava.UI.ViewModels
         private async Task InitAsync()
         {
             Loading = true;
-            Status = L(LocaleKeys.Dialog_Nextendo_ModStoreResolvingGame);
+            Status = L(LocaleKeys.Dialog_OpenPak_ModStoreResolvingGame);
             try
             {
                 _gameId = await ResolveGameIdAsync(_titleName);
                 if (_gameId <= 0)
                 {
-                    Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreGameNotFoundFormat, _titleName);
+                    Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreGameNotFoundFormat, _titleName);
                     return;
                 }
 
@@ -104,8 +104,8 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
             catch (Exception ex)
             {
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] mod store init failed: {ex.Message}");
-                Status = L(LocaleKeys.Dialog_Nextendo_ModStoreLoadError);
+                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] mod store init failed: {ex.Message}");
+                Status = L(LocaleKeys.Dialog_OpenPak_ModStoreLoadError);
             }
             finally
             {
@@ -154,11 +154,11 @@ namespace Ryujinx.Ava.UI.ViewModels
         private async Task LoadCategoriesAsync()
         {
             Categories.Clear();
-            Categories.Add(new ModCategory { Id = 0, Name = L(LocaleKeys.Dialog_Nextendo_ModStoreCategoryAll), Selected = _categoryId == 0 });
-            Categories.Add(new ModCategory { Id = CatInstalled, Name = L(LocaleKeys.Dialog_Nextendo_ModStoreInstalled), Count = InstalledCount(), Selected = _categoryId == CatInstalled });
-            if (!string.IsNullOrEmpty(NextendoAccount.NexToken))
+            Categories.Add(new ModCategory { Id = 0, Name = L(LocaleKeys.Dialog_OpenPak_ModStoreCategoryAll), Selected = _categoryId == 0 });
+            Categories.Add(new ModCategory { Id = CatInstalled, Name = L(LocaleKeys.Dialog_OpenPak_ModStoreInstalled), Count = InstalledCount(), Selected = _categoryId == CatInstalled });
+            if (!string.IsNullOrEmpty(OpenPakAccount.NexToken))
             {
-                Categories.Add(new ModCategory { Id = CatFavorites, Name = L(LocaleKeys.Dialog_Nextendo_ModStoreFavorites), Count = _favoriteIds.Count, Selected = _categoryId == CatFavorites });
+                Categories.Add(new ModCategory { Id = CatFavorites, Name = L(LocaleKeys.Dialog_OpenPak_ModStoreFavorites), Count = _favoriteIds.Count, Selected = _categoryId == CatFavorites });
             }
 
             using JsonDocument doc = await GetJsonAsync($"{ApiBase}/Mod/Categories?_idGameRow={_gameId}&_sSort=a_to_z&_nPage=1");
@@ -202,7 +202,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             _page = 1;
             Mods.Clear();
             Loading = true;
-            Status = L(LocaleKeys.Dialog_Nextendo_ModStoreLoading);
+            Status = L(LocaleKeys.Dialog_OpenPak_ModStoreLoading);
 
             try
             {
@@ -243,8 +243,8 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
             catch (Exception ex)
             {
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] mod store load failed: {ex.Message}");
-                Status = L(LocaleKeys.Dialog_Nextendo_ModStoreLoadError);
+                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] mod store load failed: {ex.Message}");
+                Status = L(LocaleKeys.Dialog_OpenPak_ModStoreLoadError);
             }
             finally
             {
@@ -275,7 +275,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
             catch (Exception ex)
             {
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] mod store load-more failed: {ex.Message}");
+                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] mod store load-more failed: {ex.Message}");
             }
             finally
             {
@@ -381,15 +381,15 @@ namespace Ryujinx.Ava.UI.ViewModels
         {
             if (Mods.Count > 0)
             {
-                Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreModsAvailableFormat, Mods.Count);
+                Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreModsAvailableFormat, Mods.Count);
                 return;
             }
 
             // Only the default "All" browse hides mods via the cosmetic filter; installed / a
             // specific category / favorites simply have nothing to show.
             Status = (_categoryId == 0 && CosmeticOnly)
-                ? L(LocaleKeys.Dialog_Nextendo_ModStoreNoCosmetic)
-                : L(LocaleKeys.Dialog_Nextendo_ModStoreNoMods);
+                ? L(LocaleKeys.Dialog_OpenPak_ModStoreNoCosmetic)
+                : L(LocaleKeys.Dialog_OpenPak_ModStoreNoMods);
         }
 
         private static ModStoreItem BuildItem(JsonElement r, string cat)
@@ -881,7 +881,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
             catch (Exception ex)
             {
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] mod enable/disable failed: {ex.Message}");
+                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] mod enable/disable failed: {ex.Message}");
             }
         }
 
@@ -962,7 +962,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             return conflicting;
         }
 
-        // ---- favorites (synced to the Nextendo account) --------------------------------
+        // ---- favorites (synced to the OpenPak account) --------------------------------
 
         private void CollectFavoriteIds(JsonDocument doc)
         {
@@ -997,7 +997,7 @@ namespace Ryujinx.Ava.UI.ViewModels
         private async Task LoadFavoriteIdsAsync()
         {
             _favoriteIds.Clear();
-            string token = NextendoAccount.NexToken;
+            string token = OpenPakAccount.NexToken;
             if (string.IsNullOrEmpty(token))
             {
                 return;
@@ -1018,10 +1018,10 @@ namespace Ryujinx.Ava.UI.ViewModels
         private async Task LoadFavoritesAsync(CancellationToken ct)
         {
             CanLoadMore = false;
-            string token = NextendoAccount.NexToken;
+            string token = OpenPakAccount.NexToken;
             if (string.IsNullOrEmpty(token))
             {
-                Status = L(LocaleKeys.Dialog_Nextendo_ModStoreFavoritesLoginRequired);
+                Status = L(LocaleKeys.Dialog_OpenPak_ModStoreFavoritesLoginRequired);
                 return;
             }
 
@@ -1059,8 +1059,8 @@ namespace Ryujinx.Ava.UI.ViewModels
                 }
 
                 Status = Mods.Count == 0
-                    ? L(LocaleKeys.Dialog_Nextendo_ModStoreNoMods)
-                    : LF(LocaleKeys.Dialog_Nextendo_ModStoreModsAvailableFormat, Mods.Count);
+                    ? L(LocaleKeys.Dialog_OpenPak_ModStoreNoMods)
+                    : LF(LocaleKeys.Dialog_OpenPak_ModStoreModsAvailableFormat, Mods.Count);
             }
             catch (OperationCanceledException)
             {
@@ -1068,7 +1068,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
             catch
             {
-                Status = L(LocaleKeys.Dialog_Nextendo_ModStoreLoadError);
+                Status = L(LocaleKeys.Dialog_OpenPak_ModStoreLoadError);
             }
         }
 
@@ -1080,10 +1080,10 @@ namespace Ryujinx.Ava.UI.ViewModels
                 return;
             }
 
-            string token = NextendoAccount.NexToken;
+            string token = OpenPakAccount.NexToken;
             if (string.IsNullOrEmpty(token))
             {
-                Status = L(LocaleKeys.Dialog_Nextendo_ModStoreFavoritesLoginRequired);
+                Status = L(LocaleKeys.Dialog_OpenPak_ModStoreFavoritesLoginRequired);
                 return;
             }
 
@@ -1144,7 +1144,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
 
             item.Busy = true;
-            Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreDownloadingFormat, item.Name);
+            Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreDownloadingFormat, item.Name);
             string tmpArchive = Path.Combine(Path.GetTempPath(), $"nxgb_{item.ModId}.zip");
             string tmpDir = Path.Combine(Path.GetTempPath(), $"nxgb_{item.ModId}_x");
 
@@ -1153,7 +1153,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                 (string url, string fileName) = await ResolveDownloadAsync(item.ModId);
                 if (url == null)
                 {
-                    Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreNoSafeFileFormat, item.Name);
+                    Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreNoSafeFileFormat, item.Name);
                     return;
                 }
 
@@ -1173,8 +1173,8 @@ namespace Ryujinx.Ava.UI.ViewModels
                 }
                 catch (Exception zex)
                 {
-                    Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreUnsupportedFormat, item.Name, Path.GetExtension(fileName));
-                    Logger.Warning?.Print(LogClass.Application, $"[Nextendo] mod extract failed: {zex.Message}");
+                    Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreUnsupportedFormat, item.Name, Path.GetExtension(fileName));
+                    Logger.Warning?.Print(LogClass.Application, $"[OpenPak] mod extract failed: {zex.Message}");
                     return;
                 }
 
@@ -1193,20 +1193,20 @@ namespace Ryujinx.Ava.UI.ViewModels
 
                 if (!InstallNormalized(tmpDir, target))
                 {
-                    Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreBadStructureFormat, item.Name);
+                    Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreBadStructureFormat, item.Name);
                     return;
                 }
 
                 WriteInstalledMeta(target, item);
                 item.Installed = true;
                 item.UpdateAvailable = false;
-                Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreInstalledFormat, item.Name);
-                Logger.Info?.Print(LogClass.Application, $"[Nextendo] GameBanana mod installed: {target}");
+                Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreInstalledFormat, item.Name);
+                Logger.Info?.Print(LogClass.Application, $"[OpenPak] GameBanana mod installed: {target}");
             }
             catch (Exception ex)
             {
-                Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreDownloadFailedFormat, item.Name);
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] mod download failed: {ex.Message}");
+                Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreDownloadFailedFormat, item.Name);
+                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] mod download failed: {ex.Message}");
             }
             finally
             {
@@ -1224,7 +1224,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
 
             item.Busy = true;
-            Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreDeletingFormat, item.Name);
+            Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreDeletingFormat, item.Name);
 
             try
             {
@@ -1239,13 +1239,13 @@ namespace Ryujinx.Ava.UI.ViewModels
 
                 item.Installed = InstalledDirFor(item.ModId) != null;
                 Status = item.Installed
-                    ? LF(LocaleKeys.Dialog_Nextendo_ModStoreDeleteFailedFormat, item.Name)
-                    : LF(LocaleKeys.Dialog_Nextendo_ModStoreDeletedSuccessFormat, item.Name);
-                Logger.Info?.Print(LogClass.Application, $"[Nextendo] GameBanana mod removed: {item.Name} (gb{item.ModId})");
+                    ? LF(LocaleKeys.Dialog_OpenPak_ModStoreDeleteFailedFormat, item.Name)
+                    : LF(LocaleKeys.Dialog_OpenPak_ModStoreDeletedSuccessFormat, item.Name);
+                Logger.Info?.Print(LogClass.Application, $"[OpenPak] GameBanana mod removed: {item.Name} (gb{item.ModId})");
             }
             catch (Exception ex)
             {
-                Status = LF(LocaleKeys.Dialog_Nextendo_ModStoreDeleteErrorFormat, item.Name, ex.Message);
+                Status = LF(LocaleKeys.Dialog_OpenPak_ModStoreDeleteErrorFormat, item.Name, ex.Message);
             }
             finally
             {
@@ -1297,7 +1297,6 @@ namespace Ryujinx.Ava.UI.ViewModels
         private static bool InstallNormalized(string extractedRoot, string target)
         {
             // 1) A directory that DIRECTLY contains romfs/exefs/cheats -> copy it as the mod root
-            //    (handles "romfs/…", "ModName/romfs/…", "<TitleId>/romfs/…", packs, etc.).
             string direct = FindDir(extractedRoot,
                 d => Directory.GetDirectories(d).Any(s => ModRoots.Contains(Path.GetFileName(s).ToLowerInvariant())));
             if (direct != null)
@@ -1307,7 +1306,6 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
 
             // 2) A folder named like a Title ID (16 hex) whose CONTENTS are the romfs, i.e. the
-            //    common "ModName/<TitleId>/Model/…" layout with no explicit "romfs" folder. Those
             //    contents belong under <target>/romfs (this is what most Splatoon/MK8 mods ship).
             string titleDir = FindDir(extractedRoot, d => IsTitleId(Path.GetFileName(d)));
             if (titleDir != null && Directory.EnumerateFileSystemEntries(titleDir).Any())
@@ -1378,7 +1376,6 @@ namespace Ryujinx.Ava.UI.ViewModels
         private static bool IsArchiveName(string name) =>
             !string.IsNullOrEmpty(name) && ArchiveExts.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
 
-        // Extract any supported archive (zip / 7z / rar / tar…) — SharpCompress auto-detects the
         // format from the content, so .7z and .rar mods install just like .zip ones.
         private static void ExtractArchive(string archivePath, string destDir)
         {
@@ -1405,7 +1402,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                 if (!resolved.StartsWith(destFull, StringComparison.Ordinal))
                 {
                     Logger.Warning?.Print(LogClass.Application,
-                        $"[Nextendo] mod archive: skipped path-traversal entry '{key}'");
+                        $"[OpenPak] mod archive: skipped path-traversal entry '{key}'");
                     continue;
                 }
 
@@ -1416,7 +1413,6 @@ namespace Ryujinx.Ava.UI.ViewModels
         // ---- client-side / cosmetic heuristic ------------------------------------------
 
         // Substring-matched against the (single-word) category name, so avoid fragments that
-        // collide with cosmetic words — "ai" is inside "hair", "mode" is inside "model".
         private static readonly string[] GameplayWords =
         {
             "course", "track", "map", "stage", "level", "patch", "cheat", "trainer",

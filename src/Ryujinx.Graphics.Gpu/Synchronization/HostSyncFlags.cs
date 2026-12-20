@@ -3,7 +3,6 @@ using System;
 namespace Ryujinx.Graphics.Gpu.Synchronization
 {
     /// <summary>
-    /// Modifier flags for creating host sync.
     /// </summary>
     [Flags]
     internal enum HostSyncFlags

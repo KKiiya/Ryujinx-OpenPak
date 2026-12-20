@@ -6,7 +6,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
 {
     class ILibraryAppletSelfAccessor : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(150)] // 10.0.0+
         // ShouldSetGpuTimeSliceManually() -> bool
         public ResultCode ShouldSetGpuTimeSliceManually(ServiceCtx context)
@@ -154,7 +154,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
             // (Horizon.Dispose) terminates the process safely.
 
             Logger.Info?.Print(LogClass.Service,
-                "[Nextendo] applet 0x0100000000001009 requested ExitProcessAndReturn; stopping emulation to return to the launcher.");
+                "[OpenPak] applet 0x0100000000001009 requested ExitProcessAndReturn; stopping emulation to return to the launcher.");
 
             context.Device.Processes.AppletExitRequested = true;
 

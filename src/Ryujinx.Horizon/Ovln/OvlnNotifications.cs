@@ -4,7 +4,7 @@ using System.Threading;
 
 namespace Ryujinx.Horizon.Ovln
 {
-    /// <summary>[Nextendo, HOME Menu notifications] The overlay notifications, for the emulator.</summary>
+    /// <summary>[OpenPak, HOME Menu notifications] The overlay notifications, for the emulator.</summary>
     public static class OvlnNotifications
     {
         private static readonly BlockingCollection<(uint Tag, byte[] Data)> _pending = new();
@@ -18,7 +18,7 @@ namespace Ryujinx.Horizon.Ovln
         {
             lock (_pending)
             {
-                _thread ??= new Thread(Run) { IsBackground = true, Name = "Nextendo.OvlnNotifications" };
+                _thread ??= new Thread(Run) { IsBackground = true, Name = "OpenPak.OvlnNotifications" };
 
                 if (!_thread.IsAlive)
                 {

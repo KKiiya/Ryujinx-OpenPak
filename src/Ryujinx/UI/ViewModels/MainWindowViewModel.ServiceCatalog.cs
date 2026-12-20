@@ -5,6 +5,6 @@ namespace Ryujinx.Ava.UI.ViewModels
     public partial class MainWindowViewModel
     {
         [RelayCommand]
-        private Task RefreshServiceInformationAsync() => Ryujinx.Ava.Common.NextendoServiceCatalog.RefreshNowAsync();
+        private Task RefreshServiceInformationAsync() => Ryujinx.Ava.Common.OpenPakServiceCatalog.RefreshNowAsync();
     }
 }

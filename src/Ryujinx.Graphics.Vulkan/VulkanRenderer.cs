@@ -37,6 +37,8 @@ namespace Ryujinx.Graphics.Vulkan
         internal HardwareCapabilities Capabilities;
 
         internal Vk Api { get; private set; }
+        internal Device Device => _device;
+        internal VulkanPipelineCacheManager PipelineCacheManager { get; private set; }
         internal KhrSurface SurfaceApi { get; private set; }
         internal KhrSwapchain SwapchainApi { get; private set; }
         internal ExtConditionalRendering ConditionalRenderingApi { get; private set; }
@@ -136,6 +138,8 @@ namespace Ryujinx.Graphics.Vulkan
 
         private unsafe void LoadFeatures(uint maxQueueCount, uint queueFamilyIndex)
         {
+            PipelineCacheManager = new VulkanPipelineCacheManager(this);
+
             FormatCapabilities = new FormatCapabilities(Api, _physicalDevice.PhysicalDevice);
 
             if (Api.TryGetDeviceExtension(_instance.Instance, _device, out ExtConditionalRendering conditionalRenderingApi))
@@ -568,10 +572,10 @@ namespace Ryujinx.Graphics.Vulkan
 
             if (info.State.HasValue || isCompute)
             {
-                return new ShaderCollection(this, _device, sources, info.ResourceLayout, info.State ?? default, info.FromCache);
+                return new ShaderCollection(this, _device, sources, info.ResourceLayout, info.State ?? default, info.FromCache, info.PipelineCacheTag, isGuestProgram: true);
             }
 
-            return new ShaderCollection(this, _device, sources, info.ResourceLayout);
+            return new ShaderCollection(this, _device, sources, info.ResourceLayout, pipelineCacheTag: info.PipelineCacheTag, isGuestProgram: true);
         }
 
         internal ShaderCollection CreateProgramWithMinimalLayout(ShaderSource[] sources, ResourceLayout resourceLayout, SpecDescription[] specDescription = null)
@@ -1034,15 +1038,7 @@ namespace Ryujinx.Graphics.Vulkan
                 return;
             }
 
-            // [Nextendo] Une extinction ne doit JAMAIS emporter l'application.
-            //
-            // Mesure du 2026-08-14 : apres un arret anormal de l'invite (Splatoon 3 s'abat lui-meme
-            // sur 2162-0001), cette liberation levait une NullReferenceException qui remontait
-            // jusqu'au gestionnaire global et tuait Ryujinx — l'utilisateur voyait « l'emulateur a
-            // crash » alors que l'emulation etait deja terminee et qu'il aurait suffi de revenir au
-            // menu. Le drapeau _initialized ne protege pas des objets partiellement construits.
-            // On libere donc au mieux, et on journalise ce qui echoue au lieu de l'escalader.
-            static void Liberer(string quoi, Action action)
+            static void TryDispose(string what, Action action)
             {
                 try
                 {
@@ -1050,22 +1046,22 @@ namespace Ryujinx.Graphics.Vulkan
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warning?.Print(LogClass.Gpu, $"[Nextendo] liberation Vulkan « {quoi} » ignoree : {ex.GetType().Name}");
+                    Logger.Warning?.Print(LogClass.Gpu, $"[OpenPak] Vulkan {what} dispose failed: {ex.GetType().Name}");
                 }
             }
 
-            Liberer(nameof(CommandBufferPool), () => CommandBufferPool?.Dispose());
-            Liberer(nameof(BackgroundResources), () => BackgroundResources?.Dispose());
-            Liberer("counters", () => _counters?.Dispose());
-            Liberer("window", () => _window?.Dispose());
-            Liberer(nameof(HelperShader), () => HelperShader?.Dispose());
-            Liberer("pipeline", () => _pipeline?.Dispose());
-            Liberer(nameof(BufferManager), () => BufferManager?.Dispose());
-            Liberer(nameof(PipelineLayoutCache), () => PipelineLayoutCache?.Dispose());
-            Liberer(nameof(Barriers), () => Barriers?.Dispose());
-            Liberer(nameof(MemoryAllocator), () => MemoryAllocator?.Dispose());
+            TryDispose(nameof(CommandBufferPool), () => CommandBufferPool?.Dispose());
+            TryDispose(nameof(BackgroundResources), () => BackgroundResources?.Dispose());
+            TryDispose("counters", () => _counters?.Dispose());
+            TryDispose("window", () => _window?.Dispose());
+            TryDispose(nameof(HelperShader), () => HelperShader?.Dispose());
+            TryDispose("pipeline", () => _pipeline?.Dispose());
+            TryDispose(nameof(BufferManager), () => BufferManager?.Dispose());
+            TryDispose(nameof(PipelineLayoutCache), () => PipelineLayoutCache?.Dispose());
+            TryDispose(nameof(Barriers), () => Barriers?.Dispose());
+            TryDispose(nameof(MemoryAllocator), () => MemoryAllocator?.Dispose());
 
-            Liberer("shaders", () =>
+            TryDispose("shaders", () =>
             {
                 foreach (ShaderCollection shader in Shaders)
                 {
@@ -1073,7 +1069,7 @@ namespace Ryujinx.Graphics.Vulkan
                 }
             });
 
-            Liberer("textures", () =>
+            TryDispose("textures", () =>
             {
                 foreach (ITexture texture in Textures)
                 {
@@ -1081,7 +1077,7 @@ namespace Ryujinx.Graphics.Vulkan
                 }
             });
 
-            Liberer("samplers", () =>
+            TryDispose("samplers", () =>
             {
                 foreach (SamplerHolder sampler in Samplers)
                 {
@@ -1089,12 +1085,18 @@ namespace Ryujinx.Graphics.Vulkan
                 }
             });
 
-            Liberer("surface", () => SurfaceApi.DestroySurface(_instance.Instance, _surface, null));
-            Liberer("device", () => Api.DestroyDevice(_device, null));
-            Liberer("debugMessenger", () => _debugMessenger.Dispose());
+            TryDispose("pipeline caches", () => PipelineCacheManager?.Dispose());
 
-            // Dernier geste : detruire l'instance.
-            Liberer("instance", () => _instance.Dispose());
+            TryDispose("surface", () => SurfaceApi.DestroySurface(_instance.Instance, _surface, null));
+            TryDispose("device", () => Api.DestroyDevice(_device, null));
+            TryDispose("debugMessenger", () => _debugMessenger.Dispose());
+
+            TryDispose("instance", () => _instance.Dispose());
+        }
+
+        public void FlushPipelineCache(string tag)
+        {
+            PipelineCacheManager?.Flush(tag);
         }
 
         public bool PrepareHostMapping(nint address, ulong size)

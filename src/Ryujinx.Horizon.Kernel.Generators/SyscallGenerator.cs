@@ -41,6 +41,7 @@ namespace Ryujinx.Horizon.Kernel.Generators
             $"{TypeKernelResultName}.Cancelled",
             $"{TypeKernelResultName}.PortRemoteClosed",
             $"{TypeKernelResultName}.InvalidState",
+            $"{TypeKernelResultName}.InvalidHandle",
         ];
 
         private readonly struct OutParameter

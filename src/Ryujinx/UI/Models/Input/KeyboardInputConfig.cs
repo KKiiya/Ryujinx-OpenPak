@@ -60,7 +60,7 @@ namespace Ryujinx.Ava.UI.Models.Input
         [ObservableProperty]
         public partial PhysicalKey ButtonPlus { get; set; }
 
-        // [Nextendo, HOME Menu work] The console's HOME and Capture buttons.
+        // [OpenPak, HOME Menu work] The console's HOME and Capture buttons.
         [ObservableProperty]
         public partial PhysicalKey ButtonHome { get; set; }
 

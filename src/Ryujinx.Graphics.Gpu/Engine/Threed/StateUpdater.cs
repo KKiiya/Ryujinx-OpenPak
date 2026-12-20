@@ -295,20 +295,26 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
                 UpdateRenderTargetSpecialization();
             }
 
+            long stateUpdateStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _updateTracker.Update(ulong.MaxValue);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotStateUpdate, System.Diagnostics.Stopwatch.GetTimestamp() - stateUpdateStart);
 
             // If any state that the shader depends on changed,
             // then we may need to compile/bind a different version
             // of the shader for the new state.
             if (_shaderSpecState != null && _currentSpecState.HasChanged())
             {
-                if (!_shaderSpecState.MatchesGraphics(
+                long specStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                bool matches = _shaderSpecState.MatchesGraphics(
                     _channel,
                     ref _currentSpecState.GetPoolState(),
                     ref _currentSpecState.GetGraphicsState(),
                     _drawState.VertexAsCompute != null,
                     _vsUsesDrawParameters,
-                    checkTextures: false))
+                    checkTextures: false);
+                Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotSpecMatch, System.Diagnostics.Stopwatch.GetTimestamp() - specStart);
+
+                if (!matches)
                 {
                     // Shader must be reloaded. _vtgWritesRtLayer should not change.
                     UpdateShaderState();
@@ -339,6 +345,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// </summary>
         private void CommitBindings()
         {
+            long bindStart = System.Diagnostics.Stopwatch.GetTimestamp();
             UpdateStorageBuffers();
 
             bool unalignedChanged = _currentSpecState.SetHasUnalignedStorageBuffer(_channel.BufferManager.HasUnalignedStorageBuffers);
@@ -361,6 +368,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
             while (scaleMismatch);
 
             _channel.BufferManager.CommitGraphicsBindings(_drawState.DrawIndexed);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotCommitBindings, System.Diagnostics.Stopwatch.GetTimestamp() - bindStart);
         }
 
         /// <summary>
@@ -1437,6 +1445,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// </summary>
         private void UpdateShaderState()
         {
+            long shaderStart = System.Diagnostics.Stopwatch.GetTimestamp();
             ShaderCache shaderCache = _channel.MemoryManager.Physical.ShaderCache;
 
             _vtgWritesRtLayer = false;
@@ -1548,6 +1557,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
             }
 
             _context.Renderer.Pipeline.SetProgram(gs.HostProgram);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotShaderUpdate, System.Diagnostics.Stopwatch.GetTimestamp() - shaderStart);
         }
 
         /// <summary>

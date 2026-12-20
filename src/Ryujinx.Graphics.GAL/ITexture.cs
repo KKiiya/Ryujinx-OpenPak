@@ -1,4 +1,5 @@
 using Ryujinx.Common.Memory;
+using System;
 
 namespace Ryujinx.Graphics.GAL
 {
@@ -9,6 +10,17 @@ namespace Ryujinx.Graphics.GAL
 
         void CopyTo(ITexture destination, int firstLayer, int firstLevel);
         void CopyTo(ITexture destination, int srcLayer, int dstLayer, int srcLevel, int dstLevel);
+
+        void CopyTo(ITexture destination, ReadOnlySpan<TextureCopySlice> slices)
+        {
+            for (int index = 0; index < slices.Length; index++)
+            {
+                TextureCopySlice slice = slices[index];
+
+                CopyTo(destination, slice.SourceLayer, slice.DestinationLayer, slice.SourceLevel, slice.DestinationLevel);
+            }
+        }
+
         void CopyTo(ITexture destination, Extents2D srcRegion, Extents2D dstRegion, bool linearFilter);
         void CopyTo(BufferRange range, int layer, int level, int stride);
 

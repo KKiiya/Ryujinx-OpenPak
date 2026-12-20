@@ -1,3 +1,4 @@
+using Ryujinx.Common.Diagnostics;
 using Ryujinx.Common.Logging;
 using System;
 using System.Diagnostics;
@@ -8,7 +9,7 @@ namespace Ryujinx.Graphics.Vulkan
     internal class AutoFlushCounter
     {
         // How often to flush on framebuffer change.
-        private readonly static long _framebufferFlushTimer = Stopwatch.Frequency / 1000; // (1ms)
+        private readonly long _framebufferFlushTimer;
 
         // How often to flush on draw when fast flush mode is enabled.
         private readonly static long _drawFlushTimer = Stopwatch.Frequency / 666; // (1.5ms)
@@ -46,6 +47,10 @@ namespace Ryujinx.Graphics.Vulkan
         public AutoFlushCounter(VulkanRenderer gd)
         {
             _gd = gd;
+
+            // Desktop GPUs can keep a full frame of render passes in one command buffer.
+            // Flushing every millisecond causes excessive submissions and state rebinds.
+            _framebufferFlushTimer = gd.IsTBDR ? Stopwatch.Frequency / 1000 : Stopwatch.Frequency / 30;
         }
 
         public void RegisterFlush(ulong drawCount)
@@ -162,17 +167,29 @@ namespace Ryujinx.Graphics.Vulkan
             _queryCountHistory[_queryCountHistoryIndex] = 0;
 
             // Fast flush mode toggle.
+            // On desktop GPUs, on-demand sync flushes already submit work when the guest waits.
+            // Pre-emptively flushing during draws only adds submission and state restore overhead.
 
-            _syncWaitHistory[_syncWaitHistoryIndex] = _gd.SyncManager.GetAndResetWaitTicks();
+            long waitTicks = _gd.SyncManager.GetAndResetWaitTicks();
+            RuntimeDiagnostics.RecordWaitTiming(1, waitTicks);
 
-            _syncWaitHistoryIndex = (_syncWaitHistoryIndex + 1) % SyncWaitAverageCount;
-
-            long averageWait = (long)_syncWaitHistory.Average();
-
-            if (_fastFlushMode ? averageWait < _fastFlushExitThreshold : averageWait > _fastFlushEnterThreshold)
+            if (_gd.IsTBDR)
             {
-                _fastFlushMode = !_fastFlushMode;
-                Logger.Debug?.PrintMsg(LogClass.Gpu, $"Switched fast flush mode: ({_fastFlushMode})");
+                _syncWaitHistory[_syncWaitHistoryIndex] = waitTicks;
+
+                _syncWaitHistoryIndex = (_syncWaitHistoryIndex + 1) % SyncWaitAverageCount;
+
+                long averageWait = (long)_syncWaitHistory.Average();
+
+                if (_fastFlushMode ? averageWait < _fastFlushExitThreshold : averageWait > _fastFlushEnterThreshold)
+                {
+                    _fastFlushMode = !_fastFlushMode;
+                    Logger.Debug?.PrintMsg(LogClass.Gpu, $"Switched fast flush mode: ({_fastFlushMode})");
+                }
+            }
+            else
+            {
+                _fastFlushMode = false;
             }
         }
     }

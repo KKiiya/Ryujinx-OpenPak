@@ -1,6 +1,8 @@
 using Ryujinx.Common.Configuration;
+using Ryujinx.Common.Diagnostics;
 using Ryujinx.Graphics.GAL.Multithreading.Commands.Window;
 using Ryujinx.Graphics.GAL.Multithreading.Model;
+using System.Diagnostics;
 using Ryujinx.Graphics.GAL.Multithreading.Resources;
 using System;
 
@@ -23,9 +25,11 @@ namespace Ryujinx.Graphics.GAL.Multithreading
         public unsafe void Present(ITexture texture, ImageCrop crop, Action swapBuffersCallback)
         {
             // If there's already a frame in the pipeline, wait for it to be presented first.
-            // This is a multithread rate limit - we can't be more than one frame behind the command queue.
+            // This is a multithread rate limit - we can be more than one frame behind the command queue.
 
+            long waitStart = Stopwatch.GetTimestamp();
             _renderer.WaitForFrame();
+            RuntimeDiagnostics.RecordWaitTiming(3, Stopwatch.GetTimestamp() - waitStart);
             _renderer.New<WindowPresentCommand>()->Set(new TableRef<ThreadedTexture>(_renderer, texture as ThreadedTexture), crop, new TableRef<Action>(_renderer, swapBuffersCallback), new TableRef<ThreadedTexture>(_renderer, _overlay), new TableRef<ThreadedTexture>(_renderer, _notification), _notificationX, _notificationY, _notificationWidth, _notificationHeight);
             _renderer.QueueCommand();
         }

@@ -76,11 +76,11 @@ namespace Ryujinx.HLE.HOS.Services.Ns
 
             if (title == null && capacity >= NacpSize)
             {
-                // Not in the library: a game known from Nextendo (what a friend plays or played).
+                // Not in the library: a game known from OpenPak (what a friend plays or played).
                 string name = null;
                 byte[] picture = null;
 
-                if (Ryujinx.Common.Configuration.NextendoGames.TryGet(applicationId, out Ryujinx.Common.Configuration.NextendoGames.Game game))
+                if (Ryujinx.Common.Configuration.OpenPakGames.TryGet(applicationId, out Ryujinx.Common.Configuration.OpenPakGames.Game game))
                 {
                     name = game.Name;
                     picture = game.Icon;
@@ -177,7 +177,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
 
             for (int language = 0; language < 16; language++)
             {
-                string named = applicationId == Ryujinx.Common.Configuration.NextendoGames.HomeMenuId ? _homeMenuNames[language] : name;
+                string named = applicationId == Ryujinx.Common.Configuration.OpenPakGames.HomeMenuId ? _homeMenuNames[language] : name;
                 byte[] text = System.Text.Encoding.UTF8.GetBytes(named);
 
                 System.Array.Copy(text, 0, nacp, language * 0x300, System.Math.Min(text.Length, 0x1FF));

@@ -148,7 +148,7 @@ namespace Ryujinx.Tests.Cpu
                                      [Values(0b0000u, 0b0001u, 0b0010u, 0b0011u,             // <EQ, NE, CS/HS, CC/LO,
                                              0b0100u, 0b0101u, 0b0110u, 0b0111u,             //  MI, PL, VS, VC,
                                              0b1000u, 0b1001u, 0b1010u, 0b1011u,             //  HI, LS, GE, LT,
-                                             0b1100u, 0b1101u, 0b1110u, 0b1111u)] uint cond) //  GT, LE, AL, NV>
+                                             0b1100u, 0b1101u, 0b1110u, 0b1111u)] uint cond)
         {
             opcodes |= ((cond & 15) << 12) | ((nzcv & 15) << 0);
 
@@ -174,7 +174,7 @@ namespace Ryujinx.Tests.Cpu
                                      [Values(0b0000u, 0b0001u, 0b0010u, 0b0011u,             // <EQ, NE, CS/HS, CC/LO,
                                              0b0100u, 0b0101u, 0b0110u, 0b0111u,             //  MI, PL, VS, VC,
                                              0b1000u, 0b1001u, 0b1010u, 0b1011u,             //  HI, LS, GE, LT,
-                                             0b1100u, 0b1101u, 0b1110u, 0b1111u)] uint cond) //  GT, LE, AL, NV>
+                                             0b1100u, 0b1101u, 0b1110u, 0b1111u)] uint cond)
         {
             opcodes |= ((cond & 15) << 12) | ((nzcv & 15) << 0);
 
@@ -199,7 +199,7 @@ namespace Ryujinx.Tests.Cpu
                                [Values(0b0000u, 0b0001u, 0b0010u, 0b0011u,             // <EQ, NE, CS/HS, CC/LO,
                                        0b0100u, 0b0101u, 0b0110u, 0b0111u,             //  MI, PL, VS, VC,
                                        0b1000u, 0b1001u, 0b1010u, 0b1011u,             //  HI, LS, GE, LT,
-                                       0b1100u, 0b1101u, 0b1110u, 0b1111u)] uint cond) //  GT, LE, AL, NV>
+                                       0b1100u, 0b1101u, 0b1110u, 0b1111u)] uint cond)
         {
             opcodes |= ((cond & 15) << 12);
 
@@ -221,7 +221,7 @@ namespace Ryujinx.Tests.Cpu
                                [Values(0b0000u, 0b0001u, 0b0010u, 0b0011u,             // <EQ, NE, CS/HS, CC/LO,
                                        0b0100u, 0b0101u, 0b0110u, 0b0111u,             //  MI, PL, VS, VC,
                                        0b1000u, 0b1001u, 0b1010u, 0b1011u,             //  HI, LS, GE, LT,
-                                       0b1100u, 0b1101u, 0b1110u, 0b1111u)] uint cond) //  GT, LE, AL, NV>
+                                       0b1100u, 0b1101u, 0b1110u, 0b1111u)] uint cond)
         {
             opcodes |= ((cond & 15) << 12);
 

@@ -160,7 +160,7 @@
                             </ComboBox>
                             <TextBlock Classes="globalConfigMarker" IsVisible="{Binding IsGameTitleNotNull}" />
                         </StackPanel>
-                        <!-- [Nextendo] Mostrar Nombres: toggle to show/hide game names on the launcher -->
+                        <!-- [OpenPak] Mostrar Nombres: toggle to show/hide game names on the launcher -->
                         <StackPanel
                             IsEnabled="{Binding !IsGameTitleNotNull}"
                             Opacity="{Binding PanelOpacity}"
@@ -286,7 +286,7 @@
                         </Grid>
                     </StackPanel>
                     <Separator Height="1" />
-                    <!-- [Nextendo] Launcher wallpaper (Switch-style background image) -->
+                    <!-- [OpenPak] Launcher wallpaper (Switch-style background image) -->
                     <StackPanel Orientation="Vertical" Spacing="5">
                         <TextBlock Classes="h1" Text="{ext:Locale Settings_Interface_WallpaperTitle}" />
                         <TextBlock

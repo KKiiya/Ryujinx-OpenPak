@@ -114,7 +114,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
     // answered as they turn up.
     class IDynamicRightsInterface : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(26)] // 18.0.0+
         // HasAccountRestrictedRightsInRunningApplications() -> bool
         public ResultCode HasAccountRestrictedRightsInRunningApplications(ServiceCtx context)
@@ -149,9 +149,9 @@ namespace Ryujinx.HLE.HOS.Services.Ns
                     break;
                 }
 
-                // [Nextendo] a game card of the library that is not loaded to the console: in the
+                // [OpenPak] a game card of the library that is not loaded to the console: in the
                 // virtual game cards page only
-                if (!Ryujinx.HLE.HOS.NextendoVirtualCards.Shown(title))
+                if (!Ryujinx.HLE.HOS.OpenPakVirtualCards.Shown(title))
                 {
                     continue;
                 }
@@ -212,7 +212,7 @@ Ryujinx.Common.Logging.Logger.Notice.Print(Ryujinx.Common.Logging.LogClass.Servi
 
     class IDownloadTaskInterface : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(708)] // 4.0.0+
         // DisableAutoCommit()
         public ResultCode DisableAutoCommit(ServiceCtx context)
@@ -238,7 +238,7 @@ Ryujinx.Common.Logging.Logger.Notice.Print(Ryujinx.Common.Logging.LogClass.Servi
         // CalculateApplicationOccupiedSize(nn::ncm::ApplicationId) -> nn::ns::ApplicationOccupiedSize
         public ResultCode CalculateApplicationOccupiedSize(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] "Data Management > Software": the size of the game, its
+            // [OpenPak, HOME Menu work] "Data Management > Software": the size of the game, its
             // update and its add-on content, as files of the computer, in the console memory.
             ulong id = context.RequestData.ReadUInt64();
             HomeMenuTitle title = HomeMenuLibrary.Find(id);
@@ -282,7 +282,7 @@ Ryujinx.Common.Logging.Logger.Notice.Print(Ryujinx.Common.Logging.LogClass.Servi
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] The storage of the console is a folder of the computer:
+        // [OpenPak, HOME Menu work] The storage of the console is a folder of the computer:
         // its size and free space are those of the disk that folder is on (the console memory
         // is the data folder, the microSD card is the "sdcard" folder).
         private static (long Total, long Free) HostDrive(byte storageId)

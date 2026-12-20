@@ -23,7 +23,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 
             MemoryHelper.FillWithZeros(context.Memory, bufferPosition, 0x80);
 
-            // [Nextendo] The user data the user page stored (see StoreImpl), when there is some.
+            // [OpenPak] The user data the user page stored (see StoreImpl), when there is some.
             byte[] stored = null;
 
             try
@@ -68,9 +68,9 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] The picture this session hands out, fixed at its first use: the
+        // [OpenPak, HOME Menu work] The picture this session hands out, fixed at its first use: the
         // size and the picture asked next must match, even when the decorated one becomes ready
-        // in between (NextendoOwnDecoration).
+        // in between (OpenPakOwnDecoration).
         private byte[] _shown;
 
         private byte[] Shown()
@@ -82,10 +82,10 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 
             byte[] image = _profile.Image;
 
-            if (!Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.Enabled && Ryujinx.Common.Configuration.NextendoAccount.IsLinked &&
-                string.Equals(Ryujinx.Common.Configuration.NextendoAccount.ProfileUserId, _profile.UserId.ToString(), System.StringComparison.OrdinalIgnoreCase))
+            if (!Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.Enabled && Ryujinx.Common.Configuration.OpenPakAccount.IsLinked &&
+                string.Equals(Ryujinx.Common.Configuration.OpenPakAccount.ProfileUserId, _profile.UserId.ToString(), System.StringComparison.OrdinalIgnoreCase))
             {
-                image = NextendoOwnDecoration.Apply(image);
+                image = OpenPakOwnDecoration.Apply(image);
             }
 
             return _shown = image;
@@ -117,11 +117,24 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] The profile as the console stores it: the nickname and the
+        public ResultCode GetImageId(ServiceCtx context)
+        {
+            byte[] image = _profile.Image;
+            (ulong first, ulong second) = image is { Length: > 0 }
+                ? Ryujinx.Common.CityHash.Hash128(image)
+                : (0UL, 0UL);
+
+            context.ResponseData.Write(first);
+            context.ResponseData.Write(second);
+
+            return ResultCode.Success;
+        }
+
+        // [OpenPak, HOME Menu work] The profile as the console stores it: the nickname and the
         // icon (character, background) the user page set, kept with the emulator's profile. The
         // user data (which icon, which colour) is kept beside it, for the page to read back.
         private string UserDataPath => System.IO.Path.Combine(
-            Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "system", "nextendo_profile_userdata", _profile.UserId + ".bin");
+            Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "system", "openpak_profile_userdata", _profile.UserId + ".bin");
 
         public ResultCode Store(ServiceCtx context)
         {
@@ -158,7 +171,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             // The account bound to this profile takes the change first; refused (offline, name
             // taken), nothing is changed here either.
             if ((newName != null || image != null) &&
-                !Ryujinx.Common.Configuration.NextendoProfileEdits.TryPush(_profile.UserId.ToString(), newName, image))
+                !Ryujinx.Common.Configuration.OpenPakProfileEdits.TryPush(_profile.UserId.ToString(), newName, image))
             {
                 Logger.Warning?.Print(LogClass.ServiceAcc, $"[acc] profile {_profile.UserId}: the account did not take the change, nothing stored.");
 

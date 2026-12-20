@@ -1,0 +1,172 @@
+<UserControl
+    x:Class="Ryujinx.Ava.UI.Views.Settings.SettingsOpenPakView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ext="clr-namespace:Ryujinx.Ava.Common.Markup"
+    xmlns:helpers="clr-namespace:Ryujinx.Ava.UI.Helpers"
+    xmlns:models="clr-namespace:Ryujinx.Ava.UI.Models"
+    xmlns:viewModels="clr-namespace:Ryujinx.Ava.UI.ViewModels"
+    mc:Ignorable="d"
+    x:DataType="viewModels:SettingsViewModel">
+    <Design.DataContext>
+        <viewModels:SettingsViewModel />
+    </Design.DataContext>
+    <ScrollViewer
+        Name="OpenPakPage"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Stretch"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <Border Classes="settings">
+            <StackPanel Margin="10" Orientation="Vertical" Spacing="12">
+                <TextBlock Classes="h1" Text="OpenPak" />
+
+                <!-- Not linked: sign in with an OpenPak account -->
+                <StackPanel Name="NotLinkedPanel" Spacing="8" IsVisible="False">
+                    <TextBlock Name="GuestExplainText" TextWrapping="Wrap" />
+                    <Button Name="SignInButton" />
+                    <TextBlock Name="GuestStatusText" TextWrapping="Wrap" IsVisible="False" Foreground="#3EE8C8" />
+                    <Button Name="OpenSiteButton" />
+                </StackPanel>
+
+                <!-- Linked -->
+                <StackPanel Name="LinkedPanel" Spacing="14" IsVisible="False">
+
+                    <!-- Account card -->
+                    <Border Background="#1A808080" CornerRadius="8" Padding="14">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border Grid.Column="0" Width="72" Height="72" CornerRadius="8" ClipToBounds="True" Background="#33000000">
+                                <Image Name="PpImage" Stretch="UniformToFill" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" Spacing="3">
+                                <TextBlock Name="UsernameText" FontSize="18" FontWeight="Bold" Text="…" />
+                                <TextBlock Name="FriendCodeText" Opacity="0.85" Text="SW-…" />
+                                <TextBlock Name="PidText" FontSize="11" Opacity="0.55" Text="PID …" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Pseudo + photo -->
+                    <TextBlock Classes="h1" Text="{ext:Locale Dialog_OpenPak_MyProfileTitle}" />
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                        <TextBox Name="PseudoBox" Grid.Column="0" Watermark="{ext:Locale Dialog_OpenPak_PseudoBoxWatermark}" MaxLength="16" />
+                        <Button Name="ChangePseudoButton" Grid.Column="1" Margin="8,0,0,0" Content="{ext:Locale Dialog_OpenPak_ChangePseudoButton}" />
+                        <Button Name="ChangePpButton" Grid.Column="2" Margin="8,0,0,0" Content="{ext:Locale Dialog_OpenPak_ChangePpButton}" />
+                    </Grid>
+
+                    <!-- Incoming friend requests -->
+                    <StackPanel Name="RequestsPanel" Spacing="6" IsVisible="False">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Classes="h1" VerticalAlignment="Center" Text="{ext:Locale Dialog_OpenPak_FriendRequestsReceivedTitle}" />
+                            <Button Grid.Column="1" Name="AcceptAllButton" VerticalAlignment="Center" Content="{ext:Locale Dialog_OpenPak_AcceptAllRequestsButton}" />
+                        </Grid>
+                        <Border Background="#1A808080" CornerRadius="8" Padding="6">
+                            <ItemsControl Name="RequestsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="models:OpenPakFriendModel">
+                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="4" Height="56">
+                                            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="6" ClipToBounds="True" Background="#33000000">
+                                                <Image Source="{Binding Image, Converter={x:Static helpers:BitmapArrayValueConverter.Instance}}" Stretch="UniformToFill" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding FriendCode}" FontSize="11" Opacity="0.6" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="{ext:Locale Dialog_OpenPak_AcceptRequestButton}" VerticalAlignment="Center" Margin="0,0,6,0" Click="AcceptRequest_Click" Tag="{Binding Pid}" />
+                                            <Button Grid.Column="3" Content="{ext:Locale Dialog_OpenPak_DeclineRequestButton}" VerticalAlignment="Center" Click="DeclineRequest_Click" Tag="{Binding Pid}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Friends -->
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Classes="h1" VerticalAlignment="Center" Text="{ext:Locale Dialog_OpenPak_MyFriendsTitle}" />
+                        <TextBlock Grid.Column="1" Name="FriendsCountText" VerticalAlignment="Center" FontSize="11" Foreground="#33E86B" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Name="FriendCodeBox" Grid.Column="0" Watermark="{ext:Locale Dialog_OpenPak_FriendCodeBoxWatermark}" />
+                        <Button Name="AddFriendButton" Grid.Column="1" Margin="8,0,0,0" Content="{ext:Locale Dialog_OpenPak_AddFriendButton}" />
+                    </Grid>
+                    <TextBlock Name="StatusText" TextWrapping="Wrap" IsVisible="False" Foreground="#3EE8C8" />
+
+                    <Border Background="#1A808080" CornerRadius="8" Padding="6" MinHeight="120">
+                        <StackPanel>
+                            <TextBlock Name="NoFriendsText" Margin="8" Opacity="0.6" Text="{ext:Locale Dialog_OpenPak_NoFriendsYetMessage}" IsVisible="False" />
+                            <ItemsControl Name="FriendsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="models:OpenPakFriendModel">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="4" Height="56">
+                                            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="6" ClipToBounds="True" Background="#33000000">
+                                                <Image Source="{Binding Image, Converter={x:Static helpers:BitmapArrayValueConverter.Instance}}" Stretch="UniformToFill" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding FriendCode}" FontSize="11" Opacity="0.6" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="{ext:Locale Dialog_OpenPak_RemoveFriendButton}" VerticalAlignment="Center" Click="RemoveFriend_Click" Tag="{Binding Pid}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Notifications: Switch-style in-game toasts (friend online / friend request). -->
+                    <ToggleSwitch Name="NotificationsToggle"
+                                  Content="{ext:Locale Dialog_OpenPak_NotificationsToggle}"
+                                  IsCheckedChanged="NotificationsToggle_Changed" />
+
+                    <!-- Game history -->
+                    <TextBlock Classes="h1" Text="{ext:Locale Dialog_OpenPak_GameHistoryTitle}" />
+                    <TextBlock Opacity="0.6" FontSize="12" TextWrapping="Wrap"
+                               Text="{ext:Locale Dialog_OpenPak_GameHistoryDescription}" />
+                    <Border Background="#1A808080" CornerRadius="8" Padding="6" MinHeight="80">
+                        <StackPanel>
+                            <TextBlock Name="NoHistoryText" Margin="8" Opacity="0.6" Text="{ext:Locale Dialog_OpenPak_NoGameHistoryYetMessage}" IsVisible="False" />
+                            <ItemsControl Name="HistoryList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="models:OpenPakHistoryModel">
+                                        <Grid ColumnDefinitions="Auto,*" Margin="4" Height="62">
+                                            <Border Grid.Column="0" Width="50" Height="50" CornerRadius="6" ClipToBounds="True" Background="#33000000">
+                                                <Image Source="{Binding Icon, Converter={x:Static helpers:BitmapArrayValueConverter.Instance}}" Stretch="UniformToFill" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding PlayedText}" FontSize="12" Foreground="#3EE8C8" />
+                                                <TextBlock Text="{Binding LastText}" FontSize="11" Opacity="0.6" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                
+                <Separator Height="1" Margin="0,10,0,0" />
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="h1" Text="{ext:Locale Dialog_OpenPak_StartupViewTitle}" />
+                    <TextBlock
+                        Foreground="{DynamicResource SecondaryTextColor}"
+                        TextWrapping="Wrap"
+                        Text="{ext:Locale Dialog_OpenPak_StartupViewNote}" />
+                    <RadioButton Name="StartupViewHomeRadio" GroupName="OpenPakStartupView"
+                                 Content="{ext:Locale Dialog_OpenPak_StartupViewHome}"
+                                 Click="StartupView_Click" />
+                    <RadioButton Name="StartupViewListRadio" GroupName="OpenPakStartupView"
+                                 Content="{ext:Locale Dialog_OpenPak_StartupViewList}"
+                                 Click="StartupView_Click" />
+                    <RadioButton Name="StartupViewGridRadio" GroupName="OpenPakStartupView"
+                                 Content="{ext:Locale Dialog_OpenPak_StartupViewGrid}"
+                                 Click="StartupView_Click" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </ScrollViewer>
+</UserControl>

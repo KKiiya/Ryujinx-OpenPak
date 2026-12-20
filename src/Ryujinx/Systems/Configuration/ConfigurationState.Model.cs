@@ -100,8 +100,8 @@ namespace Ryujinx.Ava.Systems.Configuration
                 public ReactiveObject<int> WindowPositionX { get; private set; }
                 public ReactiveObject<int> WindowPositionY { get; private set; }
                 public ReactiveObject<bool> WindowMaximized { get; private set; }
-                public ReactiveObject<int> NextendoDashboardWidth { get; private set; }
-                public ReactiveObject<int> NextendoDashboardHeight { get; private set; }
+                public ReactiveObject<int> OpenPakDashboardWidth { get; private set; }
+                public ReactiveObject<int> OpenPakDashboardHeight { get; private set; }
 
                 public WindowStartupSettings()
                 {
@@ -110,8 +110,8 @@ namespace Ryujinx.Ava.Systems.Configuration
                     WindowPositionX = new ReactiveObject<int>();
                     WindowPositionY = new ReactiveObject<int>();
                     WindowMaximized = new ReactiveObject<bool>();
-                    NextendoDashboardWidth = new ReactiveObject<int>();
-                    NextendoDashboardHeight = new ReactiveObject<int>();
+                    OpenPakDashboardWidth = new ReactiveObject<int>();
+                    OpenPakDashboardHeight = new ReactiveObject<int>();
                 }
             }
 
@@ -206,7 +206,7 @@ namespace Ryujinx.Ava.Systems.Configuration
             public ReactiveObject<bool> PauseEmulationWhileScanningAmiibo { get; private set; }
 
             /// <summary>
-            /// [Nextendo] Path to the wallpaper image shown behind the Switch-style launcher
+            /// [OpenPak] Path to the wallpaper image shown behind the Switch-style launcher
             /// </summary>
             public ReactiveObject<string> WallpaperPath { get; private set; }
 
@@ -979,7 +979,7 @@ namespace Ryujinx.Ava.Systems.Configuration
             EnableHardwareAcceleration = new ReactiveObject<bool>();
         }
 
-        // [Nextendo] A console that follows the clock of the computer also follows its time
+        // [OpenPak] A console that follows the clock of the computer also follows its time
         // zone: left on the default "UTC", the HOME Menu showed the hour of Greenwich.
         private static string HostTimeZoneWhenUnset(string configured, bool followsHostClock)
         {

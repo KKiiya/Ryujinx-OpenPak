@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Ryujinx.HLE.HOS.Services.News
 {
-    // [Nextendo, HOME Menu work] The news database: the menu asks it with SQL fragments
+    // [OpenPak, HOME Menu work] The news database: the menu asks it with SQL fragments
     // (a "where" phrase, an "order by" phrase) over the table of received news.
     class INewsDatabaseService : IpcService
     {
@@ -36,7 +36,7 @@ namespace Ryujinx.HLE.HOS.Services.News
         public ResultCode Count(ServiceCtx context)
         {
             string where = Text(context, 0);
-            int count = NextendoNews.Count(where);
+            int count = OpenPakNews.Count(where);
 
             Logger.Notice.Print(LogClass.Service, $"[news] Count where \"{where}\" -> {count}");
 
@@ -51,7 +51,7 @@ namespace Ryujinx.HLE.HOS.Services.News
         {
             string key = Text(context, 0);
             string where = Text(context, 1);
-            int count = NextendoNews.Count(where);
+            int count = OpenPakNews.Count(where);
 
             Logger.Notice.Print(LogClass.Service, $"[news] CountWithKey \"{key}\" where \"{where}\" -> {count}");
 
@@ -70,7 +70,7 @@ namespace Ryujinx.HLE.HOS.Services.News
 
             Logger.Notice.Print(LogClass.Service, $"[news] Update {key} = {value} where \"{where}\"");
 
-            NextendoNews.Update(key, value, false, where);
+            OpenPakNews.Update(key, value, false, where);
 
             return ResultCode.Success;
         }
@@ -85,7 +85,7 @@ namespace Ryujinx.HLE.HOS.Services.News
 
             Logger.Notice.Print(LogClass.Service, $"[news] Update {key} += {value} where \"{where}\"");
 
-            NextendoNews.Update(key, value, true, where);
+            OpenPakNews.Update(key, value, true, where);
 
             return ResultCode.Success;
         }
@@ -99,9 +99,9 @@ namespace Ryujinx.HLE.HOS.Services.News
             string order = Text(context, 1);
 
             ulong position = context.Request.ReceiveBuff[0].Position;
-            int capacity = (int)(context.Request.ReceiveBuff[0].Size / NextendoNews.RecordSize);
+            int capacity = (int)(context.Request.ReceiveBuff[0].Size / OpenPakNews.RecordSize);
 
-            byte[] records = NextendoNews.List(where, order, offset, capacity, out int count);
+            byte[] records = OpenPakNews.List(where, order, offset, capacity, out int count);
 
             if (records.Length > 0)
             {

@@ -214,7 +214,11 @@ namespace ARMeilleure.Translation
         {
             if (!Functions.TryGetValue(address, out TranslatedFunction func))
             {
+                long startTimestamp = Stopwatch.GetTimestamp();
+
                 func = Translate(address, mode, highCq: false);
+
+                Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordJitForeground(Stopwatch.GetTimestamp() - startTimestamp);
 
                 TranslatedFunction oldFunc = Functions.GetOrAdd(address, func.GuestSize, func);
 
@@ -243,9 +247,8 @@ namespace ARMeilleure.Translation
             }
         }
 
-        // [Nextendo] Global JIT-activity tick, bumped on every function translation (foreground, background
+        // [OpenPak] Global JIT-activity tick, bumped on every function translation (foreground, background
         // rejit, and PPTC). The NPLN resolution hold (DnsMitmResolver.MaybeDelayNplnInit) polls this to wait
-        // until the early-boot JIT burst actually SETTLES — adaptive, instead of a fixed sleep — so S3's
         // grpc-core connect starts on a calm system and doesn't deadlock/park mid socket-setup.
         public static long JitActivityCounter;
 
@@ -327,7 +330,11 @@ namespace ARMeilleure.Translation
         {
             while (_threadCount != 0 && Queue.TryDequeue(out RejitRequest request))
             {
+                long startTimestamp = Stopwatch.GetTimestamp();
+
                 TranslatedFunction func = Translate(request.Address, request.Mode, highCq: true);
+
+                Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordJitRejit(Stopwatch.GetTimestamp() - startTimestamp);
 
                 Functions.AddOrUpdate(request.Address, func.GuestSize, func, (key, oldFunc) =>
                 {

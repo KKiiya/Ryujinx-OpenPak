@@ -27,7 +27,7 @@ namespace Ryujinx.HLE.HOS.Services.Fs
     [Service("fsp-srv")]
     class IFileSystemProxy : DisposableIpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(83)] // 6.0.0+
         // OpenSaveDataTransferProhibiter(u64 application_id) -> object<nn::fssrv::sf::ISaveDataTransferProhibiter>
         public ResultCode OpenSaveDataTransferProhibiter(ServiceCtx context)
@@ -214,7 +214,7 @@ namespace Ryujinx.HLE.HOS.Services.Fs
         // FormatSdCardFileSystem() -> ()
         public ResultCode FormatSdCardFileSystem(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] The "microSD card" is a folder of the computer: "Format
+            // [OpenPak, HOME Menu work] The "microSD card" is a folder of the computer: "Format
             // microSD Card" of the HOME Menu settings erases nothing.
             Ryujinx.Common.Logging.Logger.Warning?.Print(Ryujinx.Common.Logging.LogClass.ServiceFs, "[home] microSD card format asked: nothing erased (the card is a folder of the computer)");
 
@@ -898,10 +898,10 @@ namespace Ryujinx.HLE.HOS.Services.Fs
                             Nca nca = new(context.Device.System.KeySet, ncaStorage);
                             LibHac.Fs.IStorage romfsStorage = nca.OpenStorage(NcaSectionType.Data, context.Device.System.FsIntegrityCheckLevel);
 
-                            // [Nextendo] The controller pictures follow the controller of player 1.
+                            // [OpenPak] The controller pictures follow the controller of player 1.
                             if (titleId == 0x010000000000081E)
                             {
-                                romfsStorage = NextendoBranding.ControllerIcons(romfsStorage);
+                                romfsStorage = OpenPakBranding.ControllerIcons(romfsStorage);
                             }
 
                             using SharedRef<LibHac.Fs.IStorage> sharedStorage = new(romfsStorage);

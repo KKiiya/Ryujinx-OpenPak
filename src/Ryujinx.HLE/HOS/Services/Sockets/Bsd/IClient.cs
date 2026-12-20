@@ -1,4 +1,4 @@
-using Ryujinx.Common;
+﻿using Ryujinx.Common;
 using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl;
 using Ryujinx.HLE.HOS.Services.Sockets.Bsd.Types;
@@ -35,11 +35,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
         {
             if (errorCode != LinuxError.SUCCESS)
             {
-                // [Nextendo] L'ETIMEDOUT d'une re-verification de sondage differe n'est JAMAIS remis a
-                // l'invite : CompleteReadyDeferredPolls jette la reponse tant que PollResult == 0. Le tracer
-                // produisait des dizaines de milliers de lignes trompeuses (« poll(timeout=-1) a expire », ce
-                // qui est impossible) et, au rythme de re-verification d'une milliseconde, bloquerait le fil
-                // Bsd sur la file bornee du journaliseur — donc etranglerait le transport qu'on accelere.
                 bool discardedDeferredRecheck = errorCode == LinuxError.ETIMEDOUT && context.PollForceNonBlocking;
 
                 if (errorCode != LinuxError.EWOULDBLOCK && !discardedDeferredRecheck)
@@ -379,20 +374,11 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
 
             PollEvent[] events = new PollEvent[fdsCount];
 
-            // [Nextendo] Descripteurs morts (fermes) dans un jeu de sondage gRPC : rapportes un par un en
-            // POLLNVAL au lieu de faire echouer tout l'appel avec EBADF. Voir le bloc de decision juste apres
-            // cette boucle.
             bool[] deadFds = null;
             int deadFdCount = 0;
 
             for (int i = 0; i < fdsCount; i++)
             {
-                // [Nextendo] Lors d'une re-verification d'un sondage differe, lire le pollfd dans la copie
-                // GEREE prise au moment du report — PAS en memoire invitee. Le tampon de type 0x21 vit dans
-                // la region de pointeurs PARTAGEE de la session, que l'IPC bsd suivant reutilise : on y
-                // relisait le sockaddr d'un connect ulterieur comme des descripteurs -> EBADF sur tout le
-                // sondage -> la boucle d'evenements de gRPC se coincait et le jeu ne quittait jamais son
-                // ecran de chargement. La premiere passe (bloquante) n'a pas de copie et lit l'invite.
                 int pollOff = i * Unsafe.SizeOf<PollEventData>();
                 PollEventData pollEventData = context.PollInputSnapshot != null
                     ? System.Runtime.InteropServices.MemoryMarshal.Read<PollEventData>(context.PollInputSnapshot.AsSpan(pollOff))
@@ -402,9 +388,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
 
                 if (fileDescriptor == null)
                 {
-                    // [Nextendo] On le note en POLLNVAL au lieu de faire echouer l'appel entier ici ; le
-                    // choix entre POLLNVAL par descripteur (POSIX/Linux) et EBADF global est tranche plus
-                    // bas, une fois qu'on sait s'il s'agit du sondeur gRPC ou d'un titre NEX.
                     pollEventData.OutputEvents = PollEventTypeMask.Invalid;
                     (deadFds ??= new bool[fdsCount])[i] = true;
                     events[i] = new PollEvent(pollEventData, null);
@@ -415,8 +398,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                 events[i] = new PollEvent(pollEventData, fileDescriptor);
             }
 
-            // [Nextendo] Un sondage gRPC porte toujours son eventfd de reveil. Le detecter avant de trancher
-            // le sort des descripteurs morts.
             bool hasEventFdEarly = false;
             foreach (PollEvent e in events)
             {
@@ -431,18 +412,9 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             {
                 if (!hasEventFdEarly)
                 {
-                    // Titres NEX (Splatoon 2 / MK8 / SSBU) : garder l'EBADF global d'origine. Leurs boucles
-                    // de sondage sont construites autour et le POLLNVAL par descripteur les avait deja
-                    // regressees — ne pas y toucher.
                     return WriteBsdResult(context, -1, LinuxError.EBADF);
                 }
 
-                // gRPC : un descripteur ferme dans le jeu de sondage faisait echouer TOUT le sondage avec
-                // EBADF, donc gRPC demolissait le canal et le reconstruisait (cinq cycles de creation /
-                // fermeture de socket, puis abandon). Le poll() de Linux ne fait pas cela : il pose POLLNVAL
-                // dans les revents de cette entree et sert quand meme les autres. Maintenant que les revents
-                // parviennent reellement a l'invite (le chemin differe les perdait), on rapporte POLLNVAL par
-                // descripteur et on continue de sonder les descripteurs vivants.
                 deadFdCount = 0;
                 foreach (bool d in deadFds)
                 {
@@ -472,9 +444,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
 
             foreach (PollEvent evnt in events)
             {
-                // [Nextendo] Un descripteur mort ne porte aucun objet : il a deja recu sa reponse POLLNVAL et
-                // n'a pas de gestionnaire de sondage, donc il ne doit pas etre pris pour un type de
-                // descripteur non pris en charge.
                 if (evnt.FileDescriptor == null)
                 {
                     continue;
@@ -509,28 +478,17 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                     return error is not LinuxError.SUCCESS and not LinuxError.ETIMEDOUT;
                 }
 
-                // [Nextendo] A poll with a finite timeout is deferred too, not only one carrying an eventfd:
+                // [OpenPak] A poll with a finite timeout is deferred too, not only one carrying an eventfd:
                 // blocking here holds the single Bsd thread, so every other socket call of the game waits
                 // behind it. Portal 2 online: two NEX threads poll(100 ms) in turn while the main thread
                 // reads its UDP sockets each frame, and the menu fell from 60 to 9 frames a second.
                 if (hasEventFd || timeout > 0)
                 {
-                    // [Nextendo] Deferred Bsd Poll — ONLY when an eventfd is polled alongside
                     // its sockets. Do exactly ONE non-blocking pass; never block the
                     // single Bsd server thread here, or the eventfd Write that must be issued on that
                     // same thread to make this very poll ready would deadlock. Either return a genuine
                     // result now, or DEFER the IPC reply and let the ServerBase loop re-check us later.
                     //
-                    // [Nextendo] Evaluer CHAQUE gestionnaire de sondage et ACCUMULER — ne pas s'arreter au
-                    // premier qui rapporte quelque chose. gRPC sonde [eventfd, socket] ensemble, mais les deux
-                    // sont repartis sur des gestionnaires differents (_pollManagers[0] = eventfd,
-                    // [1] = socket). L'ancien « if (updateCount > 0) break; » s'arretait au gestionnaire
-                    // eventfd des que celui-ci etait lisible, donc le gestionnaire socket ne tournait jamais
-                    // et le POLLOUT d'un connect asynchrone TERMINE n'etait jamais rapporte. gRPC n'appelait
-                    // alors jamais getsockopt(SO_ERROR) pour clore le connect -> EINPROGRESS bloque -> delai
-                    // de 20 s -> abandon de la couche reseau du jeu, apres une tempete de sondages. Faire
-                    // tourner les deux gestionnaires a chaque passe laisse le POLLOUT du socket remonter a
-                    // cote du reveil eventfd.
                     int accumUpdate = 0;
                     bool hadUnexpected = false;
                     for (int i = 0; i < eventsByPollManager.Length; i++)
@@ -553,24 +511,12 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
 
                     if (!hadUnexpected)
                     {
-                        // [Nextendo] POSIX compte une entree POLLNVAL comme un descripteur pret : les
-                        // descripteurs morts contribuent donc a la valeur de retour, et c'est aussi ce qui
-                        // empeche ce sondage de rester differe indefiniment.
                         updateCount = accumUpdate + deadFdCount;
                         errno = updateCount > 0 ? LinuxError.SUCCESS : LinuxError.ETIMEDOUT;
                     }
 
                     context.PollResult = updateCount;
 
-                    // [Nextendo] Vider l'eventfd de reveil qu'on rapporte lisible, pour le rendre a front
-                    // montant. gRPC ecrit dans son eventfd de reveil mais n'emet jamais le read() qui le
-                    // consomme ici (aucune commande Read observee ; la valeur de l'eventfd montait sans fin),
-                    // donc le descripteur restait lisible en permanence : le sondeur tournait sur le reveil et
-                    // n'avancait jamais jusqu'a traiter le socket deja connecte -> le connect ne se terminait
-                    // pas -> abandon sur delai. En vidant ici, le reveil est signale une fois par coup de
-                    // semonce puis efface, si bien qu'un sondage suivant peut rapporter le POLLOUT du socket
-                    // seul et laisser gRPC finir son connect. Restreint aux sondages porteurs d'un eventfd
-                    // (cette branche), donc sans effet sur les sondages eventfd ordinaires.
                     if (updateCount > 0)
                     {
                         Span<byte> drainTmp = stackalloc byte[8];
@@ -591,10 +537,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                             ? long.MaxValue
                             : PerformanceCounter.ElapsedMilliseconds + timeout;
 
-                        // [Nextendo] Figer le tableau pollfd en memoire geree pour que chaque re-verification
-                        // relise CES descripteurs, et non ce qu'un IPC bsd ulterieur a ecrit depuis dans la
-                        // region de pointeurs invitee partagee. On recopie depuis les evenements deja
-                        // analyses (SocketFd + InputEvents) ; aucun acces a l'invite.
                         byte[] snap = new byte[fdsCount * Unsafe.SizeOf<PollEventData>()];
                         for (int j = 0; j < fdsCount; j++)
                         {
@@ -609,9 +551,8 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                 }
                 else
                 {
-                    // [Nextendo beta] NEX games (Splatoon 2 / MK8 Deluxe / SSBU) issue an ordinary
+                    // [OpenPak beta] NEX games (Splatoon 2 / MK8 Deluxe / SSBU) issue an ordinary
                     // BLOCKING poll while their async connect completes. They have no eventfd, so the
-                    // eventfd-only deferred path above must NOT apply to them — deferring their poll broke
                     // the IPC (SendSyncRequest -> OutOfResource -> the game aborts on connect). Keep the
                     // original Ryujinx behaviour: let the PollManager block for `timeout` ms internally.
                     // Only timeout 0 and -1 come here now: the OutOfResource above was the receive list left
@@ -647,13 +588,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                 context.Device.System.KernelContext.Syscall.SleepThread(timeout);
             }
 
-            // [Nextendo] N'ecrire les revents en memoire invitee que lorsqu'on rend vraiment un resultat : un
-            // descripteur est pret (updateCount > 0), ou bien il s'agit d'un sondage normal bloquant / a coup
-            // unique (pas d'une re-verification differee). Sur une re-verification differee encore infructueuse
-            // il ne FAUT pas ecrire : le tampon de sortie se trouve dans la region de pointeurs partagee qu'un
-            // IPC bsd ulterieur est peut-etre en train d'utiliser, et l'ecraser corrompt cet IPC (par exemple
-            // le sockaddr d'un connect, ce qui se solde par un echec d'authentification). Quand le sondage
-            // aboutit enfin, ce bloc s'execute et l'invite lit des revents frais juste apres la reponse.
             if (updateCount > 0 || !context.PollForceNonBlocking)
             {
                 // TODO: Spanify
@@ -672,10 +606,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             return WriteBsdResult(context, updateCount, errno);
         }
 
-        // [Nextendo] Le jeu peut passer un tampon de reception dont une page n'est plus (ou pas)
-        // adossee : GetWritableRegion leve alors NullReferenceException (Memmove) ou
-        // InvalidMemoryRegionException, et l'exception tue l'emulateur. Sur console, le noyau refuse
-        // le tampon et l'appel echoue : on rend EFAULT et on journalise l'adresse pour la preuve.
         private static bool TryGetReceiveRegion(ServiceCtx context, ulong position, ulong length, out WritableRegion region)
         {
             region = null;
@@ -683,7 +613,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             {
                 if (length != 0 && (length > int.MaxValue || !context.Memory.IsRangeMapped(position, length)))
                 {
-                    Logger.Warning?.Print(LogClass.ServiceBsd, $"[Nextendo] tampon de reception non mappe va=0x{position:x} taille=0x{length:x} -> EFAULT");
+                    Logger.Warning?.Print(LogClass.ServiceBsd, $"[OpenPak] receive buffer is not mapped va=0x{position:x} size=0x{length:x} -> EFAULT");
                     return false;
                 }
 
@@ -692,7 +622,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             }
             catch (Exception ex) when (ex is NullReferenceException || ex is InvalidMemoryRegionException)
             {
-                Logger.Warning?.Print(LogClass.ServiceBsd, $"[Nextendo] tampon de reception illisible va=0x{position:x} taille=0x{length:x} ({ex.GetType().Name}) -> EFAULT");
+                Logger.Warning?.Print(LogClass.ServiceBsd, $"[OpenPak] receive buffer is unreadable va=0x{position:x} size=0x{length:x} ({ex.GetType().Name}) -> EFAULT");
                 return false;
             }
         }
@@ -751,8 +681,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             (ulong receivePosition, ulong receiveLength) = context.Request.GetBufferType0x22(0);
             (ulong sockAddrOutPosition, ulong sockAddrOutSize) = context.Request.GetBufferType0x22(1);
 
-            // [Nextendo] Tampon invalide = EFAULT, pas un plantage de l'emulateur (Portal 2, 21/10 :
-            // NullReferenceException dans GetWritableRegion juste apres un ralliement rate).
             if (!TryGetReceiveRegion(context, receivePosition, receiveLength, out WritableRegion receiveRegion))
             {
                 return WriteBsdResult(context, -1, LinuxError.EFAULT);
@@ -930,10 +858,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
 
             if (socket != null)
             {
-                // [Nextendo] Se PREMUNIR contre un tampon sockaddr nul ou trop court au lieu de planter :
-                // une fois la resolution de noms reparee, le client gRPC atteint un chemin de connect qui
-                // passait pos=0 / une taille inferieure a la structure, et Read<BsdSockAddr> faisait tomber
-                // l'emulateur sur une reference nulle. On rend EINVAL, comme le ferait le systeme.
                 if (bufferPosition == 0 || bufferSize < (ulong)Unsafe.SizeOf<BsdSockAddr>())
                 {
                     return WriteBsdResult(context, -1, LinuxError.EINVAL);
@@ -947,7 +871,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                 }
                 catch (Exception)
                 {
-                    // Lecture impossible a cette adresse : EFAULT, jamais une exception qui remonte.
                     errno = LinuxError.EFAULT;
                 }
             }

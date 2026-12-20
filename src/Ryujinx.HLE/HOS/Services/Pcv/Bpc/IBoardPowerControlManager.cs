@@ -9,7 +9,7 @@ namespace Ryujinx.HLE.HOS.Services.Pcv.Bpc
         // ShutdownSystem()
         public ResultCode ShutdownSystem(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] A homebrew turning the console off: the emulation stops.
+            // [OpenPak, HOME Menu work] A homebrew turning the console off: the emulation stops.
             HomeMenuStatus.RequestPower(reboot: false);
 
             return ResultCode.Success;

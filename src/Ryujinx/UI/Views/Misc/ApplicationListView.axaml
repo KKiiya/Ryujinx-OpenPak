@@ -124,7 +124,7 @@
                                             </Button.Styles>
                                         </Button>
                                         <Border
-                                            IsVisible="{Binding IsNextendoCompatible}"
+                                            IsVisible="{Binding IsOpenPakCompatible}"
                                             Background="#183EE8C8"
                                             BorderBrush="#3EE8C8"
                                             BorderThickness="1"
@@ -133,10 +133,10 @@
                                             Margin="0,3,0,0"
                                             HorizontalAlignment="Left">
                                             <ToolTip.Tip>
-                                                <TextBlock Text="{Binding NextendoTooltip}" />
+                                                <TextBlock Text="{Binding OpenPakTooltip}" />
                                             </ToolTip.Tip>
                                             <TextBlock
-                                                Text="{Binding NextendoBadge}"
+                                                Text="{Binding OpenPakBadge}"
                                                 FontSize="11"
                                                 FontWeight="SemiBold"
                                                 Foreground="#3EE8C8" />
@@ -160,9 +160,9 @@
                                                 FontWeight="SemiBold"
                                                 Foreground="#3EE8C8" />
                                         </Border>
-                                        <!-- [Nextendo] Live player count; hidden at zero. -->
+                                        <!-- [OpenPak] Live player count; hidden at zero. -->
                                         <Border
-                                            IsVisible="{Binding IsNextendoCompatible}"
+                                            IsVisible="{Binding IsOpenPakCompatible}"
                                             Background="#1833E86B"
                                             BorderBrush="#33E86B"
                                             BorderThickness="1"
@@ -173,7 +173,7 @@
                                             <StackPanel Orientation="Horizontal" Spacing="4">
                                                 <Ellipse Width="6" Height="6" Fill="#33E86B" VerticalAlignment="Center" />
                                                 <TextBlock
-                                                    Text="{Binding NextendoPlayersText}"
+                                                    Text="{Binding OpenPakPlayersText}"
                                                     FontSize="11"
                                                     FontWeight="SemiBold"
                                                     Foreground="#33E86B" />
@@ -199,7 +199,7 @@
                                             </StackPanel>
                                         </Border>
                                     </StackPanel>
-                                    <!-- [Nextendo] Friends currently playing THIS game: round
+                                    <!-- [OpenPak] Friends currently playing THIS game: round
                                          overlapping avatars (Discord-style), up to 5. Sits at the
                                          right of the info column, just left of the separator line;
                                          hidden when nobody is in the game. Ellipse+ImageBrush gives a
@@ -218,7 +218,7 @@
                                             </ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="models:NextendoFriendModel">
+                                            <DataTemplate DataType="models:OpenPakFriendModel">
                                                 <Panel Width="30" Height="30" Margin="-8,0,0,0"
                                                        ClipToBounds="False" ToolTip.Tip="{Binding StatusText}">
                                                     <Image Width="30" Height="30" Stretch="UniformToFill"

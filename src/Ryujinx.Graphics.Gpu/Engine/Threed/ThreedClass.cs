@@ -133,9 +133,11 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// </summary>
         public void UpdateState()
         {
+            long stateStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _fifoClass.CreatePendingSyncs();
             _cbUpdater.FlushUboDirty();
             _stateUpdater.Update();
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotUpdateState, System.Diagnostics.Stopwatch.GetTimestamp() - stateStart);
         }
 
         /// <summary>

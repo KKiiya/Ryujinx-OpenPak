@@ -135,7 +135,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
         }
 
-        // [Nextendo] "Mostrar Nombres": whether grid/list tiles show the game title below the cover.
+        // [OpenPak] "Mostrar Nombres": whether grid/list tiles show the game title below the cover.
         // Set directly on the shared config so the app list updates live while Settings is open.
         public bool ShowNames
         {
@@ -150,7 +150,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
         }
 
-        // [Nextendo] Launcher wallpaper: backed directly by the config so the carousel previews it
+        // [OpenPak] Launcher wallpaper: backed directly by the config so the carousel previews it
         // live (it listens to UI.WallpaperPath events) while the settings window is open.
         public string WallpaperPath
         {

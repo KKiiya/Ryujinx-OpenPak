@@ -15,7 +15,7 @@ namespace Ryujinx.Audio.Backends.Dummy
         private readonly IHardwareDeviceDriver _manager;
         private readonly IVirtualMemoryManager _memoryManager;
 
-        // [Nextendo] A silent microphone still fills its buffers in real time, like the real one.
+        // [OpenPak] A silent microphone still fills its buffers in real time, like the real one.
         // Handing each buffer back the moment it was queued let a game that reads the microphone
         // in a loop (Portal 2's voice chat, opened in the co-op lobby) spin on AudioIn at ~46 000
         // calls a second; its audio thread then kept the lock the main thread waits on, and the

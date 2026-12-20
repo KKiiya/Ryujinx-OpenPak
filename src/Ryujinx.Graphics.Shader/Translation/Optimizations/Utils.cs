@@ -135,7 +135,6 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             if (source.AsgOp is PhiNode phiNode)
             {
                 // This source can have a different value depending on a previous branch.
-                // Ensure that conditions met for that branch are also met for the current one.
                 // Prefer the latest sources for the phi node.
 
                 int undefCount = 0;

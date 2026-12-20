@@ -22,7 +22,6 @@ namespace Ryujinx.Tests.HLE
         [Test]
         public void CountryIsWrittenAtSdkOffset0x20()
         {
-            // SDK : GetCountry = strnlen(this + 0x20, 4). Mario Kart 8 Deluxe en tire le drapeau.
             byte[] data = CachedAccountInfo.Create("fr");
             Assert.That(CachedAccountInfo.CountryOffset, Is.EqualTo(0x20));
             Assert.That(Encoding.ASCII.GetString(data, 0, 10), Is.EqualTo("2000-01-01"));
@@ -44,18 +43,13 @@ namespace Ryujinx.Tests.HLE
         }
 
         [Test]
-        public void CountryIsReadFromTheSiteAccount()
+        public void CountryNormalizationKeepsOnlyTwoLetterCodes()
         {
-            using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(
-                "{\"account\":{\"name\":\"x\",\"country\":\"mx\"}}");
-            Assert.That(Ryujinx.Common.Configuration.NextendoCountry.Parse(doc.RootElement), Is.EqualTo("MX"));
-
-            using System.Text.Json.JsonDocument none = System.Text.Json.JsonDocument.Parse(
-                "{\"account\":{\"country\":\"\"}}");
-            Assert.That(Ryujinx.Common.Configuration.NextendoCountry.Parse(none.RootElement), Is.EqualTo(""));
-
-            using System.Text.Json.JsonDocument bad = System.Text.Json.JsonDocument.Parse("{\"country\":\"FR\"}");
-            Assert.That(Ryujinx.Common.Configuration.NextendoCountry.Parse(bad.RootElement), Is.EqualTo(""));
+            Assert.That(Ryujinx.Common.Configuration.OpenPakCountry.Normalize("mx"), Is.EqualTo("MX"));
+            Assert.That(Ryujinx.Common.Configuration.OpenPakCountry.Normalize(""), Is.EqualTo(""));
+            Assert.That(Ryujinx.Common.Configuration.OpenPakCountry.Normalize("FRA"), Is.EqualTo(""));
+            Assert.That(Ryujinx.Common.Configuration.OpenPakCountry.Normalize("F1"), Is.EqualTo(""));
+            Assert.That(Ryujinx.Common.Configuration.OpenPakCountry.Normalize(null), Is.EqualTo(""));
         }
 
         [Test]

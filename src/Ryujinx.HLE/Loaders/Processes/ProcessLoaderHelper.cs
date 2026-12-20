@@ -130,15 +130,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                 Logger.Error?.Print(LogClass.Application, $"Error calling EnsureApplicationSaveData. Result code {resultCode.ToStringWithName()}");
             }
 
-            // [Nextendo] Provisionner AUSSI le cache de livraison BCAT, que l'emulateur ne creait pour
-            // aucun jeu.
-            //
-            // Une console cree ce stockage au premier lancement d'un titre qui le declare dans son NACP
-            // (BcatDeliveryCacheStorageSize). Sans lui, un jeu qui emprunte le chemin BCAT moderne se
-            // fait refuser l'ouverture par LibHac — et le refus se presente comme 2002-6400
-            // (PermissionDenied), pas comme « absent », ce qui rend la cause difficile a lire.
-            // Splatoon 3 y buttait au demarrage : boucle de reessais toutes les demi-secondes, puis
-            // erreur a l'ecran. Splatoon 2 passe par la commande heritee et ne rencontrait pas ce mur.
+                        //
             if (control.BcatDeliveryCacheStorageSize > 0)
             {
                 LibHac.Result bcatResult = device.System.LibHacHorizonManager.RyujinxClient.Fs
@@ -147,12 +139,12 @@ namespace Ryujinx.HLE.Loaders.Processes
                 if (bcatResult.IsSuccess())
                 {
                     Logger.Info?.Print(LogClass.Application,
-                        $"[Nextendo] cache de livraison BCAT pret pour {applicationId.Value:X16} ({bcatSize} octets).");
+                        $"[OpenPak] BCAT delivery cache ready for {applicationId.Value:X16} ({bcatSize} bytes).");
                 }
                 else
                 {
                     Logger.Warning?.Print(LogClass.Application,
-                        $"[Nextendo] cache de livraison BCAT : {bcatResult.ToStringWithName()}");
+                        $"[OpenPak] BCAT delivery cache: {bcatResult.ToStringWithName()}");
                 }
             }
 
@@ -274,7 +266,7 @@ namespace Ryujinx.HLE.Loaders.Processes
 
             ref readonly Meta meta = ref npdm.Meta;
 
-            Logger.Warning?.Print(LogClass.Loader, $"[Nextendo] NPDM meta.Flags=0x{meta.Flags:X2} (bit0/Is64Bit={(meta.Flags & 1)}, addrSpace={((meta.Flags >> 1) & 7)}) execCount={executables.Length}");
+            Logger.Warning?.Print(LogClass.Loader, $"[OpenPak] NPDM meta.Flags=0x{meta.Flags:X2} (bit0/Is64Bit={(meta.Flags & 1)}, addrSpace={((meta.Flags >> 1) & 7)}) execCount={executables.Length}");
 
             ulong argsStart = 0;
             uint argsSize = 0;
@@ -293,25 +285,13 @@ namespace Ryujinx.HLE.Loaders.Processes
                 }).ToUpper();
             }
 
-            // [Nextendo] NOMMER l'identifiant de build de chaque executable charge.
-            //
-            // C'est la cle qui indexe les correctifs integres (contournement de certificat, nom de
-            // pair) : NextendoS3Patches les range par build, et un build inconnu passe en SILENCE —
-            // aucun correctif applique, aucun message. A chaque mise a jour du jeu l'identifiant
-            // change, et sans cette ligne il faut dechiffrer le NCA pour le relever.
             Logger.Notice.Print(LogClass.Loader,
-                $"[Nextendo] identifiant(s) de build : {string.Join(", ", buildIds.Where(b => !string.IsNullOrEmpty(b)))}");
+                $"[OpenPak] build ids: {string.Join(", ", buildIds.Where(b => !string.IsNullOrEmpty(b)))}");
 
-            // [Nextendo] OUTIL DE PORTAGE DES CORRECTIFS. Vider l'image decompressee de chaque
-            // executable quand NEXTENDO_DUMP_NSO pointe un dossier. Sans cela, porter un correctif
-            // d'une version a l'autre imposerait de dechiffrer le NCA a la main : ici l'emulateur a
-            // deja tout fait. Les offsets d'un .ips se comptent sur le FICHIER NSO, donc 0x100 de
-            // plus que dans cette image (l'en-tete n'y figure pas) — c'est le meme decalage que
-            // MemPatch.Patch applique.
-            string dossierVidage = Environment.GetEnvironmentVariable("NEXTENDO_DUMP_NSO");
-            if (!string.IsNullOrEmpty(dossierVidage))
+            string dumpDirectory = Environment.GetEnvironmentVariable("OPENPAK_DUMP_NSO");
+            if (!string.IsNullOrEmpty(dumpDirectory))
             {
-                System.IO.Directory.CreateDirectory(dossierVidage);
+                System.IO.Directory.CreateDirectory(dumpDirectory);
                 for (int i = 0; i < executables.Length; i++)
                 {
                     if (string.IsNullOrEmpty(buildIds[i]))
@@ -319,10 +299,10 @@ namespace Ryujinx.HLE.Loaders.Processes
                         continue;
                     }
 
-                    string chemin = System.IO.Path.Combine(dossierVidage, $"{buildIds[i].TrimEnd('0')}.bin");
-                    System.IO.File.WriteAllBytes(chemin, executables[i].Program);
+                    string path = System.IO.Path.Combine(dumpDirectory, $"{buildIds[i].TrimEnd('0')}.bin");
+                    System.IO.File.WriteAllBytes(path, executables[i].Program);
                     Logger.Notice.Print(LogClass.Loader,
-                        $"[Nextendo] image ecrite : {chemin} ({executables[i].Program.Length} o)");
+                        $"[OpenPak] image written: {path} ({executables[i].Program.Length} bytes)");
                 }
             }
 
@@ -351,7 +331,7 @@ namespace Ryujinx.HLE.Loaders.Processes
 
                 nsoSize = BitUtils.AlignUp<uint>(nsoSize, KPageTableBase.PageSize);
 
-                // [Nextendo, HOME Menu themes] Room after the HOME Menu's image for its themes page.
+                // [OpenPak, HOME Menu themes] Room after the HOME Menu's image for its themes page.
                 uint themePage = HOS.Themes.QlaunchThemePage.ExtraSize(buildIds[index], nsoSize);
 
                 themePageAt[index] = themePage != 0;
@@ -468,6 +448,8 @@ namespace Ryujinx.HLE.Loaders.Processes
                 return ProcessResult.Failed;
             }
 
+            process.SetServiceAccessList(npdm.ServiceAccessControlData);
+
             for (int index = 0; index < executables.Length; index++)
             {
                 Logger.Info?.Print(LogClass.Loader, $"Loading image {index} at 0x{nsoBase[index]:x16}...");
@@ -480,7 +462,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                     return ProcessResult.Failed;
                 }
 
-                HOS.NextendoControllerPictures.AllowRailEffect(process, nsoBase[index]);
+                HOS.OpenPakControllerPictures.AllowRailEffect(process, nsoBase[index]);
 
                 if (themePageAt[index])
                 {
@@ -518,7 +500,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                 meta.MainThreadStackSize,
                 device.System.State.DesiredTitleLanguage);
 
-            // [Nextendo, HOME Menu work] arp holds the properties of applications, and has room
+            // [OpenPak, HOME Menu work] arp holds the properties of applications, and has room
             // for two: library applets (0100000000001001 and up) are not registered there.
             if (programId is > 0x0100000000001000 and <= 0x0100000000001FFF)
             {

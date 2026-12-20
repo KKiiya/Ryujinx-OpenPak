@@ -1,4 +1,4 @@
-using Ryujinx.Common.Configuration;
+﻿using Ryujinx.Common.Configuration;
 using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Kernel.Process;
 using System;
@@ -9,7 +9,7 @@ using System.Text;
 namespace Ryujinx.HLE.HOS.Themes
 {
     /// <summary>
-    /// [Nextendo, HOME Menu work] The "Ryujinx | Nextendo" section of the HOME Menu's settings
+    /// [OpenPak, HOME Menu work] The "Ryujinx | OpenPak" section of the HOME Menu's settings
     /// (in the place of Bluetooth Audio): the themes page, its entries as System's ("Resolution
     /// ..... 2x", the value on the right in the theme's colour); A opens the system's own select
     /// box (the one of Region and Language: the title, the choices, the one in use ticked), the
@@ -54,79 +54,13 @@ namespace Ryujinx.HLE.HOS.Themes
                 ["stretch"] = "Stretched",
                 ["vanilla"] = "HOME Menu as on the console",
                 ["xcicards"] = "Game cards as virtual cards",
-                ["restart"] = "To apply these settings, Ryujinx | Nextendo needs to restart:",
-            },
-            ["fr"] = new()
-            {
-                ["resolution"] = "Résolution", ["aa"] = "Anticrénelage", ["filter"] = "Mise à l'échelle", ["aniso"] = "Anisotrope",
-                ["aspect"] = "Format d'image", ["mode"] = "Mode console", ["api"] = "API graphique", ["threading"] = "Multithread GPU",
-                ["shadercache"] = "Cache shaders", ["recompression"] = "Recomp. textures", ["macrohle"] = "Macro HLE",
-                ["on"] = "Oui", ["off"] = "Non", ["auto"] = "Auto", ["native"] = "Native", ["tv"] = "TV", ["handheld"] = "Portable",
-                ["stretch"] = "Étiré",
-                ["vanilla"] = "Menu HOME comme sur la console",
-                ["xcicards"] = "Cartes de jeu virtuelles (XCI)",
-                ["restart"] = "Pour appliquer ces paramètres, Ryujinx | Nextendo doit redémarrer :",
-            },
-            ["es"] = new()
-            {
-                ["resolution"] = "Resolución", ["aa"] = "Antialiasing", ["filter"] = "Escalado", ["aniso"] = "Anisotrópico",
-                ["aspect"] = "Relación", ["mode"] = "Modo consola", ["api"] = "API gráfica", ["threading"] = "Hilos GPU",
-                ["shadercache"] = "Caché shaders", ["recompression"] = "Recomp. texturas", ["macrohle"] = "Macro HLE",
-                ["on"] = "Sí", ["off"] = "No", ["auto"] = "Auto", ["native"] = "Nativa", ["tv"] = "TV", ["handheld"] = "Portátil",
-                ["stretch"] = "Estirado",
-                ["vanilla"] = "Menú HOME como en la consola",
-                ["xcicards"] = "Tarjetas virtuales (XCI)",
-                ["restart"] = "Para aplicar estos ajustes, Ryujinx | Nextendo debe reiniciarse:",
-            },
-            ["de"] = new()
-            {
-                ["resolution"] = "Auflösung", ["aa"] = "Kantenglättung", ["filter"] = "Skalierung", ["aniso"] = "Anisotrop",
-                ["aspect"] = "Seitenverh.", ["mode"] = "Konsolenmodus", ["api"] = "Grafik-API", ["threading"] = "GPU-Threads",
-                ["shadercache"] = "Shader-Cache", ["recompression"] = "Textur-Komp.", ["macrohle"] = "Macro HLE",
-                ["on"] = "An", ["off"] = "Aus", ["auto"] = "Auto", ["native"] = "Nativ", ["tv"] = "TV", ["handheld"] = "Handheld",
-                ["stretch"] = "Gestreckt",
-                ["vanilla"] = "HOME-Menü wie auf der Konsole",
-                ["xcicards"] = "Virtuelle Spielkarten (XCI)",
-                ["restart"] = "Um diese Einstellungen zu übernehmen, muss Ryujinx | Nextendo neu starten:",
-            },
-            ["it"] = new()
-            {
-                ["resolution"] = "Risoluzione", ["aa"] = "Antialiasing", ["filter"] = "Scalatura", ["aniso"] = "Anisotropico",
-                ["aspect"] = "Proporzioni", ["mode"] = "Modalità", ["api"] = "API grafica", ["threading"] = "Thread GPU",
-                ["shadercache"] = "Cache shader", ["recompression"] = "Ricomp. texture", ["macrohle"] = "Macro HLE",
-                ["on"] = "Sì", ["off"] = "No", ["auto"] = "Auto", ["native"] = "Nativa", ["tv"] = "TV", ["handheld"] = "Portatile",
-                ["stretch"] = "Allungato",
-                ["vanilla"] = "Menu HOME come sulla console",
-                ["xcicards"] = "Schede virtuali (XCI)",
-                ["restart"] = "Per applicare queste impostazioni, Ryujinx | Nextendo deve riavviarsi:",
-            },
-            ["pt"] = new()
-            {
-                ["resolution"] = "Resolução", ["aa"] = "Antisserrilh.", ["filter"] = "Escala", ["aniso"] = "Anisotrópico",
-                ["aspect"] = "Proporção", ["mode"] = "Modo console", ["api"] = "API gráfica", ["threading"] = "Threads GPU",
-                ["shadercache"] = "Cache shaders", ["recompression"] = "Recomp. texturas", ["macrohle"] = "Macro HLE",
-                ["on"] = "Sim", ["off"] = "Não", ["auto"] = "Auto", ["native"] = "Nativa", ["tv"] = "TV", ["handheld"] = "Portátil",
-                ["stretch"] = "Esticado",
-                ["vanilla"] = "Menu HOME como no console",
-                ["xcicards"] = "Cartões virtuais (XCI)",
-                ["restart"] = "Para aplicar estas configurações, o Ryujinx | Nextendo precisa reiniciar:",
-            },
-            ["ja"] = new()
-            {
-                ["resolution"] = "解像度", ["aa"] = "アンチエイリアス", ["filter"] = "スケーリング", ["aniso"] = "異方性",
-                ["aspect"] = "アスペクト比", ["mode"] = "本体モード", ["api"] = "グラフィックAPI", ["threading"] = "GPUスレッド",
-                ["shadercache"] = "シェーダー", ["recompression"] = "テクスチャ圧縮", ["macrohle"] = "Macro HLE",
-                ["on"] = "ON", ["off"] = "OFF", ["auto"] = "自動", ["native"] = "ネイティブ", ["tv"] = "TV", ["handheld"] = "携帯",
-                ["stretch"] = "引き伸ばし",
-                ["vanilla"] = "本体と同じHOMEメニュー",
-                ["xcicards"] = "バーチャルゲームカード (XCI)",
-                ["restart"] = "これらの設定を反映するには、Ryujinx | Nextendoを再起動する必要があります：",
+                ["restart"] = "To apply these settings, Ryujinx | OpenPak needs to restart:",
             },
         };
 
         private static string Text(string key) => Text(key, QlaunchThemePage.LanguageKey);
 
-        /// <summary>A text of the section in a language ("en", "fr"...): English when not known.</summary>
+        /// <summary>A text of the section in the given language: English when not known.</summary>
         public static string Text(string key, string language) =>
             _texts.TryGetValue(language, out var texts) && texts.TryGetValue(key, out string text) ? text
                 : _texts["en"].TryGetValue(key, out string english) ? english : key;
@@ -143,7 +77,7 @@ namespace Ryujinx.HLE.HOS.Themes
         /// <summary>The entries of the section: the page's own two, then the added ones.</summary>
         public static void Write(byte[] data, int entriesToMake, string refreshSignal, ulong dataAddress)
         {
-            IReadOnlyList<NextendoEmulatorSetting> settings = NextendoEmulatorSettings.List;
+            IReadOnlyList<OpenPakEmulatorSetting> settings = OpenPakEmulatorSettings.List;
             int added = Math.Max(0, Math.Min(settings.Count - 2, entriesToMake));
             string language = QlaunchThemePage.LanguageKey;
 
@@ -162,7 +96,7 @@ namespace Ryujinx.HLE.HOS.Themes
 
             for (int i = 0; i < count; i++)
             {
-                NextendoEmulatorSetting setting = settings[i];
+                OpenPakEmulatorSetting setting = settings[i];
                 int current = Math.Clamp(setting.Get(), 0, setting.Values.Length - 1);
 
                 // the entry: its name, its value on the right
@@ -204,7 +138,7 @@ namespace Ryujinx.HLE.HOS.Themes
         private static List<int> RestartRows()
         {
             List<int> rows = [];
-            IReadOnlyList<NextendoEmulatorSetting> settings = NextendoEmulatorSettings.List;
+            IReadOnlyList<OpenPakEmulatorSetting> settings = OpenPakEmulatorSettings.List;
 
             for (int i = 0; i < settings.Count; i++)
             {
@@ -223,7 +157,7 @@ namespace Ryujinx.HLE.HOS.Themes
         /// <summary>The bodies of the restart dialog: (label, text) for each set of settings.</summary>
         public static IEnumerable<(string Label, string Text)> RestartBodies(string language)
         {
-            IReadOnlyList<NextendoEmulatorSetting> settings = NextendoEmulatorSettings.List;
+            IReadOnlyList<OpenPakEmulatorSetting> settings = OpenPakEmulatorSettings.List;
             List<int> rows = RestartRows();
 
             for (int mask = 1; mask < (1 << rows.Count); mask++)
@@ -289,7 +223,7 @@ namespace Ryujinx.HLE.HOS.Themes
                 return false;
             }
 
-            IReadOnlyList<NextendoEmulatorSetting> settings = NextendoEmulatorSettings.List;
+            IReadOnlyList<OpenPakEmulatorSetting> settings = OpenPakEmulatorSettings.List;
 
             foreach ((int row, int value) in _changed)
             {
@@ -305,7 +239,7 @@ namespace Ryujinx.HLE.HOS.Themes
         /// <summary>An entry picked: its box opened (by the added code, the choice in use ticked).</summary>
         public static void Open(KProcess process, ulong dataAddress, int row)
         {
-            IReadOnlyList<NextendoEmulatorSetting> settings = NextendoEmulatorSettings.List;
+            IReadOnlyList<OpenPakEmulatorSetting> settings = OpenPakEmulatorSettings.List;
 
             if (row < 0 || row >= settings.Count || row >= 16)
             {
@@ -321,7 +255,7 @@ namespace Ryujinx.HLE.HOS.Themes
         /// <summary>A choice made in a box: the setting takes it. Its row (-1: none).</summary>
         public static int TakeResult(KProcess process, ulong dataAddress)
         {
-            IReadOnlyList<NextendoEmulatorSetting> settings = NextendoEmulatorSettings.List;
+            IReadOnlyList<OpenPakEmulatorSetting> settings = OpenPakEmulatorSettings.List;
             int choice = process.CpuMemory.Read<int>(dataAddress + ResultChoice);
             int row = process.CpuMemory.Read<int>(dataAddress + ResultSetting);
 
@@ -330,7 +264,7 @@ namespace Ryujinx.HLE.HOS.Themes
                 return -1;
             }
 
-            NextendoEmulatorSetting changed = settings[row];
+            OpenPakEmulatorSetting changed = settings[row];
 
             // read when the emulation starts: the value it had is kept, to give it back
             if (changed.Restart)

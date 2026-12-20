@@ -6,10 +6,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 
         public IManagerForApplication(UserId userId)
         {
-            // [Nextendo] Plusieurs comptes : l'utilisateur que le jeu ouvre decide du compte
-            // Nextendo actif, comme une console ou chaque utilisateur porte son propre compte.
-            // Un profil local sans compte ne change rien (il reste hors ligne).
-            Ryujinx.Common.Configuration.NextendoAccount.ActivateForProfile(userId.ToString());
+            Ryujinx.OpenPak.OpenPakConfig.SetActiveProfile(userId.ToString());
 
             _managerServer = new ManagerServer(userId);
         }
@@ -57,6 +54,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         }
 
         [CommandCmif(130)]
+        [CommandCmif(136)]
         // GetNintendoAccountUserResourceCacheForApplication() -> (nn::account::NintendoAccountId, nn::account::nas::NasUserBaseForApplication, buffer<bytes, 6>)
         public ResultCode GetNintendoAccountUserResourceCacheForApplication(ServiceCtx context)
         {

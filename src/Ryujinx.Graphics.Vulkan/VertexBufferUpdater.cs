@@ -1,11 +1,13 @@
+using Ryujinx.Common.Diagnostics;
 using System;
-using System.Buffers;
 using VkBuffer = Silk.NET.Vulkan.Buffer;
 
 namespace Ryujinx.Graphics.Vulkan
 {
     internal class VertexBufferUpdater : IDisposable
     {
+        private const int VertexBufferMaxMirrorable = 0x20000;
+
         private readonly VulkanRenderer _gd;
 
         private uint _baseBinding;
@@ -66,60 +68,38 @@ namespace Ryujinx.Graphics.Vulkan
                 uint baseBinding = _baseBinding;
                 _count = 0;
 
-                Auto<DisposableBuffer>[] autos = ArrayPool<Auto<DisposableBuffer>>.Shared.Rent(count);
-                Span<int> getOffsets = stackalloc int[Constants.MaxVertexBuffers];
-                Span<int> getSizes = stackalloc int[Constants.MaxVertexBuffers];
-                Span<ulong> offsets = stackalloc ulong[Constants.MaxVertexBuffers];
-                Span<ulong> sizes = stackalloc ulong[Constants.MaxVertexBuffers];
-                Span<ulong> strides = stackalloc ulong[Constants.MaxVertexBuffers];
-                Span<VkBuffer> buffers = stackalloc VkBuffer[Constants.MaxVertexBuffers];
+                RuntimeDiagnostics.RecordDrawPath(3, count);
 
                 for (int i = 0; i < count; i++)
                 {
-                    autos[i] = _bufferAutos[i];
+                    Auto<DisposableBuffer> autoBuffer = _bufferAutos[i];
                     _bufferAutos[i] = null;
-                    getOffsets[i] = _bufferOffsetsForGet[i];
-                    getSizes[i] = _bufferSizesForGet[i];
-                    offsets[i] = _offsets[i];
-                    sizes[i] = _sizes[i];
-                    strides[i] = _strides[i];
+
+                    int offset = _bufferOffsetsForGet[i];
+                    int size = _bufferSizesForGet[i];
+
+                    _buffers[i] = size < VertexBufferMaxMirrorable
+                        ? autoBuffer.GetMirrorable(cbs, ref offset, size, out _).Value
+                        : autoBuffer.Get(cbs, offset, size).Value;
+
+                    _offsets[i] = (ulong)offset;
+                    _sizes[i] = (ulong)size;
                 }
 
-                try
+                if (_gd.Capabilities.SupportsExtendedDynamicState)
                 {
-                    for (int i = 0; i < count; i++)
-                    {
-                        buffers[i] = autos[i].Get(cbs, getOffsets[i], getSizes[i]).Value;
-                        autos[i] = null;
-                    }
-
-                    for (int i = 0; i < count; i++)
-                    {
-                        _buffers[i] = buffers[i];
-                        _offsets[i] = offsets[i];
-                        _sizes[i] = sizes[i];
-                        _strides[i] = strides[i];
-                    }
-
-                    if (_gd.Capabilities.SupportsExtendedDynamicState)
-                    {
-                        _gd.ExtendedDynamicStateApi.CmdBindVertexBuffers2(
-                            cbs.CommandBuffer,
-                            baseBinding,
-                            (uint)count,
-                            _buffers.Pointer,
-                            _offsets.Pointer,
-                            _sizes.Pointer,
-                            _strides.Pointer);
-                    }
-                    else
-                    {
-                        _gd.Api.CmdBindVertexBuffers(cbs.CommandBuffer, baseBinding, (uint)count, _buffers.Pointer, _offsets.Pointer);
-                    }
+                    _gd.ExtendedDynamicStateApi.CmdBindVertexBuffers2(
+                        cbs.CommandBuffer,
+                        baseBinding,
+                        (uint)count,
+                        _buffers.Pointer,
+                        _offsets.Pointer,
+                        _sizes.Pointer,
+                        _strides.Pointer);
                 }
-                finally
+                else
                 {
-                    ArrayPool<Auto<DisposableBuffer>>.Shared.Return(autos, clearArray: true);
+                    _gd.Api.CmdBindVertexBuffers(cbs.CommandBuffer, baseBinding, (uint)count, _buffers.Pointer, _offsets.Pointer);
                 }
             }
         }

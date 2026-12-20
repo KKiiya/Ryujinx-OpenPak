@@ -10,12 +10,12 @@ namespace Ryujinx.Ava.Common
     {
         public static void ResetOnlineBlock()
         {
-            Ryujinx.Common.Configuration.NextendoAccount.OnlineBlocked = false;
+            Ryujinx.Common.Configuration.OpenPakAccount.OnlineBlocked = false;
         }
 
         public static void UpdateOnlineBlock(bool serviceBlocked, bool versionMismatch, ServiceLaunchDecision decision)
         {
-            Ryujinx.Common.Configuration.NextendoAccount.OnlineBlocked =
+            Ryujinx.Common.Configuration.OpenPakAccount.OnlineBlocked =
                 serviceBlocked || versionMismatch || (decision.Managed && !decision.OnlineAllowed);
         }
 
@@ -28,7 +28,7 @@ namespace Ryujinx.Ava.Common
             if (listing == null)
                 return ServiceLaunchDecision.Unavailable;
             if (!listing.Enabled)
-                return new(true, false, false, "", "This title is currently disabled on Nextendo. You can continue offline.");
+                return new(true, false, false, "", "This title is currently disabled on OpenPak. You can continue offline.");
             ServiceVersionStatus version = listing.Evaluate(installed);
             if (version == ServiceVersionStatus.NotAccepted)
                 return new(true, false, true, string.Join(" / ", listing.Accepted), "");

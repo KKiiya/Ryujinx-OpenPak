@@ -127,8 +127,8 @@ namespace Ryujinx.Ava.Systems.Configuration
                     WindowPositionX = UI.WindowStartup.WindowPositionX,
                     WindowPositionY = UI.WindowStartup.WindowPositionY,
                     WindowMaximized = UI.WindowStartup.WindowMaximized,
-                    NextendoDashboardWidth = UI.WindowStartup.NextendoDashboardWidth,
-                    NextendoDashboardHeight = UI.WindowStartup.NextendoDashboardHeight,
+                    OpenPakDashboardWidth = UI.WindowStartup.OpenPakDashboardWidth,
+                    OpenPakDashboardHeight = UI.WindowStartup.OpenPakDashboardHeight,
                 },
                 LanguageCode = UI.LanguageCode,
                 BaseStyle = UI.BaseStyle,
@@ -217,28 +217,20 @@ namespace Ryujinx.Ava.Systems.Configuration
             Graphics.ScalingFilter.Value = ScalingFilter.Bilinear;
             Graphics.ScalingFilterLevel.Value = 80;
             System.EnablePtc.Value = true;
-            System.EnableInternetAccess.Value = true; // [Nextendo] online activé d'office (guest internet access coché par défaut)
+            System.EnableInternetAccess.Value = true;
             System.EnableFsIntegrityChecks.Value = true;
             System.FsGlobalAccessLogMode.Value = 0;
             System.AudioBackend.Value = AudioBackend.SDL3;
             System.AudioVolume.Value = 1;
             System.MemoryManagerMode.Value = MemoryManagerMode.HostMappedUnsafe;
             System.DramSize.Value = MemoryConfiguration.MemoryConfiguration4GiB;
-            // [Nextendo] Deux reglages actives d'office, parce que le jeu en ligne les exige et
-            // qu'un joueur n'a aucune raison d'aller les chercher dans les parametres.
             //
-            // MatchSystemTime : l'horloge de la console suit celle de la machine. Sans elle, elle
-            // derive, et un festival dont les phases changent a des heures precises place le joueur
-            // dans la mauvaise phase — il voit l'annonce quand les autres jouent, ou l'inverse.
             //
-            // IgnoreMissingServices : quand le jeu reclame un service que l'emulateur n'implemente
-            // pas, il continue au lieu d'abandonner. Laisse a false, il s'arrete sur des services
-            // que l'en-ligne appelle et dont l'absence n'a pourtant aucune consequence.
             System.MatchSystemTime.Value = true;
             System.IgnoreMissingServices.Value = true;
             System.IgnoreControllerApplet.Value = false;
             System.SkipUserProfilesManager.Value = false;
-            // [Nextendo beta] Hypervisor is macOS-only (Hypervisor.framework). Defaulting it to true
+            // [OpenPak beta] Hypervisor is macOS-only (Hypervisor.framework). Defaulting it to true
             // on Windows/Linux breaks the guest socket layer during online play (nn::socket::Connect
             // -> SendSyncRequest OutOfResource -> the game aborts). Use the JIT everywhere else.
             System.UseHypervisor.Value = OperatingSystem.IsMacOS();
@@ -284,8 +276,8 @@ namespace Ryujinx.Ava.Systems.Configuration
             UI.WindowStartup.WindowPositionX.Value = 0;
             UI.WindowStartup.WindowPositionY.Value = 0;
             UI.WindowStartup.WindowMaximized.Value = false;
-            UI.WindowStartup.NextendoDashboardWidth.Value = 0;
-            UI.WindowStartup.NextendoDashboardHeight.Value = 0;
+            UI.WindowStartup.OpenPakDashboardWidth.Value = 0;
+            UI.WindowStartup.OpenPakDashboardHeight.Value = 0;
             UI.PauseEmulationWhileScanningAmiibo.Value = true;
             UI.WallpaperPath.Value = string.Empty;
             Hid.EnableKeyboard.Value = false;

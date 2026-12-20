@@ -62,7 +62,7 @@ namespace Ryujinx.Ava.Systems
                 : default(Optional<string>);
 
             GameName = ColStr(row[indices.GameName]);
-            _nextendo = new(ResolveNextendo);
+            _openpak = new(ResolveOpenPak);
 
             Labels = ColStr(row[indices.Labels]).Split(';');
             Status = ColStr(row[indices.Status]).ToLower() switch
@@ -86,26 +86,26 @@ namespace Ryujinx.Ava.Systems
         public string GameName { get; }
         public Optional<string> TitleId { get; }
 
-        // [Nextendo] Online support on Nextendo Network: the built-in title table first, then
+        // [OpenPak] Online support on OpenPak: the built-in title table first, then
         // the titles of the signed service catalog (loaded once when the list opens).
-        public static System.Collections.Generic.Dictionary<string, string> NextendoCatalogVersions { get; set; }
+        public static System.Collections.Generic.Dictionary<string, string> OpenPakCatalogVersions { get; set; }
             = new(StringComparer.OrdinalIgnoreCase);
 
-        public bool IsNextendo => _nextendo.Value.Listed;
-        public string NextendoBadge => _nextendo.Value.Version.Length > 0 ? "Nextendo · v" + _nextendo.Value.Version : "Nextendo";
+        public bool IsOpenPak => _openpak.Value.Listed;
+        public string OpenPakBadge => _openpak.Value.Version.Length > 0 ? "OpenPak · v" + _openpak.Value.Version : "OpenPak";
 
-        private readonly Lazy<(bool Listed, string Version)> _nextendo;
+        private readonly Lazy<(bool Listed, string Version)> _openpak;
 
-        private (bool, string) ResolveNextendo()
+        private (bool, string) ResolveOpenPak()
         {
             if (!TitleId.HasValue)
                 return (false, string.Empty);
             string id = TitleId.Value.ToLowerInvariant();
-            string builtIn = Ryujinx.Ava.Systems.AppLibrary.ApplicationData.NextendoVersionFor(id);
-            // Built-in titles need exactly their version (ApplicationData.IsNextendoVersionOk), like catalog titles.
+            string builtIn = Ryujinx.Ava.Systems.AppLibrary.ApplicationData.OpenPakVersionFor(id);
+            // Built-in titles need exactly their version (ApplicationData.IsOpenPakVersionOk), like catalog titles.
             if (!string.IsNullOrEmpty(builtIn))
                 return (true, builtIn);
-            return NextendoCatalogVersions.TryGetValue(id, out string v) ? (true, v ?? string.Empty) : (false, string.Empty);
+            return OpenPakCatalogVersions.TryGetValue(id, out string v) ? (true, v ?? string.Empty) : (false, string.Empty);
         }
         public string[] Labels { get; }
         public LocaleKeys? Status { get; }

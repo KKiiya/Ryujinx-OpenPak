@@ -10,7 +10,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
 {
     class ISelfController : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(60)]
         // OverrideAutoSleepTimeAndDimmingTime(s32, s32, s32, s32)
         public ResultCode OverrideAutoSleepTimeAndDimmingTime(ServiceCtx context)
@@ -69,7 +69,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
         {
             Logger.Stub?.PrintStub(LogClass.ServiceAm);
 
-            // [Nextendo, HOME Menu work] A homebrew that leaves this way (Switchfin, other borealis
+            // [OpenPak, HOME Menu work] A homebrew that leaves this way (Switchfin, other borealis
             // programs) then waits for the system to end it, as a console does. Left alone it
             // waited forever and the album froze. It is ended once this reply is out, and the
             // homebrew menu comes back.
@@ -275,7 +275,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
             // that takes several MiB out of their fixed memory budget.
             bool systemApplet = context.Device.Processes.GetProcess(_pid)?.ProgramId is >= 0x0100000000001000 and <= 0x0100000000001FFF;
 
-            if (!systemApplet || System.Environment.GetEnvironmentVariable("NEXTENDO_SHARED_FB") != "1")
+            if (!systemApplet || System.Environment.GetEnvironmentVariable("OPENPAK_SHARED_FB") != "1")
             {
                 return ResultCode.NotImplemented;
             }
@@ -507,6 +507,25 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
             _recordVolumeMuted = recordVolumeMuted;
 
             return ResultCode.Success;
+        }
+
+        [CommandCmif(230)]
+        // Unknown230(u32, u32)
+        public ResultCode Unknown230(ServiceCtx context)
+        {
+            context.RequestData.ReadUInt32();
+            context.RequestData.ReadUInt32();
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(240)]
+        // Unknown240(s32)
+        public ResultCode Unknown240(ServiceCtx context)
+        {
+            int value = context.RequestData.ReadInt32();
+
+            return value <= 3 ? ResultCode.Success : ResultCode.InvalidParameters;
         }
     }
 }

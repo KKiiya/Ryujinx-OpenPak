@@ -1,6 +1,6 @@
-using System;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 
 namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService.Types
@@ -16,7 +16,7 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService.Types
 
         public IpAddressSetting(IPAddress address, IPAddress mask, IPAddress gateway)
         {
-            IsDhcpEnabled = false;
+            IsDhcpEnabled = true;
             Address = new IpV4Address(address);
             IPv4Mask = new IpV4Address(mask);
             GatewayAddress = new IpV4Address(gateway);
@@ -24,10 +24,28 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService.Types
 
         public IpAddressSetting(IPInterfaceProperties interfaceProperties, UnicastIPAddressInformation unicastIPAddressInformation)
         {
-            IsDhcpEnabled = OperatingSystem.IsMacOS() || interfaceProperties.DhcpServerAddresses.Count != 0;
+            IsDhcpEnabled = true;
             Address = new IpV4Address(unicastIPAddressInformation.Address);
             IPv4Mask = new IpV4Address(unicastIPAddressInformation.IPv4Mask);
-            GatewayAddress = (interfaceProperties.GatewayAddresses.Count == 0) ? new IpV4Address() : new IpV4Address(interfaceProperties.GatewayAddresses[0].Address);
+
+            IPAddress gateway = null;
+            foreach (GatewayIPAddressInformation entry in interfaceProperties.GatewayAddresses)
+            {
+                IPAddress candidate = entry.Address;
+
+                if (candidate.IsIPv4MappedToIPv6)
+                {
+                    candidate = candidate.MapToIPv4();
+                }
+
+                if (candidate.AddressFamily == AddressFamily.InterNetwork && !candidate.Equals(IPAddress.Any))
+                {
+                    gateway = candidate;
+                    break;
+                }
+            }
+
+            GatewayAddress = new IpV4Address(gateway);
         }
     }
 }

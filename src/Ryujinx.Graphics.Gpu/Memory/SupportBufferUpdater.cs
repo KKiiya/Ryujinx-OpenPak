@@ -1,3 +1,4 @@
+using Ryujinx.Common;
 using Ryujinx.Graphics.GAL;
 using Ryujinx.Graphics.Shader;
 using System;
@@ -11,7 +12,11 @@ namespace Ryujinx.Graphics.Gpu.Memory
     /// </summary>
     class SupportBufferUpdater : BufferUpdater
     {
+        private const int RingSize = 16 * 1024 * 1024;
+        private const int RingAlignment = 4096;
+
         private SupportBuffer _data;
+        private int _nextOffset;
 
         /// <summary>
         /// Creates a new instance of the support buffer updater.
@@ -157,12 +162,18 @@ namespace Ryujinx.Graphics.Gpu.Memory
         public void SetViewportTransformDisable(float viewportWidth, float viewportHeight, float scale, bool disableTransform)
         {
             float disableTransformF = disableTransform ? 1.0f : 0.0f;
-            if (_data.ViewportInverse.W != disableTransformF || disableTransform)
+            float x = scale * 2f / viewportWidth;
+            float y = scale * 2f / viewportHeight;
+
+            if (_data.ViewportInverse.X != x ||
+                _data.ViewportInverse.Y != y ||
+                _data.ViewportInverse.Z != 1f ||
+                _data.ViewportInverse.W != disableTransformF)
             {
                 UpdateViewportInverse(new Vector4<float>
                 {
-                    X = scale * 2f / viewportWidth,
-                    Y = scale * 2f / viewportHeight,
+                    X = x,
+                    Y = y,
                     Z = 1,
                     W = disableTransformF,
                 });
@@ -222,7 +233,35 @@ namespace Ryujinx.Graphics.Gpu.Memory
         /// </summary>
         public void Commit()
         {
-            Commit(MemoryMarshal.Cast<SupportBuffer, byte>(MemoryMarshal.CreateSpan(ref _data, 1)), SupportBuffer.Binding);
+            if (!HasPendingUpdates)
+            {
+                return;
+            }
+
+            long commitStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            int offset = BitUtils.AlignUp(_nextOffset, RingAlignment);
+
+            if (offset + SupportBuffer.RequiredSize > RingSize)
+            {
+                offset = 0;
+            }
+
+            if (Handle == BufferHandle.Null)
+            {
+                SetHandle(Renderer.CreateBuffer(RingSize, BufferAccess.HostMemory));
+            }
+
+            ReadOnlySpan<byte> data = MemoryMarshal.Cast<SupportBuffer, byte>(MemoryMarshal.CreateSpan(ref _data, 1));
+
+            Renderer.SetBufferData(Handle, offset, data);
+
+            Span<BufferAssignment> assignment = stackalloc BufferAssignment[1];
+            assignment[0] = new BufferAssignment(SupportBuffer.Binding, new BufferRange(Handle, offset, SupportBuffer.RequiredSize));
+            Renderer.Pipeline.SetUniformBuffers(assignment);
+
+            _nextOffset = offset + SupportBuffer.RequiredSize;
+            ClearPendingUpdates();
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotSupportCommit, System.Diagnostics.Stopwatch.GetTimestamp() - commitStart);
         }
     }
 }

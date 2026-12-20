@@ -1,3 +1,11 @@
+using Ryujinx.Common.Configuration;
+using Ryujinx.HLE.HOS.Kernel.Threading;
+using Ryujinx.HLE.HOS.Services.Account.Acc.AsyncContext;
+using Ryujinx.OpenPak;
+using System;
+using System.Text;
+using System.Threading.Tasks;
+
 namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 {
     class IManagerForSystemService : IpcService
@@ -15,9 +23,9 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         // CheckAvailability()
         public ResultCode CheckAvailability(ServiceCtx context)
         {
-            // A local user has no network service account (no Nextendo account linked): 2124-0200
+            // A local user has no network service account (no OpenPak account linked): 2124-0200
             // makes the HOME Menu show it as a local user ("Link Nintendo Account", "Delete User").
-            if (Ryujinx.HLE.HOS.HomeMenuStatus.Running && !IsNextendoUser())
+            if (Ryujinx.HLE.HOS.HomeMenuStatus.Running && !IsOpenPakUser())
             {
                 return (ResultCode)((200 << 9) | 124);
             }
@@ -63,116 +71,221 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         // GetNintendoAccountUserResourceCache() -> (u64 id, buffer<0x800, type 6>)
         public ResultCode GetNintendoAccountUserResourceCache(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] The Nintendo Account the user page shows in its header
-            // ("Nintendo Account (e-mail)").
-            Ryujinx.Common.Logging.Logger.Info?.Print(Ryujinx.Common.Logging.LogClass.ServiceAcc,
-                $"[acc] 136 recv {context.Request.ReceiveBuff.Count} ({(context.Request.ReceiveBuff.Count > 0 ? context.Request.ReceiveBuff[0].Size : 0):X}), recvlist {context.Request.RecvListBuff.Count} ({(context.Request.RecvListBuff.Count > 0 ? context.Request.RecvListBuff[0].Size : 0):X}), in {context.RequestData.BaseStream.Length} bytes");
-
-            if (context.Request.ReceiveBuff.Count == 0)
+            if (!IsOpenPakUser())
             {
-                return ResultCode.Success;
+                return ResultCode.NetworkServiceAccountUnavailable;
             }
 
-            ulong position = context.Request.ReceiveBuff[0].Position;
-            byte[] cache = new byte[System.Math.Min(0x800UL, context.Request.ReceiveBuff[0].Size)];
-
-            context.Memory.Write(position, cache);
-
-            // The account itself (nn::account::nas::NasUserBase) goes to the out-pointer buffer of
-            // the caller, whose descriptor the copy of the request does not hold (it ends with the
-            // raw data): it is read from the message the caller wrote. The user page shows the
-            // name at offset 1 ("Nintendo Account (...)"): there, the e-mail of the account.
-            string email = _userId.ToString().Equals(Ryujinx.Common.Configuration.NextendoAccount.ProfileUserId, System.StringComparison.OrdinalIgnoreCase)
-                ? Ryujinx.Common.Configuration.NextendoAccountLink.Email()
-                : "";
-
-            // The request also holds a map buffer: the server loop left the out-pointer one to us.
-            // It is written to the pointer buffer of the server, and declared in the reply: the
-            // kernel copies it to the buffer of the caller.
-            if (email.Length > 0 && context.Request.ServerPointerBuffer != 0)
+            if (context.Request.ReceiveBuff.Count == 0 || context.Request.ReceiveBuff[0].Size < 0x800 ||
+                context.OutputPointerBufferAddress == 0 || context.OutputPointerBufferSize < NasUserBaseSize)
             {
-                const int NasUserBaseSize = 0x270; // the caller keeps it in a 0x278-byte object, after the u64 id
-                ulong baseAddress = context.Request.ServerPointerBuffer;
-
-                context.Response.PtrBuff.Clear();
-                context.Response.PtrBuff.Add(new Ryujinx.HLE.HOS.Ipc.IpcPtrBuffDesc(baseAddress, 0, NasUserBaseSize));
-
-                byte[] user = new byte[NasUserBaseSize];
-                byte[] text = System.Text.Encoding.UTF8.GetBytes(email);
-
-                System.Array.Copy(text, 0, user, 1, System.Math.Min(text.Length, System.Math.Min(0x7F, user.Length - 2)));
-                context.Memory.Write(baseAddress, user);
+                return ResultCode.InvalidBufferSize;
             }
 
-            context.ResponseData.Write(email.Length > 0 ? Ryujinx.Common.Configuration.NextendoAccount.Pid : 0UL);
+            context.Memory.Write(context.Request.ReceiveBuff[0].Position, new byte[0x800]);
 
+            string uid = _userId.ToString();
+            string nickname = OpenPakSession.Nickname(uid);
+            if (string.IsNullOrEmpty(nickname))
+            {
+                nickname = OpenPakAccount.Username;
+            }
+
+            string screenName = OpenPakWebAccount.DisplayName;
+            if (string.IsNullOrEmpty(screenName))
+            {
+                screenName = nickname;
+            }
+
+            string email = OpenPakWebAccount.Email;
+            string birthday = OpenPakSession.Birthday(uid);
+            if (!IsUsableBirthday(birthday))
+            {
+                birthday = "2000-01-01";
+            }
+
+            string country = OpenPakCountry.Normalize(OpenPakSession.Country(uid));
+
+            byte[] user = new byte[NasUserBaseSize];
+            WriteField(user, 0x1, 0x80, screenName);
+            WriteField(user, 0x81, 0x100, email);
+            WriteField(user, 0x1a1, 0x40, nickname);
+            WriteField(user, 0x1e1, 0x10, birthday);
+            WriteField(user, 0x204, 4, country);
+            user[0x251] = user[0x252] = user[0x253] = 0b010;
+
+            ulong baseAddress = context.OutputPointerBufferAddress;
+
+            context.Memory.Write(baseAddress, user);
+            context.Response.PtrBuff.Clear();
+            context.Response.PtrBuff.Add(new Ryujinx.HLE.HOS.Ipc.IpcPtrBuffDesc(baseAddress, 0, NasUserBaseSize));
+
+            ulong accountId = OpenPakSession.NintendoAccountId(uid);
+            if (accountId == 0)
+            {
+                accountId = OpenPakAccount.Pid;
+            }
+
+            context.ResponseData.Write(accountId);
             return ResultCode.Success;
         }
 
-        // The first receive-list (C) descriptor of the request, read in the message as the caller
-        // wrote it (in its thread-local storage).
-        private static bool ClientReceiveBuffer(ServiceCtx context, out ulong address, out ulong size)
+        private const int NasUserBaseSize = 0x270;
+
+        private static bool IsUsableBirthday(string birthday)
         {
-            address = 0;
-            size = 0;
-
-            try
-            {
-                ulong tls = context.Thread.TlsAddress;
-                uint word0 = context.Memory.Read<uint>(tls);
-                uint word1 = context.Memory.Read<uint>(tls + 4);
-                uint listType = (word1 >> 10) & 0xF;
-
-                if (listType < 2)
-                {
-                    return false;
-                }
-
-                ulong offset = 8;
-
-                if ((word1 >> 31) != 0)
-                {
-                    uint handles = context.Memory.Read<uint>(tls + offset);
-
-                    offset += 4 + ((handles & 1) != 0 ? 8UL : 0UL) + (((handles >> 1) & 0xF) + ((handles >> 5) & 0xF)) * 4UL;
-                }
-
-                offset += ((word0 >> 16) & 0xF) * 8UL;                                              // X
-                offset += (((word0 >> 20) & 0xF) + ((word0 >> 24) & 0xF) + ((word0 >> 28) & 0xF)) * 12UL; // A, B, W
-                offset += (word1 & 0x3FF) * 4UL;                                                      // raw data
-
-                uint listOffset = (word1 >> 20) & 0x7FF;
-
-                if (listOffset != 0)
-                {
-                    offset = listOffset * 4UL;
-                }
-
-                ulong descriptor = context.Memory.Read<ulong>(tls + offset);
-
-                address = descriptor & 0xFFFFFFFFFFFFUL;
-                size = descriptor >> 48;
-
-                return address != 0 && size != 0;
-            }
-            catch (System.Exception)
+            if (birthday == null || birthday.Length != 10 || birthday[4] != '-' || birthday[7] != '-')
             {
                 return false;
             }
+
+            for (int index = 0; index < birthday.Length; index++)
+            {
+                if (index != 4 && index != 7 && (birthday[index] < '0' || birthday[index] > '9'))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
-        private bool IsNextendoUser()
+        private static void WriteField(byte[] destination, int offset, int size, string value)
         {
+            if (string.IsNullOrEmpty(value))
+            {
+                return;
+            }
 
-            return Ryujinx.Common.Configuration.NextendoAccount.IsLinked &&
-                string.Equals(_userId.ToString(), Ryujinx.Common.Configuration.NextendoAccount.ProfileUserId, System.StringComparison.OrdinalIgnoreCase);
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            Array.Copy(bytes, 0, destination, offset, Math.Min(bytes.Length, size - 1));
+        }
+
+        [CommandCmif(110)]
+        // GetServiceEntryRequirementCacheForLogin()
+        public ResultCode GetServiceEntryRequirementCacheForLogin(ServiceCtx context)
+        {
+            context.ResponseData.Write(new byte[0x40]);
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(111)]
+        // InvalidateServiceEntryRequirementCache()
+        public ResultCode InvalidateServiceEntryRequirementCache(ServiceCtx context)
+        {
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(113)]
+        // GetServiceEntryRequirementCacheForOnlinePlay() -> u32
+        public ResultCode GetServiceEntryRequirementCacheForOnlinePlay(ServiceCtx context)
+        {
+            if (context.RequestData.BaseStream.Length >= 8)
+            {
+                context.RequestData.ReadUInt64();
+            }
+
+            context.ResponseData.Write(0u);
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(400)]
+        // IsServiceEntryRequirementCacheRefreshRequiredForOnlinePlay() -> bool
+        public ResultCode IsServiceEntryRequirementCacheRefreshRequiredForOnlinePlay(ServiceCtx context)
+        {
+            if (context.RequestData.BaseStream.Length >= 8)
+            {
+                context.RequestData.ReadUInt64();
+            }
+
+            context.ResponseData.Write(false);
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(401)]
+        // RefreshServiceEntryRequirementCacheForOnlinePlayAsync() -> object<nn::account::detail::IAsyncContext>
+        public ResultCode RefreshServiceEntryRequirementCacheForOnlinePlayAsync(ServiceCtx context)
+        {
+            if (context.RequestData.BaseStream.Length >= 8)
+            {
+                context.RequestData.ReadUInt64();
+            }
+
+            MakeObject(context, CreateCompletedAsync(context));
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(140)]
+        // GetNetworkServiceLicenseCache()
+        public ResultCode GetNetworkServiceLicenseCache(ServiceCtx context)
+        {
+            context.ResponseData.Write(new byte[0x40]);
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(141)]
+        // RefreshNetworkServiceLicenseCacheAsync() -> object<nn::account::detail::IAsyncContext>
+        public ResultCode RefreshNetworkServiceLicenseCacheAsync(ServiceCtx context)
+        {
+            if (!IsOpenPakUser())
+            {
+                return ResultCode.NetworkServiceAccountUnavailable;
+            }
+
+            MakeObject(context, CreateCompletedAsync(context));
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(142)]
+        // RefreshNetworkServiceLicenseCacheAsyncIfSecondsElapsed(u32 seconds) -> (bool, object<nn::account::detail::IAsyncContext>)
+        public ResultCode RefreshNetworkServiceLicenseCacheAsyncIfSecondsElapsed(ServiceCtx context)
+        {
+            context.RequestData.ReadUInt32();
+
+            if (!IsOpenPakUser())
+            {
+                return ResultCode.NetworkServiceAccountUnavailable;
+            }
+
+            context.ResponseData.Write(true);
+            MakeObject(context, CreateCompletedAsync(context));
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(143)]
+        // GetNetworkServiceLicenseCacheEx() -> (u32, u32, u64)
+        public ResultCode GetNetworkServiceLicenseCacheEx(ServiceCtx context)
+        {
+            if (!IsOpenPakUser())
+            {
+                return ResultCode.NetworkServiceAccountUnavailable;
+            }
+
+            context.ResponseData.Write(1u);
+            context.ResponseData.Write(0u);
+            context.ResponseData.Write(0UL);
+            return ResultCode.Success;
+        }
+
+        private static IAsyncContext CreateCompletedAsync(ServiceCtx context)
+        {
+            KEvent asyncEvent = new(context.Device.System.KernelContext);
+            AsyncExecution asyncExecution = new(asyncEvent);
+            asyncExecution.Initialize(1000, _ => Task.CompletedTask);
+            return new IAsyncContext(asyncExecution);
+        }
+
+        private bool IsOpenPakUser()
+        {
+            return OpenPakAccount.IsLinked &&
+                string.Equals(_userId.ToString(), OpenPakAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase);
         }
 
         [CommandCmif(200)]
         // IsRegistered() -> bool
         public ResultCode IsRegistered(ServiceCtx context)
         {
-            context.ResponseData.Write(IsNextendoUser());
+            context.ResponseData.Write(IsOpenPakUser());
 
             return ResultCode.Success;
         }
@@ -181,8 +294,8 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         // RegisterAsync() -> object<nn::account::detail::IAsyncContext>
         public ResultCode RegisterAsync(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] A user just made (the initial setup, "Add User") is put on
-            // the network service: nothing to do here, done at once (a user becomes a Nextendo one
+            // [OpenPak, HOME Menu work] A user just made (the initial setup, "Add User") is put on
+            // the network service: nothing to do here, done at once (a user becomes an OpenPak one
             // by signing in to its account).
             Ryujinx.HLE.HOS.Kernel.Threading.KEvent asyncEvent = new(context.Device.System.KernelContext);
             AsyncContext.AsyncExecution asyncExecution = new(asyncEvent);
@@ -207,9 +320,9 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         // IsLinkedWithNintendoAccount() -> bool
         public ResultCode IsLinkedWithNintendoAccount(ServiceCtx context)
         {
-            // Only the user of the Nextendo account the emulator is signed in with is linked; the
+            // Only the user of the OpenPak account the emulator is signed in with is linked; the
             // others are local users.
-            context.ResponseData.Write(IsNextendoUser());
+            context.ResponseData.Write(IsOpenPakUser());
 
             return ResultCode.Success;
         }

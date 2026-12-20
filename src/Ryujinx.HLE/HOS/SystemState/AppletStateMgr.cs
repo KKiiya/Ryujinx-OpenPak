@@ -32,7 +32,7 @@ namespace Ryujinx.HLE.HOS.SystemState
             IndirectLayerHandles = new IdDictionary();
         }
 
-        // [Nextendo, HOME Menu work] Taking the foreground the way the system announces it to
+        // [OpenPak, HOME Menu work] Taking the foreground the way the system announces it to
         // an applet: "you come to the foreground" first, "your focus changed" after.
         public void TakeForeground()
         {

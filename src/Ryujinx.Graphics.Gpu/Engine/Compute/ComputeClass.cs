@@ -142,7 +142,9 @@ namespace Ryujinx.Graphics.Gpu.Engine.Compute
                 sharedMemorySize,
                 _channel.BufferManager.HasUnalignedStorageBuffers);
 
+            long computeGetStart = System.Diagnostics.Stopwatch.GetTimestamp();
             CachedShaderProgram cs = memoryManager.Physical.ShaderCache.GetComputeShader(_channel, samplerPoolMaximumId, poolState, computeState, shaderGpuVa);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotComputeGet, System.Diagnostics.Stopwatch.GetTimestamp() - computeGetStart);
 
             _context.Renderer.Pipeline.SetProgram(cs.HostProgram);
 
@@ -197,9 +199,13 @@ namespace Ryujinx.Graphics.Gpu.Engine.Compute
             _channel.TextureManager.SetComputeBindings(cs.Bindings);
 
             // Should never return false for mismatching spec state, since the shader was fetched above.
+            long computeTexStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _channel.TextureManager.CommitComputeBindings(cs.SpecializationState);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotComputeTex, System.Diagnostics.Stopwatch.GetTimestamp() - computeTexStart);
 
+            long computeBufStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _channel.BufferManager.CommitComputeBindings();
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotComputeBuf, System.Diagnostics.Stopwatch.GetTimestamp() - computeBufStart);
 
             _context.Renderer.Pipeline.DispatchCompute(qmd.CtaRasterWidth, qmd.CtaRasterHeight, qmd.CtaRasterDepth);
 

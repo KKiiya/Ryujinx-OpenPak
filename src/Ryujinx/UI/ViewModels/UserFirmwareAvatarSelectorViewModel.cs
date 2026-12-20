@@ -81,7 +81,6 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
         }
 
-        // [Nextendo] Expose the firmware avatars (PNG bytes) for the Settings → Nextendo
         // profile-picture picker. Preloads on first use.
         public static IReadOnlyDictionary<string, byte[]> GetAvatars(ContentManager contentManager, VirtualFileSystem virtualFileSystem)
         {
@@ -135,15 +134,9 @@ namespace Ryujinx.Ava.UI.ViewModels
                 }
             }
 
-            // [Nextendo] Une fois les avatars firmware decodes, on les exporte sur le
-            // disque pour pouvoir les deposer dans la galerie de photo de profil du site.
             ExportAvatarsToDisk();
         }
 
-        // [Nextendo] Ecrit les avatars firmware deja decodes (PNG 256x256, alpha droit,
-        // pretes a l'emploi) dans <DonneesRyujinx>/nextendo_avatars/ + un manifest.json.
-        // Aucune cle / aucun outil externe : Ryujinx a deja tout decode. Se declenche des
-        // que le selecteur d'avatar firmware (ou le picker de photo Nextendo) est ouvert.
         public static string ExportAvatarsToDisk()
         {
             if (_avatarStore.Count == 0)
@@ -151,7 +144,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                 return null;
             }
 
-            string outDir = System.IO.Path.Combine(AppDataManager.BaseDirPath, "nextendo_avatars");
+            string outDir = System.IO.Path.Combine(AppDataManager.BaseDirPath, "openpak_avatars");
             Directory.CreateDirectory(outDir);
 
             List<string> names = new();
@@ -167,7 +160,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             File.WriteAllText(System.IO.Path.Combine(outDir, "manifest.json"),
                 "{\n  \"avatars\": [\n    " + string.Join(",\n    ", names) + "\n  ]\n}\n");
 
-            Logger.Info?.Print(LogClass.Application, $"[Nextendo] {i} avatars firmware exportes -> {outDir}");
+            Logger.Info?.Print(LogClass.Application, $"[OpenPak] {i} avatars firmware exportes -> {outDir}");
 
             return outDir;
         }

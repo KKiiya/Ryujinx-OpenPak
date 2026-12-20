@@ -112,6 +112,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         {
             if (_ubFollowUpAddress != 0)
             {
+                long flushStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 MemoryManager memoryManager = _channel.MemoryManager;
 
                 Span<byte> data = MemoryMarshal.Cast<int, byte>(_ubData.AsSpan(0, (int)(_ubByteCount / 4)));
@@ -123,6 +124,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
 
                 _ubFollowUpAddress = 0;
                 _ubIndex = 0;
+                Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotFlushUbo, System.Diagnostics.Stopwatch.GetTimestamp() - flushStart);
             }
         }
 

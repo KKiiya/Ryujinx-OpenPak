@@ -12,7 +12,7 @@ namespace Ryujinx.Horizon.Ovln.Ipc
         {
             sender = new Sender();
 
-            Logger.Info?.Print(LogClass.Service, "[Nextendo] ovln:snd OpenSender -> ISender (notifications ignorees)");
+            Logger.Info?.Print(LogClass.Service, "[OpenPak] ovln:snd OpenSender -> ISender (notifications ignorees)");
 
             return Result.Success;
         }

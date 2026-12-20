@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using Gommon;
 using LibHac.Common;
 using LibHac.Ns;
+using Ryujinx.Ava.Common;
 using Ryujinx.Ava.Common.Locale;
 using Ryujinx.Ava.Systems.AppLibrary;
 using Ryujinx.Ava.Systems.Configuration;
@@ -21,6 +22,8 @@ using System.Text.Json;
 using System.Text;
 using Ryujinx.Common;
 using Ryujinx.Common.Configuration;
+using Ryujinx.Common.Logging;
+using Ryujinx.OpenPak;
 using Ryujinx.Common.Helper;
 using Ryujinx.Common.Utilities;
 using Ryujinx.HLE.HOS.Services.Nfc.AmiiboDecryption;
@@ -51,8 +54,8 @@ namespace Ryujinx.Ava.UI.Views.Main
             RestartEmulationMenuItem.Command = Commands.Create(() => ViewModel.RestartEmulation());
             XCITrimmerMenuItem.Command = Commands.Create(XciTrimmerView.Show);
             HomeMenuMenuItem.Command = Commands.Create(() => Window?.LaunchHomeMenu());
-            // [Nextendo, diagnostics] Where every thread of the console is, written to the log.
-            NextendoDiagnosticMenuItem.Command = Commands.Create(() =>
+            // [OpenPak, diagnostics] Where every thread of the console is, written to the log.
+            OpenPakDiagnosticMenuItem.Command = Commands.Create(() =>
             {
                 // the device read here (the interface's thread), the threads written elsewhere
                 var device = ViewModel.AppHost?.Device;
@@ -62,32 +65,30 @@ namespace Ryujinx.Ava.UI.Views.Main
                     System.Threading.Tasks.Task.Run(device.DumpGuestThreads);
                 }
             });
-            NextendoLoginMenuItem.Command = Commands.Create(OpenNextendoAccount);
-            NextendoHomeMenuSettingsMenuItem.Command = Commands.Create(NextendoHomeMenuWindow.Open);
-            // Avec plusieurs comptes Nextendo, on demande d'abord lequel (comme une console).
-            NextendoFriendsMenuItem.Command = Commands.Create(async () =>
+            OpenPakLoginMenuItem.Command = Commands.Create(OpenOpenPakAccount);
+            OpenPakHomeMenuSettingsMenuItem.Command = Commands.Create(OpenPakHomeMenuWindow.Open);
+            OpenPakFriendsMenuItem.Command = Commands.Create(async () =>
             {
-                if (await NextendoAccountPicker.EnsureChosen(Window))
+                if (await OpenPakAccountPicker.EnsureChosen(Window))
                 {
-                    NextendoFriendsWindow.Open();
+                    OpenPakFriendsWindow.Open();
                 }
             });
-            // Deux entrees, une seule fenetre : elle s ouvre sur l onglet demande.
-            NextendoLobbyMenuItem.Command = Commands.Create(async () =>
+            OpenPakLobbyMenuItem.Command = Commands.Create(async () =>
             {
-                if (await NextendoAccountPicker.EnsureChosen(Window))
+                if (await OpenPakAccountPicker.EnsureChosen(Window))
                 {
-                    NextendoLobbyWindow.Open(0);
+                    OpenPakLobbyWindow.Open(0);
                 }
             });
-            NextendoRecentMenuItem.Command = Commands.Create(async () =>
+            OpenPakRecentMenuItem.Command = Commands.Create(async () =>
             {
-                if (await NextendoAccountPicker.EnsureChosen(Window))
+                if (await OpenPakAccountPicker.EnsureChosen(Window))
                 {
-                    NextendoLobbyWindow.Open(1);
+                    OpenPakLobbyWindow.Open(1);
                 }
             });
-            NextendoReportMenuItem.Command = Commands.Create(() => NextendoReportWindow.Open());
+            OpenPakReportMenuItem.Command = Commands.Create(() => OpenPakReportWindow.Open());
             AboutWindowMenuItem.Command = Commands.Create(AboutView.Show);
             CompatibilityListMenuItem.Command = Commands.Create(() => CompatibilityListWindow.Show());
             LdnGameListMenuItem.Command = Commands.Create(() => LdnGamesListWindow.Show());
@@ -97,9 +98,9 @@ namespace Ryujinx.Ava.UI.Views.Main
             FaqMenuItem.Command =
                 SetupGuideMenuItem.Command =
                     LdnGuideMenuItem.Command =
-                        NextendoWikiMenuItem.Command =
-                            NextendoWebsiteMenuItem.Command =
-                                NextendoDiscordMenuItem.Command = Commands.Create<string>(OpenHelper.OpenUrl);
+                        OpenPakWikiMenuItem.Command =
+                            OpenPakWebsiteMenuItem.Command =
+                                OpenPakDiscordMenuItem.Command = Commands.Create<string>(OpenHelper.OpenUrl);
 
             WindowSize720PMenuItem.Command =
                 WindowSize1080PMenuItem.Command =
@@ -250,72 +251,45 @@ namespace Ryujinx.Ava.UI.Views.Main
             });
         }
 
-        // [Nextendo beta] Creates a no-account GUEST online profile: mints the identity on the
+        // [OpenPak beta] Creates a no-account GUEST online profile: mints the identity on the
         // server (a real persistent PID so online/friends/sync work) and creates/binds the local
         // Ryujinx profile so the player visibly plays as that profile. Shared by the first-run
-        // wizard and the Settings ▸ Nextendo page. Returns (ok, errorMessage).
-        private static bool _creatingGuest;
-
         public static async Task<(bool ok, string message)> CreateGuestProfileAsync(string nickname)
         {
-            // Serialize creation so a double-click can't mint two server-side guest identities
-            // (the second Save would orphan the first PID). Clicks are on the UI thread.
-            if (_creatingGuest)
+            (bool ok, string error) = await Ryujinx.Ava.UI.Windows.OpenPakAccountDialog.ShowSignInAsync();
+            if (!ok)
             {
-                return (false, "");
+                return (false, error);
             }
 
-            _creatingGuest = true;
             try
             {
-                (bool ok, string err) = await Ryujinx.Ava.Common.NextendoApi.CreateGuestAsync(nickname);
-                if (!ok)
-                {
-                    return (false, err);
-                }
-
-                try
-                {
-                    // reuseActiveProfile: rename the active local profile to the pseudo (so the
-                    // Profile Manager + in-game show the guest identity, not the default "RyuPlayer").
-                    await ApplyNextendoIdentity(
-                        RyujinxApp.MainWindow?.AccountManager,
-                        RyujinxApp.MainWindow?.ViewModel?.LibHacHorizonManager?.RyujinxClient,
-                        NextendoAccount.Username,
-                        NextendoAccount.NexToken,
-                        reuseActiveProfile: true);
-                }
-                catch (Exception ex)
-                {
-                    // Identity is minted and saved; binding the local Ryujinx profile is best-effort.
-                    Ryujinx.Common.Logging.Logger.Warning?.Print(
-                        Ryujinx.Common.Logging.LogClass.Application,
-                        $"[Nextendo] guest local profile bind failed: {ex.Message}");
-                }
-
-                // The guest is now a linked profile — clear any stale online block so it can play
-                // online in THIS session without a restart (the launch gate also re-evaluates).
-                NextendoAccount.OnlineBlocked = false;
-
-                return (true, "");
+                await ApplyOpenPakIdentity(
+                    RyujinxApp.MainWindow?.AccountManager,
+                    RyujinxApp.MainWindow?.ViewModel?.LibHacHorizonManager?.RyujinxClient,
+                    OpenPakAccount.Username,
+                    OpenPakAccount.NexToken,
+                    reuseActiveProfile: true);
             }
-            finally
+            catch (Exception ex)
             {
-                _creatingGuest = false;
+                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] local profile bind failed: {ex.Message}");
             }
+
+            OpenPakAccount.OnlineBlocked = false;
+            return (true, "");
         }
 
-        // [Nextendo] Startup heal for accounts linked WITHOUT a bound local profile. Earlier
+        // [OpenPak] Startup heal for accounts linked WITHOUT a bound local profile. Earlier
         // OAuth logins saved the account but never bound/renamed a Ryujinx profile, so the
-        // Switch profile kept its LOCAL name/picture — and the in-game name (read from that
-        // profile by ProfileServer) stopped matching the Nextendo identity, which let an
+        // profile by ProfileServer) stopped matching the OpenPak identity, which let an
         // in-game pseudo diverge from the account. Called once at startup: if a link exists
         // but no local profile carries the account pseudo, apply the identity to the ACTIVE
         // profile (rename + avatar + Mii + "N" badge), preserving its save data. No-op when
         // nothing is linked or a matching profile is already bound.
-        internal static async Task HealNextendoProfileAsync()
+        internal static async Task HealOpenPakProfileAsync()
         {
-            if (!NextendoAccount.IsLinked)
+            if (!OpenPakAccount.IsLinked)
             {
                 return;
             }
@@ -329,84 +303,51 @@ namespace Ryujinx.Ava.UI.Views.Main
             try
             {
                 Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile bound = FindBoundProfile(am);
-                if (bound != null && string.Equals(bound.Name, NextendoAccount.Username, StringComparison.Ordinal))
+                if (bound != null && string.Equals(bound.Name, OpenPakAccount.Username, StringComparison.Ordinal))
                 {
                     return; // already bound to a profile that carries the account pseudo
                 }
 
-                await ApplyNextendoIdentity(
+                await ApplyOpenPakIdentity(
                     am,
                     RyujinxApp.MainWindow?.ViewModel?.LibHacHorizonManager?.RyujinxClient,
-                    NextendoAccount.Username,
-                    NextendoAccount.NexToken,
+                    OpenPakAccount.Username,
+                    OpenPakAccount.NexToken,
                     reuseActiveProfile: true);
             }
             catch (Exception ex)
             {
                 Ryujinx.Common.Logging.Logger.Warning?.Print(
                     Ryujinx.Common.Logging.LogClass.Application,
-                    $"[Nextendo] startup profile heal failed: {ex.Message}");
+                    $"[OpenPak] startup profile heal failed: {ex.Message}");
             }
         }
 
-        // ApplyNextendoIdentity ensures a dedicated Ryujinx user-profile exists for the
-        // Nextendo account: created on first login (account pseudo + a random avatar, or
+        // ApplyOpenPakIdentity ensures a dedicated Ryujinx user-profile exists for the
+        // OpenPak account: created on first login (account pseudo + a random avatar, or
         // the profile saved on the account), reused afterwards, and set as the default /
-        // current user — so launching Ryujinx shows your Nextendo identity — in this model:
         // the account is authoritative, so a profile saved on it is restored here.
-        private static async Task<string> ApplyNextendoIdentity(Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager am, LibHac.HorizonClient client, string username, string sessionToken, bool reuseActiveProfile = false)
+        private static async Task<string> ApplyOpenPakIdentity(Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager am, LibHac.HorizonClient client, string username, string sessionToken, bool reuseActiveProfile = false)
         {
             if (am == null)
+            {
                 return "";
-
-            // 1. Pull the identity stored on the account (name + avatar + Mii), if any.
-            string srvName = "", srvImage = "", srvMii = "";
-            if (!string.IsNullOrEmpty(sessionToken))
-            {
-                try
-                {
-                    using HttpClient http = new() { Timeout = TimeSpan.FromSeconds(12) };
-                    http.DefaultRequestHeaders.Add("Authorization", "Bearer " + sessionToken);
-                    HttpResponseMessage resp = await http.GetAsync(NextendoBaseUrl() + "/api/profile");
-                    using JsonDocument doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-                    if (doc.RootElement.TryGetProperty("profile", out JsonElement prof) && prof.ValueKind == JsonValueKind.Object)
-                    {
-                        srvName = prof.TryGetProperty("name", out JsonElement n) ? (n.GetString() ?? "") : "";
-                        srvImage = prof.TryGetProperty("image", out JsonElement im) ? (im.GetString() ?? "") : "";
-                        srvMii = prof.TryGetProperty("mii", out JsonElement mi) ? (mi.GetString() ?? "") : "";
-                    }
-                }
-                catch { /* offline or no profile yet — fall back to creating one */ }
             }
 
-            // [Nextendo] Le pseudo du COMPTE (username) est l'unique source de vérité du nom
-            // affiché, en jeu comme sur le site. On n'utilise plus Profile.Name (qui pouvait
-            // diverger du pseudo) ; srvName n'est gardé que pour le backfill ci-dessous.
-            string name = string.IsNullOrEmpty(username) ? "Nextendo" : username;
-
-            byte[] image = null;
-            if (!string.IsNullOrEmpty(srvImage))
+            var profileInfo = await Ryujinx.Ava.Common.OpenPakApi.GetProfileSyncAsync();
+            string name = !string.IsNullOrEmpty(username) ? username : profileInfo.name;
+            if (string.IsNullOrEmpty(name))
             {
-                try { image = Convert.FromBase64String(srvImage); } catch { image = null; }
+                name = "OpenPak";
             }
-            image ??= GenerateRandomAvatar(name);
 
-            // The account's Mii: use the one stored on the account, or generate a fresh
-            // Mii on first login (it is then saved up to the account below).
-            byte[] miiBytes = null;
-            if (!string.IsNullOrEmpty(srvMii))
-            {
-                try { miiBytes = Convert.FromBase64String(srvMii); } catch { miiBytes = null; }
-            }
-            miiBytes ??= Ryujinx.HLE.HOS.Services.Mii.NextendoMiiSync.CreateMii();
+            byte[] image = profileInfo.image is { Length: > 0 } ? profileInfo.image : GenerateRandomAvatar(name);
 
-            // 2. Find the Ryujinx profile bound to this account. For guests (reuseActiveProfile),
-            //    RENAME the currently-active local profile instead of spawning a duplicate, so the
-            //    Profile Manager + in-game identity become the chosen pseudo (e.g. "RyuPlayer" -> "Player").
+            byte[] miiBytes = Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.CreateMii();
+
             Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile bound = FindBoundProfile(am);
-            // (never the profile of another connected Nextendo account: it would be renamed away)
             if (bound == null && reuseActiveProfile && am.LastOpenedUser != null &&
-                !NextendoAccount.BelongsToOtherAccount(am.LastOpenedUser.UserId.ToString()))
+                !OpenPakAccount.BelongsToOtherAccount(am.LastOpenedUser.UserId.ToString()))
             {
                 bound = am.LastOpenedUser;
             }
@@ -418,67 +359,55 @@ namespace Ryujinx.Ava.UI.Views.Main
                 uid = bound.UserId;
                 am.SetUserName(uid, name);
                 am.SetUserImage(uid, image);
-                NextendoAccount.SetProfileUserId(uid.ToString()); // bind (idempotent if already bound)
             }
             else
             {
                 uid = new Ryujinx.HLE.HOS.Services.Account.Acc.UserId(Guid.NewGuid().ToString().Replace("-", string.Empty));
                 am.AddUser(name, image, uid);
-                NextendoAccount.SetProfileUserId(uid.ToString());
                 created = true;
             }
 
-            // 3. Make it the default / current user (persists to Profiles.json).
             am.OpenUser(uid);
 
-            // 4. Inject the account's Mii into the local Mii database, and remember it
-            //    locally so it can be removed again on logout.
             bool miiOk = false;
             if (client != null && miiBytes != null)
             {
                 try
                 {
-                    miiOk = Ryujinx.HLE.HOS.Services.Mii.NextendoMiiSync.InjectMii(client, miiBytes);
+                    miiOk = Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.InjectMii(client, miiBytes);
                     if (miiOk)
                     {
-                        NextendoAccount.SetMiiData(Convert.ToBase64String(miiBytes));
+                        OpenPakAccount.SetMiiData(Convert.ToBase64String(miiBytes));
                     }
                 }
-                catch { /* best effort */ }
-            }
-
-            // 5. Save anything the account was missing (name / avatar / Mii) back up to it.
-            bool needPush = string.IsNullOrEmpty(srvName) || string.IsNullOrEmpty(srvImage) || string.IsNullOrEmpty(srvMii);
-            if (needPush && !string.IsNullOrEmpty(sessionToken))
-            {
-                try
+                catch
                 {
-                    string miiB64 = miiBytes != null ? Convert.ToBase64String(miiBytes) : "";
-                    using HttpClient http = new() { Timeout = TimeSpan.FromSeconds(12) };
-                    http.DefaultRequestHeaders.Add("Authorization", "Bearer " + sessionToken);
-                    string putPayload = $"{{\"name\":{JsonSerializer.Serialize(name)},\"image\":{JsonSerializer.Serialize(Convert.ToBase64String(image))},\"mii\":{JsonSerializer.Serialize(miiB64)}}}";
-                    using StringContent putBody = new(putPayload, Encoding.UTF8, "application/json");
-                    await http.PutAsync(NextendoBaseUrl() + "/api/profile", putBody);
                 }
-                catch { /* best effort */ }
             }
 
-            string miiMsg = miiOk ? "\n" + LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ApplyIdentityMiiSyncedMessage] : "";
+            string uidText = uid.ToString();
+            if (!string.Equals(OpenPakAccount.ProfileUserId, uidText, StringComparison.OrdinalIgnoreCase) ||
+                !Ryujinx.OpenPak.OpenPakSession.Linked(uidText))
+            {
+                (bool linked, string linkError) = await Ryujinx.Ava.Common.OpenPakApi.LinkProfileAsync(uidText);
+                if (!linked)
+                {
+                    Logger.Warning?.Print(LogClass.Application, $"[OpenPak] profile link failed: {linkError}");
+                }
+            }
+
+            string miiMsg = miiOk ? "\n" + LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ApplyIdentityMiiSyncedMessage] : "";
             return ("\n" + (created
-                ? LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_Nextendo_ApplyIdentityProfileCreatedFormat, name)
-                : LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_Nextendo_ApplyIdentityProfileSyncedFormat, name))) + miiMsg;
+                ? LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_ApplyIdentityProfileCreatedFormat, name)
+                : LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_ApplyIdentityProfileSyncedFormat, name))) + miiMsg;
         }
 
-        private static string NextendoBaseUrl()
+        private static string OpenPakBaseUrl()
         {
-            // [Nextendo] Une seule decision, dans NextendoEndpoint : c'est elle qui choisit qui
-            // recoit le jeton du compte. Cette logique etait dupliquee ici et acceptait
-            // n'importe quelle valeur de NEXTENDO_API.
-            return NextendoEndpoint.BaseUrl();
+            return Ryujinx.Ava.Common.OpenPakApi.SiteUrl();
         }
 
         // GenerateRandomAvatar builds a pleasant random profile picture (a diagonal
-        // colour gradient + a soft "head" highlight) as 256×256 JPEG bytes — fully
         // self-contained (no firmware needed). SkiaSharp ships with Ryujinx.
         private static byte[] GenerateRandomAvatar(string name)
         {
@@ -514,7 +443,7 @@ namespace Ryujinx.Ava.UI.Views.Main
 
         private static Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile FindBoundProfile(Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager am)
         {
-            string stored = NextendoAccount.ProfileUserId;
+            string stored = OpenPakAccount.ProfileUserId;
             if (string.IsNullOrEmpty(stored))
                 return null;
 
@@ -526,38 +455,36 @@ namespace Ryujinx.Ava.UI.Views.Main
             return null;
         }
 
-        // [Nextendo] "Connexion Nextendo Network": log into a Nextendo account via the
-        // account service, store it (NextendoAccount), so the next game launch presents
+        // [OpenPak] "OpenPak sign-in": log into an OpenPak account via the
+        // account service, store it (OpenPakAccount), so the next game launch presents
         // this account's persistent PID to the private NEX server (= play online as you).
-        // Entry point for the "Compte Nextendo Network" menu item: shows the account
         // settings panel when linked, or the login dialog when not.
-        public async Task OpenNextendoAccount()
+        public async Task OpenOpenPakAccount()
         {
-            if (NextendoAccount.IsLinked)
+            if (OpenPakAccount.IsLinked)
             {
-                // Plusieurs comptes : on choisit d'abord lequel (ou d'en ajouter un).
-                if (NextendoAccount.Count > 1)
+                if (OpenPakAccount.Count > 1)
                 {
-                    ulong? chosen = await NextendoAccountPicker.Pick(Window, allowAdd: true);
+                    ulong? chosen = await OpenPakAccountPicker.Pick(Window, allowAdd: true);
 
                     if (chosen == null)
                     {
                         return;
                     }
 
-                    if (chosen != NextendoAccountPicker.AddAccount)
+                    if (chosen != OpenPakAccountPicker.AddAccount)
                     {
                         await AccountPanelThen();
                         return;
                     }
                 }
-                else if (await ShowNextendoAccountPanel() != PanelNext.Add)
+                else if (await ShowOpenPakAccountPanel() != PanelNext.Add)
                 {
                     return;
                 }
             }
 
-            await SignInNextendoAccount();
+            await SignInOpenPakAccount();
         }
 
         // What the account panel asks for once it closes.
@@ -565,92 +492,57 @@ namespace Ryujinx.Ava.UI.Views.Main
 
         private async Task AccountPanelThen()
         {
-            switch (await ShowNextendoAccountPanel())
+            switch (await ShowOpenPakAccountPanel())
             {
                 case PanelNext.Add:
-                    await SignInNextendoAccount();
+                    await SignInOpenPakAccount();
                     break;
                 case PanelNext.Switch:
-                    await OpenNextendoAccount();
+                    await OpenOpenPakAccount();
                     break;
             }
         }
 
-        // Browser sign-in of a Nextendo account. With an account already here, the new one is
-        // ADDED (the site's consent page has "Not you? Switch account"); signing in again with an
-        // account already here just refreshes it.
-        private async Task SignInNextendoAccount()
+        // OpenPak website account sign-in and profile binding.
+        private async Task SignInOpenPakAccount()
         {
-
-            // [Nextendo] Sign in through the browser (OAuth loopback + PKCE) — the emulator never
-            // handles the e-mail/password. Opens nextendo.network, waits for the loopback callback,
-            // then links the account. Password login on /api/login stays website-only (Turnstile).
-            Task<(bool ok, string error)> signIn = Ryujinx.Ava.Common.NextendoApi.SignInWithBrowserAsync();
-
-            // Tell the user where the flow went: a page just opened in their browser, and that is
-            // where they finish — without this popup people just see the emulator "do nothing".
-            ContentDialog waiting = new()
+            (bool ok, string error) = await Ryujinx.Ava.UI.Windows.OpenPakAccountDialog.ShowSignInAsync();
+            if (!ok)
             {
-                Title = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogTitle],
-                Content = new TextBlock
+                if (!string.IsNullOrEmpty(error) && error != "cancelled")
                 {
-                    Text = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_OAuthBrowserOpened],
-                    TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                    MaxWidth = 360,
-                },
-                CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_DialogCloseButton],
-            };
-            // Close the waiting popup automatically once the browser flow finishes.
-            _ = signIn.ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(waiting.Hide), TaskScheduler.Default);
-            await ContentDialogHelper.ShowAsync(waiting);
-
-            if (!signIn.IsCompleted)
-            {
-                return; // user closed the popup before finishing in the browser
-            }
-
-            (bool ok, string error) = await signIn;
-            if (ok)
-            {
-                // [Nextendo] Bind the account to a local Ryujinx profile: rename/create the
-                // profile with the account pseudo + avatar + Mii and mark it Nextendo-linked
-                // (the "N" badge). The OAuth login only saved the account; without this the
-                // Switch profile kept its LOCAL name/picture, so the in-game name (read from
-                // the profile by ProfileServer) no longer matched the Nextendo identity —
-                // which is exactly what let an in-game pseudo diverge from the account.
-                // Mirrors the guest path + the old password dialog (reuseActiveProfile: false
-                // => a dedicated profile for the account).
-                try
-                {
-                    await ApplyNextendoIdentity(
-                        Window?.AccountManager,
-                        ViewModel?.LibHacHorizonManager?.RyujinxClient,
-                        NextendoAccount.Username,
-                        NextendoAccount.NexToken);
-                }
-                catch (Exception ex)
-                {
-                    Ryujinx.Common.Logging.Logger.Warning?.Print(
-                        Ryujinx.Common.Logging.LogClass.Application,
-                        $"[Nextendo] account profile bind failed: {ex.Message}");
+                    await ContentDialogHelper.CreateErrorDialog(error);
                 }
 
-                await AccountPanelThen();
+                return;
             }
-            else if (!string.IsNullOrEmpty(error))
+
+            try
             {
-                await ContentDialogHelper.CreateErrorDialog(error);
+                string idMsg = await ApplyOpenPakIdentity(
+                    Window?.AccountManager,
+                    ViewModel?.LibHacHorizonManager?.RyujinxClient,
+                    OpenPakAccount.Username,
+                    OpenPakAccount.NexToken,
+                    reuseActiveProfile: true);
+
+                Logger.Info?.Print(LogClass.Application, $"[OpenPak] account signed in{idMsg}");
             }
+            catch (Exception ex)
+            {
+                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] account profile bind failed: {ex.Message}");
+            }
+
+            await AccountPanelThen();
         }
 
-        // Settings panel shown when a Nextendo account is already linked.
-        private async Task<PanelNext> ShowNextendoAccountPanel()
+        // Settings panel shown when an OpenPak account is already linked.
+        private async Task<PanelNext> ShowOpenPakAccountPanel()
         {
             PanelNext next = PanelNext.None;
 
-            // Profile photo — the same picture the website and your friends see of you.
             byte[] avatar = null;
-            try { (_, avatar) = await Ryujinx.Ava.Common.NextendoApi.GetProfileSyncAsync(); } catch { /* cosmetic */ }
+            try { (_, avatar) = await Ryujinx.Ava.Common.OpenPakApi.GetProfileSyncAsync(); } catch { /* cosmetic */ }
 
             TextBlock status = new() { Text = "", TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 360, IsVisible = false };
 
@@ -660,25 +552,24 @@ namespace Ryujinx.Ava.UI.Views.Main
                 MinWidth = 360,
                 Children =
                 {
-                    new TextBlock { Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_Nextendo_AccountPanelConnectedAsFormat, NextendoAccount.Username), FontWeight = Avalonia.Media.FontWeight.Bold, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                    new TextBlock { Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_Nextendo_AccountPanelFriendCodeFormat, NextendoAccount.FriendCode), TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                    new TextBlock { Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_Nextendo_AccountPanelNetworkIdFormat, NextendoAccount.Pid), Foreground = Avalonia.Media.Brushes.Gray, FontSize = 12 },
-                    MakeOpenSiteButton(LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_AccountPanelOpenAccountButton], "/dashboard"),
+                    new TextBlock { Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_AccountPanelConnectedAsFormat, OpenPakAccount.Username), FontWeight = Avalonia.Media.FontWeight.Bold, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                    new TextBlock { Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_AccountPanelFriendCodeFormat, OpenPakAccount.FriendCode), TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                    new TextBlock { Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_AccountPanelNetworkIdFormat, OpenPakAccount.Pid), Foreground = Avalonia.Media.Brushes.Gray, FontSize = 12 },
+                    MakeOpenSiteButton(LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_AccountPanelOpenAccountButton], "/account"),
                     status,
                 },
             };
 
             ContentDialog dialog = null;
 
-            // Plusieurs comptes Nextendo dans un emulateur : en ajouter un, ou passer a un autre.
             StackPanel accounts = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
-            Button addAccount = new() { Content = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_AccountPickerAdd] };
+            Button addAccount = new() { Content = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_AccountPickerAdd] };
             addAccount.Click += (_, _) => { next = PanelNext.Add; dialog?.Hide(); };
             accounts.Children.Add(addAccount);
 
-            if (NextendoAccount.Count > 1)
+            if (OpenPakAccount.Count > 1)
             {
-                Button switchAccount = new() { Content = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_AccountPanelSwitchAccount] };
+                Button switchAccount = new() { Content = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_AccountPanelSwitchAccount] };
                 switchAccount.Click += (_, _) => { next = PanelNext.Switch; dialog?.Hide(); };
                 accounts.Children.Add(switchAccount);
             }
@@ -704,10 +595,10 @@ namespace Ryujinx.Ava.UI.Views.Main
 
             dialog = new()
             {
-                Title = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_AccountPanelDialogTitle],
+                Title = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_AccountPanelDialogTitle],
                 Content = panel,
-                PrimaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_DialogCloseButton],
-                SecondaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_DialogSignOutButton],
+                PrimaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_DialogCloseButton],
+                SecondaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_DialogSignOutButton],
                 DefaultButton = ContentDialogButton.Primary,
             };
 
@@ -717,7 +608,7 @@ namespace Ryujinx.Ava.UI.Views.Main
             {
                 args.Cancel = true;
 
-                // Remove the Nextendo-created profile (its data lives on the account and
+                // Remove the OpenPak-created profile (its data lives on the account and
                 // is re-downloaded on the next login). Never touch the default profile.
                 try
                 {
@@ -737,18 +628,18 @@ namespace Ryujinx.Ava.UI.Views.Main
                 try
                 {
                     var client = ViewModel?.LibHacHorizonManager?.RyujinxClient;
-                    string miiB64 = NextendoAccount.MiiData;
+                    string miiB64 = OpenPakAccount.MiiData;
                     if (client != null && !string.IsNullOrEmpty(miiB64))
                     {
-                        Ryujinx.HLE.HOS.Services.Mii.NextendoMiiSync.RemoveMii(client, Convert.FromBase64String(miiB64));
+                        Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.RemoveMii(client, Convert.FromBase64String(miiB64));
                     }
                 }
                 catch { /* best effort */ }
 
-                NextendoAccount.Clear();
+                OpenPakAccount.Clear();
                 status.IsVisible = true;
                 status.Foreground = Avalonia.Media.Brushes.LightGreen;
-                status.Text = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_AccountSignedOutMessage];
+                status.Text = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_AccountSignedOutMessage];
                 sender.IsSecondaryButtonEnabled = false;
             };
 
@@ -757,10 +648,10 @@ namespace Ryujinx.Ava.UI.Views.Main
             return next;
         }
 
-        // Login dialog shown when no Nextendo account is linked.
-        private async Task ShowNextendoLoginDialog()
+        // Login dialog shown when no OpenPak account is linked.
+        private async Task ShowOpenPakLoginDialog()
         {
-            TextBox loginBox = new() { Watermark = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogUsernameOrEmailWatermark], Width = 320 };
+            TextBox loginBox = new() { Watermark = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogUsernameOrEmailWatermark], Width = 320 };
             Control passRow = MakePasswordRow(out TextBox passBox);
             StackPanel panel = new()
             {
@@ -768,10 +659,10 @@ namespace Ryujinx.Ava.UI.Views.Main
                 MinWidth = 340,
                 Children =
                 {
-                    new TextBlock { Text = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogInstructions], TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 360 },
+                    new TextBlock { Text = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogInstructions], TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 360 },
                     loginBox,
                     passRow,
-                    MakeOpenSiteButton(LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogCreateAccountButton], "/register"),
+                    MakeOpenSiteButton(LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogCreateAccountButton], "/register"),
                 },
             };
 
@@ -786,16 +677,15 @@ namespace Ryujinx.Ava.UI.Views.Main
 
             ContentDialog dialog = new()
             {
-                Title = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogTitle],
+                Title = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogTitle],
                 Content = panel,
-                PrimaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogSignInButton],
-                CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogCloseButton],
+                PrimaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogSignInButton],
+                CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogCloseButton],
                 DefaultButton = ContentDialogButton.Primary,
             };
 
             // Log in on the primary button WITHOUT closing, showing the result INLINE.
             // (A second ContentDialog opened after this one closes does not render
-            // reliably — that was the "no confirmation/no error" bug.) The deferral
             // keeps the dialog open during the async login.
             dialog.PrimaryButtonClick += async (sender, args) =>
             {
@@ -804,21 +694,21 @@ namespace Ryujinx.Ava.UI.Views.Main
 
                 status.IsVisible = true;
                 status.Foreground = Avalonia.Media.Brushes.Gray;
-                status.Text = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogConnecting];
+                status.Text = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogConnecting];
 
                 try
                 {
                     (bool ok, string name, string friendCode, string sessionToken, string error) =
-                        await NextendoApiLogin(loginBox.Text?.Trim() ?? "", passBox.Text ?? "");
+                        await OpenPakApiLogin(loginBox.Text?.Trim() ?? "", passBox.Text ?? "");
 
                     if (ok)
                     {
                         string idMsg = "";
-                        try { idMsg = await ApplyNextendoIdentity(Window?.AccountManager, ViewModel?.LibHacHorizonManager?.RyujinxClient, name, sessionToken); }
-                        catch (Exception ex) { idMsg = " (profil : " + ex.Message + ")"; }
+                        try { idMsg = await ApplyOpenPakIdentity(Window?.AccountManager, ViewModel?.LibHacHorizonManager?.RyujinxClient, name, sessionToken); }
+                        catch (Exception ex) { idMsg = " (profile: " + ex.Message + ")"; }
 
                         status.Foreground = Avalonia.Media.Brushes.LightGreen;
-                        status.Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_Nextendo_LoginDialogSuccessFormat, name, friendCode, idMsg);
+                        status.Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_LoginDialogSuccessFormat, name, friendCode, idMsg);
                         sender.IsPrimaryButtonEnabled = false;
                     }
                     else
@@ -830,7 +720,7 @@ namespace Ryujinx.Ava.UI.Views.Main
                 catch (Exception ex)
                 {
                     status.Foreground = Avalonia.Media.Brushes.IndianRed;
-                    status.Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_Nextendo_LoginDialogServiceUnreachableFormat, ex.Message);
+                    status.Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_LoginDialogServiceUnreachableFormat, ex.Message);
                 }
 
                 deferral.Complete();
@@ -839,13 +729,13 @@ namespace Ryujinx.Ava.UI.Views.Main
             await ContentDialogHelper.ShowAsync(dialog);
         }
 
-        // A button (placed inside a dialog) that opens the Nextendo website at a path.
+        // A button (placed inside a dialog) that opens the OpenPak website at a path.
         private static Button MakeOpenSiteButton(string text, string path)
         {
             Button btn = new() { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch };
             btn.Click += (_, _) =>
             {
-                try { OpenHelper.OpenUrl(NextendoBaseUrl() + path); } catch { /* ignore */ }
+                try { OpenHelper.OpenUrl(OpenPakBaseUrl() + path); } catch { /* ignore */ }
             };
             return btn;
         }
@@ -853,7 +743,7 @@ namespace Ryujinx.Ava.UI.Views.Main
         // Password field + an eye toggle to reveal/hide the typed password.
         private static Control MakePasswordRow(out TextBox passBox)
         {
-            TextBox box = new() { Watermark = LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogPasswordWatermark], PasswordChar = '•', Width = 320 };
+            TextBox box = new() { Watermark = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogPasswordWatermark], PasswordChar = '•', Width = 320 };
             Grid.SetColumn(box, 0);
 
             PathIcon eyeIcon = new()
@@ -891,36 +781,36 @@ namespace Ryujinx.Ava.UI.Views.Main
             return row;
         }
 
-        private static async Task<(bool ok, string name, string friendCode, string sessionToken, string error)> NextendoApiLogin(string loginId, string password)
+        private static async Task<(bool ok, string name, string friendCode, string sessionToken, string error)> OpenPakApiLogin(string loginId, string password)
         {
-            if (loginId.Length == 0 || password.Length == 0)
-                return (false, "", "", "", LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogEmptyFieldsError]);
-
-            using HttpClient http = new() { Timeout = TimeSpan.FromSeconds(12) };
-            string payload = $"{{\"login\":{JsonSerializer.Serialize(loginId)},\"password\":{JsonSerializer.Serialize(password)}}}";
-            using StringContent body = new(payload, Encoding.UTF8, "application/json");
-
-            HttpResponseMessage resp = await http.PostAsync(NextendoBaseUrl() + "/api/login", body);
-            string json = await resp.Content.ReadAsStringAsync();
-
-            using JsonDocument doc = JsonDocument.Parse(json);
-            JsonElement root = doc.RootElement;
-
-            if (!resp.IsSuccessStatusCode)
+            if (string.IsNullOrEmpty(loginId) || string.IsNullOrEmpty(password))
             {
-                string err = root.TryGetProperty("error", out JsonElement e) ? (e.GetString() ?? LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogInvalidCredentialsError]) : LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_LoginDialogInvalidCredentialsError];
-                return (false, "", "", "", err);
+                return (false, "", "", "", LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogEmptyFieldsError]);
             }
 
-            JsonElement acct = root.GetProperty("account");
-            ulong pid = acct.GetProperty("pid").GetUInt64();
-            string username = acct.TryGetProperty("username", out JsonElement u) ? (u.GetString() ?? "") : "";
-            string friendCode = acct.TryGetProperty("friend_code", out JsonElement f) ? (f.GetString() ?? "") : "";
-            string nexToken = root.TryGetProperty("nex_token", out JsonElement nt) ? (nt.GetString() ?? "") : "";
-            string sessionToken = root.TryGetProperty("token", out JsonElement st) ? (st.GetString() ?? "") : "";
+            (bool ok, string error) = await OpenPakApi.SignInAsync(loginId, password);
+            if (!ok)
+            {
+                return (false, "", "", "", error);
+            }
 
-            NextendoAccount.Save(pid, username, friendCode, nexToken);
-            return (true, username, friendCode, sessionToken, "");
+            OpenPakWebAccount.Me(out _);
+            if (!OpenPakWebAccount.EmailVerified)
+            {
+                return (false, "", "", "", "Your OpenPak account email is not verified yet.");
+            }
+
+            string uid = RyujinxApp.MainWindow?.AccountManager?.LastOpenedUser?.UserId.ToString();
+            if (!string.IsNullOrEmpty(uid))
+            {
+                (bool linked, string linkError) = await OpenPakApi.LinkProfileAsync(uid);
+                if (!linked)
+                {
+                    return (false, "", "", "", linkError);
+                }
+            }
+
+            return (true, OpenPakAccount.Username, OpenPakAccount.FriendCode, OpenPakAccount.NexToken, "");
         }
     }
 }

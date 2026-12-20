@@ -1,9 +1,12 @@
+using Ryujinx.Common.Diagnostics;
+using Ryujinx.Common.Logging;
 using Ryujinx.Common.Memory;
 using Ryujinx.Graphics.GAL;
 using Ryujinx.Graphics.Shader;
 using Silk.NET.Vulkan;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -30,7 +33,6 @@ namespace Ryujinx.Graphics.Vulkan
 
         protected readonly VulkanRenderer Gd;
         protected readonly Device Device;
-        public readonly PipelineCache PipelineCache;
 
         public readonly AutoFlushCounter AutoFlush;
         public readonly Action EndRenderPassDelegate;
@@ -44,6 +46,10 @@ namespace Ryujinx.Graphics.Vulkan
         private PrimitiveTopology _topology;
 
         private ulong _currentPipelineHandle;
+        private PipelineUid _currentPipelineUid;
+        private ShaderCollection _currentPipelineProgram;
+        private PipelineBindPoint _currentPipelinePoint;
+        private bool _hasCurrentPipeline;
 
         protected Auto<DisposablePipeline> Pipeline;
 
@@ -76,6 +82,7 @@ namespace Ryujinx.Graphics.Vulkan
         private readonly BufferState[] _transformFeedbackBuffers;
         private readonly VertexBufferState[] _vertexBuffers;
         private ulong _vertexBuffersDirty;
+        private ulong _activeVertexBuffersMask;
         protected Rectangle<int> ClearScissor;
 
         private readonly VertexBufferUpdater _vertexBufferUpdater;
@@ -104,13 +111,6 @@ namespace Ryujinx.Graphics.Vulkan
             AutoFlush = new AutoFlushCounter(gd);
             EndRenderPassDelegate = EndRenderPass;
 
-            PipelineCacheCreateInfo pipelineCacheCreateInfo = new()
-            {
-                SType = StructureType.PipelineCacheCreateInfo,
-            };
-
-            gd.Api.CreatePipelineCache(device, in pipelineCacheCreateInfo, null, out PipelineCache).ThrowOnError();
-
             _descriptorSetUpdater = new DescriptorSetUpdater(gd, device);
             _vertexBufferUpdater = new VertexBufferUpdater(gd);
 
@@ -129,6 +129,7 @@ namespace Ryujinx.Graphics.Vulkan
             _storedBlend = new PipelineColorBlendAttachmentState[Constants.MaxRenderTargets];
 
             _newState.Initialize();
+            DynamicState.ForceAllDirty();
         }
 
         public void Initialize()
@@ -299,26 +300,34 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void DispatchCompute(int groupsX, int groupsY, int groupsZ)
         {
-            if (!_program.IsLinked)
+            if (_program == null || !_program.IsLinked)
             {
                 return;
             }
 
             EndRenderPass();
-            RecreateComputePipelineIfNeeded();
+
+            if (!RecreateComputePipelineIfNeeded())
+            {
+                return;
+            }
 
             Gd.Api.CmdDispatch(CommandBuffer, (uint)groupsX, (uint)groupsY, (uint)groupsZ);
         }
 
         public void DispatchComputeIndirect(Auto<DisposableBuffer> indirectBuffer, int indirectBufferOffset)
         {
-            if (!_program.IsLinked)
+            if (_program == null || !_program.IsLinked)
             {
                 return;
             }
 
             EndRenderPass();
-            RecreateComputePipelineIfNeeded();
+
+            if (!RecreateComputePipelineIfNeeded())
+            {
+                return;
+            }
 
             Gd.Api.CmdDispatchIndirect(CommandBuffer, indirectBuffer.Get(Cbs, indirectBufferOffset, 12).Value, (ulong)indirectBufferOffset);
         }
@@ -400,12 +409,18 @@ namespace Ryujinx.Graphics.Vulkan
 
             UpdateIndexBufferPattern();
 
+            long stepStart = Stopwatch.GetTimestamp();
+
             if (!RecreateGraphicsPipelineIfNeeded())
             {
                 return;
             }
 
+            RuntimeDiagnostics.RecordDrawTiming(0, Stopwatch.GetTimestamp() - stepStart);
+
+            stepStart = Stopwatch.GetTimestamp();
             BeginRenderPass();
+            RuntimeDiagnostics.RecordDrawTiming(5, Stopwatch.GetTimestamp() - stepStart);
             DrawCount++;
 
             if (_indexBufferPattern != null)
@@ -425,13 +440,17 @@ namespace Ryujinx.Graphics.Vulkan
                 BeginRenderPass(); // May have been interrupted to set buffer data.
                 ResumeTransformFeedbackInternal();
 
+                stepStart = Stopwatch.GetTimestamp();
                 Gd.Api.CmdDrawIndexed(CommandBuffer, (uint)convertedCount, (uint)instanceCount, 0, firstVertex, (uint)firstInstance);
+                RuntimeDiagnostics.RecordDrawTiming(6, Stopwatch.GetTimestamp() - stepStart);
             }
             else
             {
                 ResumeTransformFeedbackInternal();
 
+                stepStart = Stopwatch.GetTimestamp();
                 Gd.Api.CmdDrawIndexed(CommandBuffer, (uint)indexCount, (uint)instanceCount, (uint)firstIndex, firstVertex, (uint)firstInstance);
+                RuntimeDiagnostics.RecordDrawTiming(6, Stopwatch.GetTimestamp() - stepStart);
             }
         }
 
@@ -687,18 +706,22 @@ namespace Ryujinx.Graphics.Vulkan
 
             if (_indexBuffer.Overlaps(buffer, offset, size))
             {
-                _indexBuffer.BindIndexBuffer(Gd, Cbs);
+                _needsIndexBufferRebind = true;
             }
 
-            for (int i = 0; i < _vertexBuffers.Length; i++)
+            ulong active = _activeVertexBuffersMask;
+
+            while (active != 0)
             {
+                int i = BitOperations.TrailingZeroCount(active);
+
+                active &= active - 1;
+
                 if (_vertexBuffers[i].Overlaps(buffer, offset, size))
                 {
-                    _vertexBuffers[i].BindVertexBuffer(Gd, Cbs, (uint)i, ref _newState, _vertexBufferUpdater);
+                    _vertexBuffersDirty |= 1UL << i;
                 }
             }
-
-            _vertexBufferUpdater.Commit(Cbs);
         }
 
         public void SetAlphaTest(bool enable, float reference, CompareOp op)
@@ -796,16 +819,29 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetDepthBias(PolygonModeMask enables, float factor, float units, float clamp)
         {
+            bool enable = enables != 0;
+
+            if (_newState.DepthBiasEnable == enable &&
+                _newState.DepthBiasSlopeFactor == factor &&
+                _newState.DepthBiasConstantFactor == units &&
+                _newState.DepthBiasClamp == clamp)
+            {
+                return;
+            }
+
             DynamicState.SetDepthBias(factor, units, clamp);
 
-            _newState.DepthBiasEnable = enables != 0;
+            _newState.DepthBiasEnable = enable;
             SignalStateChange();
         }
 
         public void SetDepthClamp(bool clamp)
         {
-            _newState.DepthClampEnable = clamp;
-            SignalStateChange();
+            if (_newState.DepthClampEnable != clamp)
+            {
+                _newState.DepthClampEnable = clamp;
+                SignalStateChange();
+            }
         }
 
         public void SetDepthMode(DepthMode mode)
@@ -820,9 +856,18 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetDepthTest(DepthTestDescriptor depthTest)
         {
+            var compareOp = depthTest.Func.Convert();
+
+            if (_newState.DepthTestEnable == depthTest.TestEnable &&
+                _newState.DepthWriteEnable == depthTest.WriteEnable &&
+                _newState.DepthCompareOp == compareOp)
+            {
+                return;
+            }
+
             _newState.DepthTestEnable = depthTest.TestEnable;
             _newState.DepthWriteEnable = depthTest.WriteEnable;
-            _newState.DepthCompareOp = depthTest.Func.Convert();
+            _newState.DepthCompareOp = compareOp;
 
             UpdatePassDepthStencil();
             SignalStateChange();
@@ -830,14 +875,24 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetFaceCulling(bool enable, Face face)
         {
-            _newState.CullMode = enable ? face.Convert() : CullModeFlags.None;
-            SignalStateChange();
+            CullModeFlags cullMode = enable ? face.Convert() : CullModeFlags.None;
+
+            if (_newState.CullMode != cullMode)
+            {
+                _newState.CullMode = cullMode;
+                SignalStateChange();
+            }
         }
 
         public void SetFrontFace(FrontFace frontFace)
         {
-            _newState.FrontFace = frontFace.Convert();
-            SignalStateChange();
+            var converted = frontFace.Convert();
+
+            if (_newState.FrontFace != converted)
+            {
+                _newState.FrontFace = converted;
+                SignalStateChange();
+            }
         }
 
         public void SetImage(ShaderStage stage, int binding, ITexture image)
@@ -876,28 +931,43 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetLineParameters(float width, bool smooth)
         {
-            _newState.LineWidth = width;
-            SignalStateChange();
+            if (_newState.LineWidth != width)
+            {
+                _newState.LineWidth = width;
+                SignalStateChange();
+            }
         }
 
         public void SetLogicOpState(bool enable, LogicalOp op)
         {
-            _newState.LogicOpEnable = enable;
-            _newState.LogicOp = op.Convert();
-            SignalStateChange();
+            var converted = op.Convert();
+
+            if (_newState.LogicOpEnable != enable || _newState.LogicOp != converted)
+            {
+                _newState.LogicOpEnable = enable;
+                _newState.LogicOp = converted;
+                SignalStateChange();
+            }
         }
 
         public void SetMultisampleState(MultisampleDescriptor multisample)
         {
-            _newState.AlphaToCoverageEnable = multisample.AlphaToCoverageEnable;
-            _newState.AlphaToOneEnable = multisample.AlphaToOneEnable;
-            SignalStateChange();
+            if (_newState.AlphaToCoverageEnable != multisample.AlphaToCoverageEnable ||
+                _newState.AlphaToOneEnable != multisample.AlphaToOneEnable)
+            {
+                _newState.AlphaToCoverageEnable = multisample.AlphaToCoverageEnable;
+                _newState.AlphaToOneEnable = multisample.AlphaToOneEnable;
+                SignalStateChange();
+            }
         }
 
         public void SetPatchParameters(int vertices, ReadOnlySpan<float> defaultOuterLevel, ReadOnlySpan<float> defaultInnerLevel)
         {
-            _newState.PatchControlPoints = (uint)vertices;
-            SignalStateChange();
+            if (_newState.PatchControlPoints != (uint)vertices)
+            {
+                _newState.PatchControlPoints = (uint)vertices;
+                SignalStateChange();
+            }
 
             // TODO: Default levels (likely needs emulation on shaders?)
         }
@@ -914,9 +984,12 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetPrimitiveRestart(bool enable, int index)
         {
-            _newState.PrimitiveRestartEnable = enable;
-            // TODO: What to do about the index?
-            SignalStateChange();
+            if (_newState.PrimitiveRestartEnable != enable)
+            {
+                _newState.PrimitiveRestartEnable = enable;
+                // TODO: What to do about the index?
+                SignalStateChange();
+            }
         }
 
         public void SetPrimitiveTopology(PrimitiveTopology topology)
@@ -925,14 +998,29 @@ namespace Ryujinx.Graphics.Vulkan
 
             Silk.NET.Vulkan.PrimitiveTopology vkTopology = Gd.TopologyRemap(topology).Convert();
 
-            _newState.Topology = vkTopology;
-
-            SignalStateChange();
+            if (_newState.Topology != vkTopology)
+            {
+                _newState.Topology = vkTopology;
+                SignalStateChange();
+            }
         }
 
         public void SetProgram(IProgram program)
         {
+            if (program == null)
+            {
+                _program = null;
+                SignalStateChange();
+                return;
+            }
+
             ShaderCollection internalProgram = (ShaderCollection)program;
+
+            if (ReferenceEquals(_program, internalProgram))
+            {
+                return;
+            }
+
             PipelineShaderStageCreateInfo[] stages = internalProgram.GetInfos();
 
             _program = internalProgram;
@@ -972,14 +1060,17 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetRasterizerDiscard(bool discard)
         {
-            _newState.RasterizerDiscardEnable = discard;
-            SignalStateChange();
-
-            if (!discard && Gd.IsQualcommProprietary)
+            if (_newState.RasterizerDiscardEnable != discard)
             {
-                // On Adreno, enabling rasterizer discard somehow corrupts the viewport state.
-                // Force it to be updated on next use to work around this bug.
-                DynamicState.ForceAllDirty();
+                _newState.RasterizerDiscardEnable = discard;
+                SignalStateChange();
+
+                if (!discard && Gd.IsQualcommProprietary)
+                {
+                    // On Adreno, enabling rasterizer discard somehow corrupts the viewport state.
+                    // Force it to be updated on next use to work around this bug.
+                    DynamicState.ForceAllDirty();
+                }
             }
         }
 
@@ -987,6 +1078,7 @@ namespace Ryujinx.Graphics.Vulkan
         {
             int count = Math.Min(Constants.MaxRenderTargets, componentMask.Length);
             int writtenAttachments = 0;
+            bool changed = false;
             
             Span<PipelineColorBlendAttachmentState> colorBlendAttachmentStateSpan = _newState.Internal.ColorBlendAttachmentState.AsSpan();
 
@@ -995,10 +1087,12 @@ namespace Ryujinx.Graphics.Vulkan
                 ref PipelineColorBlendAttachmentState vkBlend = ref colorBlendAttachmentStateSpan[i];
                 ColorComponentFlags newMask = (ColorComponentFlags)componentMask[i];
 
-                // When color write mask is 0, remove all blend state to help the pipeline cache.
-                // Restore it when the mask becomes non-zero.
                 if (vkBlend.ColorWriteMask != newMask)
                 {
+                    changed = true;
+
+                    // When color write mask is 0, remove all blend state to help the pipeline cache.
+                    // Restore it when the mask becomes non-zero.
                     if (newMask == 0)
                     {
                         _storedBlend[i] = vkBlend;
@@ -1009,14 +1103,19 @@ namespace Ryujinx.Graphics.Vulkan
                     {
                         vkBlend = _storedBlend[i];
                     }
-                }
 
-                vkBlend.ColorWriteMask = newMask;
+                    vkBlend.ColorWriteMask = newMask;
+                }
 
                 if (componentMask[i] != 0)
                 {
                     writtenAttachments++;
                 }
+            }
+
+            if (!changed && writtenAttachments == _writtenAttachmentCount)
+            {
+                return;
             }
 
             if (_framebufferUsingColorWriteMask)
@@ -1069,12 +1168,48 @@ namespace Ryujinx.Graphics.Vulkan
 
             DynamicState.ScissorsCount = count;
 
-            _newState.ScissorsCount = (uint)count;
-            SignalStateChange();
+            if (_newState.ScissorsCount != (uint)count)
+            {
+                _newState.ScissorsCount = (uint)count;
+                SignalStateChange();
+            }
         }
 
         public void SetStencilTest(StencilTestDescriptor stencilTest)
         {
+            var backFail = stencilTest.BackSFail.Convert();
+            var backPass = stencilTest.BackDpPass.Convert();
+            var backDepthFail = stencilTest.BackDpFail.Convert();
+            var backCompare = stencilTest.BackFunc.Convert();
+            var frontFail = stencilTest.FrontSFail.Convert();
+            var frontPass = stencilTest.FrontDpPass.Convert();
+            var frontDepthFail = stencilTest.FrontDpFail.Convert();
+            var frontCompare = stencilTest.FrontFunc.Convert();
+
+            if (_newState.StencilTestEnable != stencilTest.TestEnable ||
+                _newState.StencilBackFailOp != backFail ||
+                _newState.StencilBackPassOp != backPass ||
+                _newState.StencilBackDepthFailOp != backDepthFail ||
+                _newState.StencilBackCompareOp != backCompare ||
+                _newState.StencilFrontFailOp != frontFail ||
+                _newState.StencilFrontPassOp != frontPass ||
+                _newState.StencilFrontDepthFailOp != frontDepthFail ||
+                _newState.StencilFrontCompareOp != frontCompare)
+            {
+                _newState.StencilTestEnable = stencilTest.TestEnable;
+                _newState.StencilBackFailOp = backFail;
+                _newState.StencilBackPassOp = backPass;
+                _newState.StencilBackDepthFailOp = backDepthFail;
+                _newState.StencilBackCompareOp = backCompare;
+                _newState.StencilFrontFailOp = frontFail;
+                _newState.StencilFrontPassOp = frontPass;
+                _newState.StencilFrontDepthFailOp = frontDepthFail;
+                _newState.StencilFrontCompareOp = frontCompare;
+
+                UpdatePassDepthStencil();
+                SignalStateChange();
+            }
+
             DynamicState.SetStencilMasks(
                 (uint)stencilTest.BackFuncMask,
                 (uint)stencilTest.BackMask,
@@ -1082,19 +1217,6 @@ namespace Ryujinx.Graphics.Vulkan
                 (uint)stencilTest.FrontFuncMask,
                 (uint)stencilTest.FrontMask,
                 (uint)stencilTest.FrontFuncRef);
-
-            _newState.StencilTestEnable = stencilTest.TestEnable;
-            _newState.StencilBackFailOp = stencilTest.BackSFail.Convert();
-            _newState.StencilBackPassOp = stencilTest.BackDpPass.Convert();
-            _newState.StencilBackDepthFailOp = stencilTest.BackDpFail.Convert();
-            _newState.StencilBackCompareOp = stencilTest.BackFunc.Convert();
-            _newState.StencilFrontFailOp = stencilTest.FrontSFail.Convert();
-            _newState.StencilFrontPassOp = stencilTest.FrontDpPass.Convert();
-            _newState.StencilFrontDepthFailOp = stencilTest.FrontDpFail.Convert();
-            _newState.StencilFrontCompareOp = stencilTest.FrontFunc.Convert();
-
-            UpdatePassDepthStencil();
-            SignalStateChange();
         }
 
         public void SetStorageBuffers(ReadOnlySpan<BufferAssignment> buffers)
@@ -1170,6 +1292,9 @@ namespace Ryujinx.Graphics.Vulkan
 
             int count = Math.Min(Constants.MaxVertexAttributes, vertexAttribs.Length);
             uint dirtyVbSizes = 0;
+            uint oldCount = _newState.VertexAttributeDescriptionsCount;
+            bool descriptionsChanged = oldCount != (uint)count;
+            bool scalarAlignmentChanged = false;
             
             Span<VertexInputAttributeDescription> vertexAttributeDescriptionsSpan = _newState.Internal.VertexAttributeDescriptions.AsSpan();
 
@@ -1185,11 +1310,26 @@ namespace Ryujinx.Graphics.Vulkan
                     dirtyVbSizes |= 1u << rawIndex;
                 }
 
-                vertexAttributeDescriptionsSpan[i] = new VertexInputAttributeDescription(
+                VertexInputAttributeDescription description = new(
                     (uint)i,
                     (uint)bufferIndex,
                     formatCapabilities.ConvertToVertexVkFormat(attribute.Format),
                     (uint)attribute.Offset);
+
+                if (!descriptionsChanged)
+                {
+                    ref VertexInputAttributeDescription existing = ref vertexAttributeDescriptionsSpan[i];
+
+                    if (existing.Location != description.Location ||
+                        existing.Binding != description.Binding ||
+                        existing.Format != description.Format ||
+                        existing.Offset != description.Offset)
+                    {
+                        descriptionsChanged = true;
+                    }
+                }
+
+                vertexAttributeDescriptionsSpan[i] = description;
             }
 
             while (dirtyVbSizes != 0)
@@ -1202,27 +1342,47 @@ namespace Ryujinx.Graphics.Vulkan
                 {
                     _vertexBuffersDirty |= 1UL << (dirtyBit + 1);
                     buffer.AttributeScalarAlignment = newVbScalarSizes[dirtyBit];
+                    scalarAlignmentChanged = true;
                 }
 
                 dirtyVbSizes &= ~(1u << dirtyBit);
             }
 
             _newState.VertexAttributeDescriptionsCount = (uint)count;
-            SignalStateChange();
+
+            if (descriptionsChanged || scalarAlignmentChanged)
+            {
+                SignalStateChange();
+            }
         }
 
         public void SetVertexBuffers(ReadOnlySpan<VertexBufferDescriptor> vertexBuffers)
         {
             int count = Math.Min(Constants.MaxVertexBuffers, vertexBuffers.Length);
 
-            _newState.Internal.VertexBindingDescriptions[0] = new VertexInputBindingDescription(0, 0, VertexInputRate.Vertex);
+            uint oldBindingCount = _newState.VertexBindingDescriptionsCount;
+            bool bindingDescriptionsChanged = oldBindingCount == 0;
+            bool usedHandleState = false;
+
+            Span<VertexInputBindingDescription> vertexBindingDescriptionsSpan = _newState.Internal.VertexBindingDescriptions.AsSpan();
+
+            VertexInputBindingDescription defaultBinding = new(0, 0, VertexInputRate.Vertex);
+
+            if (oldBindingCount == 0 ||
+                vertexBindingDescriptionsSpan[0].Binding != defaultBinding.Binding ||
+                vertexBindingDescriptionsSpan[0].Stride != defaultBinding.Stride ||
+                vertexBindingDescriptionsSpan[0].InputRate != defaultBinding.InputRate)
+            {
+                bindingDescriptionsChanged = true;
+            }
+
+            vertexBindingDescriptionsSpan[0] = defaultBinding;
 
             int validCount = 1;
+            ulong activeVertexBuffers = 0;
 
             BufferHandle lastHandle = default;
             Auto<DisposableBuffer> lastBuffer = null;
-            
-            Span<VertexInputBindingDescription> vertexBindingDescriptionsSpan = _newState.Internal.VertexBindingDescriptions.AsSpan();
 
             for (int i = 0; i < count; i++)
             {
@@ -1244,10 +1404,27 @@ namespace Ryujinx.Graphics.Vulkan
                         int binding = i + 1;
                         int descriptorIndex = validCount++;
 
-                        vertexBindingDescriptionsSpan[descriptorIndex] = new VertexInputBindingDescription(
+                        VertexInputBindingDescription bindingDescription = new(
                             (uint)binding,
                             (uint)vertexBuffer.Stride,
                             inputRate);
+
+                        if (!bindingDescriptionsChanged)
+                        {
+                            ref VertexInputBindingDescription existing = ref vertexBindingDescriptionsSpan[descriptorIndex];
+
+                            if ((uint)descriptorIndex >= oldBindingCount ||
+                                existing.Binding != bindingDescription.Binding ||
+                                existing.Stride != bindingDescription.Stride ||
+                                existing.InputRate != bindingDescription.InputRate)
+                            {
+                                bindingDescriptionsChanged = true;
+                            }
+                        }
+
+                        vertexBindingDescriptionsSpan[descriptorIndex] = bindingDescription;
+
+                        activeVertexBuffers |= 1UL << binding;
 
                         int vbSize = vertexBuffer.Buffer.Size;
 
@@ -1266,8 +1443,10 @@ namespace Ryujinx.Graphics.Vulkan
                         ref VertexBufferState buffer = ref _vertexBuffers[binding];
                         int oldScalarAlign = buffer.AttributeScalarAlignment;
 
-                        if (Gd.Capabilities.VertexBufferAlignment < 2 &&
-                            (vertexBuffer.Stride % FormatExtensions.MaxBufferFormatScalarSize) == 0)
+                        bool canCacheResolved = Gd.Capabilities.VertexBufferAlignment < 2 &&
+                            ((vertexBuffer.Stride % FormatExtensions.MaxBufferFormatScalarSize) == 0 || Gd.Vendor == Vendor.Nvidia);
+
+                        if (canCacheResolved)
                         {
                             if (!buffer.Matches(vb, descriptorIndex, vertexBuffer.Buffer.Offset, vbSize, vertexBuffer.Stride))
                             {
@@ -1297,6 +1476,7 @@ namespace Ryujinx.Graphics.Vulkan
                                 vertexBuffer.Stride);
 
                             _vertexBuffersDirty |= 1UL << binding;
+                            usedHandleState = true;
                         }
 
                         buffer.AttributeScalarAlignment = oldScalarAlign;
@@ -1304,10 +1484,21 @@ namespace Ryujinx.Graphics.Vulkan
                 }
             }
 
+            _activeVertexBuffersMask = activeVertexBuffers;
+
             _vertexBufferUpdater.Commit(Cbs);
 
             _newState.VertexBindingDescriptionsCount = (uint)validCount;
-            SignalStateChange();
+
+            if ((uint)validCount != oldBindingCount)
+            {
+                bindingDescriptionsChanged = true;
+            }
+
+            if (bindingDescriptionsChanged || usedHandleState)
+            {
+                SignalStateChange();
+            }
         }
 
         public void SetViewports(ReadOnlySpan<Viewport> viewports)
@@ -1335,8 +1526,11 @@ namespace Ryujinx.Graphics.Vulkan
                     Clamp(viewport.DepthFar)));
             }
 
-            _newState.ViewportsCount = (uint)count;
-            SignalStateChange();
+            if (_newState.ViewportsCount != (uint)count)
+            {
+                _newState.ViewportsCount = (uint)count;
+                SignalStateChange();
+            }
         }
 
         public void SwapBuffer(Auto<DisposableBuffer> from, Auto<DisposableBuffer> to)
@@ -1387,6 +1581,8 @@ namespace Ryujinx.Graphics.Vulkan
             _descriptorSetUpdater.SignalCommandBufferChange();
             DynamicState.ForceAllDirty();
             _currentPipelineHandle = 0;
+            _hasCurrentPipeline = false;
+            _currentPipelineProgram = null;
         }
 
         private void CreateFramebuffer(Span<ITexture> colors, ITexture depthStencil, bool filterWriteMasked)
@@ -1514,11 +1710,15 @@ namespace Ryujinx.Graphics.Vulkan
             _computeStateDirty = true;
         }
 
-        private void RecreateComputePipelineIfNeeded()
+        private bool RecreateComputePipelineIfNeeded()
         {
             if (_computeStateDirty || Pbp != PipelineBindPoint.Compute)
             {
-                CreatePipeline(PipelineBindPoint.Compute);
+                if (!CreatePipeline(PipelineBindPoint.Compute))
+                {
+                    return false;
+                }
+
                 _computeStateDirty = false;
                 Pbp = PipelineBindPoint.Compute;
 
@@ -1534,6 +1734,8 @@ namespace Ryujinx.Graphics.Vulkan
             Gd.Barriers.Flush(Cbs, _program, _feedbackLoop != 0, RenderPassActive, _rpHolder, EndRenderPassDelegate);
 
             _descriptorSetUpdater.UpdateAndBindDescriptorSets(Cbs, PipelineBindPoint.Compute);
+
+            return true;
         }
 
         private bool ChangeFeedbackLoop(FeedbackLoopAspects aspects)
@@ -1613,10 +1815,17 @@ namespace Ryujinx.Graphics.Vulkan
 
         private bool RecreateGraphicsPipelineIfNeeded()
         {
+            if (_program == null)
+            {
+                return false;
+            }
+
             if (AutoFlush.ShouldFlushDraw(DrawCount))
             {
                 Gd.FlushAllCommands();
             }
+
+            long stepStart = Stopwatch.GetTimestamp();
 
             DynamicState.ReplayIfDirty(Gd, CommandBuffer);
 
@@ -1652,6 +1861,10 @@ namespace Ryujinx.Graphics.Vulkan
                 _vertexBufferUpdater.Commit(Cbs);
             }
 
+            RuntimeDiagnostics.RecordDrawTiming(4, Stopwatch.GetTimestamp() - stepStart);
+
+            stepStart = Stopwatch.GetTimestamp();
+
             if (_bindingBarriersDirty)
             {
                 // Stale barriers may have been activated by switching program. Emit any that are relevant.
@@ -1659,6 +1872,10 @@ namespace Ryujinx.Graphics.Vulkan
 
                 _bindingBarriersDirty = false;
             }
+
+            RuntimeDiagnostics.RecordDrawTiming(3, Stopwatch.GetTimestamp() - stepStart);
+
+            stepStart = Stopwatch.GetTimestamp();
 
             if (UpdateFeedbackLoop() || _graphicsStateDirty || Pbp != PipelineBindPoint.Graphics)
             {
@@ -1671,15 +1888,26 @@ namespace Ryujinx.Graphics.Vulkan
                 Pbp = PipelineBindPoint.Graphics;
             }
 
-            Gd.Barriers.Flush(Cbs, _program, _feedbackLoop != 0, RenderPassActive, _rpHolder, EndRenderPassDelegate);
+            RuntimeDiagnostics.RecordDrawTiming(1, Stopwatch.GetTimestamp() - stepStart);
 
+            stepStart = Stopwatch.GetTimestamp();
+            Gd.Barriers.Flush(Cbs, _program, _feedbackLoop != 0, RenderPassActive, _rpHolder, EndRenderPassDelegate);
+            RuntimeDiagnostics.RecordDrawTiming(3, Stopwatch.GetTimestamp() - stepStart);
+
+            stepStart = Stopwatch.GetTimestamp();
             _descriptorSetUpdater.UpdateAndBindDescriptorSets(Cbs, PipelineBindPoint.Graphics);
+            RuntimeDiagnostics.RecordDrawTiming(2, Stopwatch.GetTimestamp() - stepStart);
 
             return true;
         }
 
         private bool CreatePipeline(PipelineBindPoint pbp)
         {
+            if (_program == null)
+            {
+                return false;
+            }
+
             // We can only create a pipeline if the have the shader stages set.
             if (_newState.Stages != null)
             {
@@ -1696,9 +1924,19 @@ namespace Ryujinx.Graphics.Vulkan
                     return false;
                 }
 
+                if (_hasCurrentPipeline &&
+                    _currentPipelinePoint == pbp &&
+                    ReferenceEquals(_currentPipelineProgram, _program) &&
+                    _currentPipelineUid.Equals(ref _newState.Internal))
+                {
+                    return true;
+                }
+
+                RuntimeDiagnostics.RecordDrawPath(1);
+
                 Auto<DisposablePipeline> pipeline = pbp == PipelineBindPoint.Compute
-                    ? _newState.CreateComputePipeline(Gd, Device, _program, PipelineCache)
-                    : _newState.CreateGraphicsPipeline(Gd, Device, _program, PipelineCache, _renderPass.Get(Cbs).Value);
+                    ? _newState.CreateComputePipeline(Gd, Device, _program, _program.PipelineCache)
+                    : _newState.CreateGraphicsPipeline(Gd, Device, _program, _program.PipelineCache, _renderPass.Get(Cbs).Value);
 
                 if (pipeline == null)
                 {
@@ -1717,6 +1955,11 @@ namespace Ryujinx.Graphics.Vulkan
                     PauseTransformFeedbackInternal();
                     Gd.Api.CmdBindPipeline(CommandBuffer, pbp, Pipeline.Get(Cbs).Value);
                 }
+
+                _currentPipelineUid = _newState.Internal;
+                _currentPipelineProgram = _program;
+                _currentPipelinePoint = pbp;
+                _hasCurrentPipeline = true;
             }
 
             return true;
@@ -1811,11 +2054,6 @@ namespace Ryujinx.Graphics.Vulkan
                 }
 
                 Pipeline?.Dispose();
-
-                unsafe
-                {
-                    Gd.Api.DestroyPipelineCache(Device, PipelineCache, null);
-                }
             }
         }
 

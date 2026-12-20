@@ -7,9 +7,8 @@ using System.Linq;
 
 namespace Ryujinx.Ava.Shell
 {
-    // Root window of the new Nextendo UI (design ported from Harbor).
-    // Booted only when NEXTENDO_UI=harbor; the legacy MainWindow is otherwise unchanged.
-    // Custom chrome (no OS title bar) — window controls + drag handled here.
+    // Root window of the new OpenPak UI (design ported from Harbor).
+    // Booted only when OPENPAK_UI=harbor; the legacy MainWindow is otherwise unchanged.
     public partial class ShellWindow : Window
     {
         private bool _collapsed;

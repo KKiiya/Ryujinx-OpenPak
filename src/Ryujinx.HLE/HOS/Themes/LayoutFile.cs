@@ -8,9 +8,8 @@ using System.Text;
 namespace Ryujinx.HLE.HOS.Themes
 {
     /// <summary>
-    /// [Nextendo, HOME Menu themes] A layout of the system (BFLYT, version 9): its sections in
+    /// [OpenPak, HOME Menu themes] A layout of the system (BFLYT, version 9): its sections in
     /// order, each kept as bytes and changed in place where a theme changes it. The pane tree is
-    /// the order of the sections (a pane, its user data, then its children between pas1 and pae1).
     /// </summary>
     public sealed class LayoutFile
     {

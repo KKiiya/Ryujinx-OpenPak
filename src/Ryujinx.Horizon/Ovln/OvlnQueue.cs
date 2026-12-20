@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace Ryujinx.Horizon.Ovln
 {
     /// <summary>
-    /// [Nextendo, HOME Menu work] The overlay notifications of the system: what a sender (the HOME
+    /// [OpenPak, HOME Menu work] The overlay notifications of the system: what a sender (the HOME
     /// Menu, the friends service) sends reaches every receiver (the overlay applet that draws them).
     /// </summary>
     static class OvlnQueue
@@ -43,19 +43,19 @@ namespace Ryujinx.Horizon.Ovln
 
             Logger.Info?.Print(LogClass.Service, $"[ovln] message tag 0x{BitConverter.ToUInt32(copy, 0):X} size {BitConverter.ToUInt32(copy, 4)} : {Convert.ToHexString(copy, 8, Math.Min(0x40, copy.Length - 8))}");
 
-            // [Nextendo] Every notification shares one frame, that the emulator paints for a friend
+            // [OpenPak] Every notification shares one frame, that the emulator paints for a friend
             // coming online (their nameplate, the icon of their game): any other notification gets
             // the plain frame back ("Friends online: 7" showed the icon of the friend before).
             if (BitConverter.ToUInt32(copy, 0) != FriendOnlineTag)
             {
-                Ryujinx.Common.Configuration.NextendoFriends.TellFriendNotificationShown(0);
+                Ryujinx.Common.Configuration.OpenPakFriends.TellFriendNotificationShown(0);
             }
             else if (copy.Length >= 0x20)
             {
                 // the frame of THIS friend, now that the overlay gets the notification: painted when
                 // it was posted, the second of two friends coming online together got the frame of
                 // the first (seconds before its turn), without the icon of its game
-                Ryujinx.Common.Configuration.NextendoFriends.TellFriendNotificationShown(BitConverter.ToUInt64(copy, 8 + 0x10));
+                Ryujinx.Common.Configuration.OpenPakFriends.TellFriendNotificationShown(BitConverter.ToUInt64(copy, 8 + 0x10));
             }
 
             Receiver[] receivers;

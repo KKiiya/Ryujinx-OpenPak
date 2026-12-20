@@ -135,7 +135,7 @@ namespace Ryujinx.Headless
 
         private void SetWindowIcon()
         {
-            Stream iconStream = EmbeddedResources.GetStream("Ryujinx/Assets/UIImages/Logo_Ryujinx.png");
+            Stream iconStream = EmbeddedResources.GetStream("Ryujinx/Assets/UIImages/Logo_OpenPak_Window.png");
             byte[] iconBytes = new byte[iconStream!.Length];
 
             if (iconStream.Read(iconBytes, 0, iconBytes.Length) != iconBytes.Length)
@@ -153,7 +153,7 @@ namespace Ryujinx.Headless
                 fixed (byte* iconPtr = iconBytes)
                 {
                     SDL_IOStream* rwOpsStruct = SDL_IOFromConstMem((nint)iconPtr, (nuint)iconBytes.Length);
-                    SDL_Surface* iconHandle = SDL_LoadBMP_IO(rwOpsStruct, true);
+                    SDL_Surface* iconHandle = SDL_LoadPNG_IO(rwOpsStruct, true);
 
                     SDL_SetWindowIcon(WindowHandle, iconHandle);
                     SDL_DestroySurface(iconHandle);

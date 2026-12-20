@@ -105,9 +105,9 @@ namespace Ryujinx.Ava.UI.Windows
                         HacksPage.DataContext = ViewModel;
                         NavPanel.Content = HacksPage;
                         break;
-                    case "NextendoPage":
-                        NextendoPage.ViewModel = ViewModel;
-                        NavPanel.Content = NextendoPage;
+                    case "OpenPakPage":
+                        OpenPakPage.ViewModel = ViewModel;
+                        NavPanel.Content = OpenPakPage;
                         break;
                     default:
                         throw new NotImplementedException();

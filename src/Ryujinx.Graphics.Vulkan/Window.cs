@@ -2,8 +2,10 @@ using Ryujinx.Common.Configuration;
 using Ryujinx.Graphics.GAL;
 using Ryujinx.Graphics.Vulkan.Effects;
 using Silk.NET.Vulkan;
+using Ryujinx.Common.Diagnostics;
 using Silk.NET.Vulkan.Extensions.KHR;
 using System;
+using System.Diagnostics;
 using System.Linq;
 using VkFormat = Silk.NET.Vulkan.Format;
 
@@ -334,6 +336,8 @@ namespace Ryujinx.Graphics.Vulkan
             uint nextImage = 0;
             int semaphoreIndex = _frameIndex++ % _imageAvailableSemaphores.Length;
 
+            long phaseStart = Stopwatch.GetTimestamp();
+
             while (true)
             {
                 Result acquireResult = _gd.SwapchainApi.AcquireNextImage(
@@ -358,10 +362,15 @@ namespace Ryujinx.Graphics.Vulkan
                 }
             }
 
+            RuntimeDiagnostics.RecordPresentTiming(0, Stopwatch.GetTimestamp() - phaseStart);
+
             Image swapchainImage = _swapchainImages[nextImage];
 
+            phaseStart = Stopwatch.GetTimestamp();
             _gd.FlushAllCommands();
+            RuntimeDiagnostics.RecordPresentTiming(1, Stopwatch.GetTimestamp() - phaseStart);
 
+            phaseStart = Stopwatch.GetTimestamp();
             CommandBufferScoped cbs = _gd.CommandBufferPool.Rent();
 
             Transition(
@@ -465,7 +474,7 @@ namespace Ryujinx.Graphics.Vulkan
                     true);
             }
 
-            // [Nextendo, HOME Menu work] The notifications of the system over the frame.
+            // [OpenPak, HOME Menu work] The notifications of the system over the frame.
             if (_overlay != null)
             {
                 _gd.HelperShader.BlitColor(
@@ -480,7 +489,7 @@ namespace Ryujinx.Graphics.Vulkan
                     true);
             }
 
-            // [Nextendo] A notification of the emulator, where it is in its slide.
+            // [OpenPak] A notification of the emulator, where it is in its slide.
             if (_notification != null && _notificationWidth > 0 && _notificationHeight > 0)
             {
                 int areaWidth = _width - 2 * dstPaddingX;
@@ -522,13 +531,15 @@ namespace Ryujinx.Graphics.Vulkan
                 ImageLayout.General,
                 ImageLayout.PresentSrcKhr);
 
-            _gd.FlushAllCommands();
+            RuntimeDiagnostics.RecordPresentTiming(2, Stopwatch.GetTimestamp() - phaseStart);
 
+            phaseStart = Stopwatch.GetTimestamp();
             _gd.CommandBufferPool.Return(
                 cbs,
                 [_imageAvailableSemaphores[semaphoreIndex]],
                 [PipelineStageFlags.ColorAttachmentOutputBit],
                 [_renderFinishedSemaphores[semaphoreIndex]]);
+            RuntimeDiagnostics.RecordPresentTiming(3, Stopwatch.GetTimestamp() - phaseStart);
 
             // TODO: Present queue.
             Semaphore semaphore = _renderFinishedSemaphores[semaphoreIndex];
@@ -547,10 +558,14 @@ namespace Ryujinx.Graphics.Vulkan
                 PResults = &result,
             };
 
+            phaseStart = Stopwatch.GetTimestamp();
+
             lock (_gd.QueueLock)
             {
                 _gd.SwapchainApi.QueuePresent(_gd.Queue, in presentInfo);
             }
+
+            RuntimeDiagnostics.RecordPresentTiming(4, Stopwatch.GetTimestamp() - phaseStart);
         }
 
         public override void SetAntiAliasing(AntiAliasing effect)

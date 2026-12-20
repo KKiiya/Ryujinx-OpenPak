@@ -59,7 +59,6 @@ namespace Ryujinx.Memory
 
             if (!_allocations.TryAdd(ptr, size))
             {
-                // This should be impossible, kernel shouldn't return an already mapped address.
                 throw new InvalidOperationException();
             }
 

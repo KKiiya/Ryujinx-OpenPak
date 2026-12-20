@@ -427,7 +427,7 @@ namespace Ryujinx.HLE.HOS.Services.Nv.NvDrvServices.NvHostChannel
 
         protected NvInternalResult SubmitGpfifo(ref SubmitGpfifoArguments header, Span<ulong> entries)
         {
-            // [Nextendo, HOME Menu work] An applet that draws frame after frame without showing
+            // [OpenPak, HOME Menu work] An applet that draws frame after frame without showing
             // any (the user selection waits for the foreground before it shows its first one) has
             // its main loop running: it can be given the foreground. Twenty submissions at the
             // pace of frames, not the bursts of a program still loading.

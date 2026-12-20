@@ -87,12 +87,12 @@ namespace Ryujinx.Graphics.Gpu
 
         private readonly ConcurrentQueue<PresentationTexture> _frameQueue;
 
-        // [Nextendo, HOME Menu work] The picture of the overlay applet (notifications of the system),
+        // [OpenPak, HOME Menu work] The picture of the overlay applet (notifications of the system),
         // laid over each frame until the next one comes (its buffer is held until then).
         private PresentationTexture? _overlay;
         private readonly object _overlayLock = new();
 
-        // [Nextendo] The notification of the emulator: its picture (RGBA, straight alpha), made a
+        // [OpenPak] The notification of the emulator: its picture (RGBA, straight alpha), made a
         // texture on the next frame, and its place (parts of the picture).
         private byte[] _notificationPixels;
         private int _notificationPixelsWidth, _notificationPixelsHeight;
@@ -203,7 +203,7 @@ namespace Ryujinx.Graphics.Gpu
         }
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] The new picture of the overlay applet, laid over the frames
+        /// [OpenPak, HOME Menu work] The new picture of the overlay applet, laid over the frames
         /// from now on; the one before goes back to the applet.
         /// </summary>
         public bool SetOverlayThreadSafe(
@@ -242,7 +242,7 @@ namespace Ryujinx.Graphics.Gpu
             return true;
         }
 
-        /// <summary>[Nextendo] The picture of the notification of the emulator (RGBA, straight alpha).</summary>
+        /// <summary>[OpenPak] The picture of the notification of the emulator (RGBA, straight alpha).</summary>
         public void SetNotificationPicture(byte[] rgba, int width, int height)
         {
             lock (_notificationLock)
@@ -253,7 +253,7 @@ namespace Ryujinx.Graphics.Gpu
             }
         }
 
-        /// <summary>[Nextendo] Where the notification is (parts of the picture), or hidden.</summary>
+        /// <summary>[OpenPak] Where the notification is (parts of the picture), or hidden.</summary>
         public void SetNotificationPlace(bool visible, float x, float y, float width, float height)
         {
             lock (_notificationLock)

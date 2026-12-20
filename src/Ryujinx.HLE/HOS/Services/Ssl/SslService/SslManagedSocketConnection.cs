@@ -1,5 +1,6 @@
 using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Services.Sockets.Bsd;
+using Ryujinx.OpenPak;
 using Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl;
 using Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy;
 using Ryujinx.HLE.HOS.Services.Ssl.Types;
@@ -105,9 +106,8 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
                 return hostName;
             }
 
-            // [Nextendo] The game opened this TLS connection by IP without setting a
+            // [OpenPak] The game opened this TLS connection by IP without setting a
             // hostname (some games do this). Recover the original hostname we DNS-redirected to this
-            // IP so we send the correct SNI — otherwise our reverse-proxy (routes by SNI)
             // can't reach the right backend and drops the connection.
             try
             {
@@ -131,7 +131,7 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
             }
         }
 
-        // [Nextendo] Parse an ALPN wire-format buffer (a sequence of [len][name] entries, exactly as
+        // [OpenPak] Parse an ALPN wire-format buffer (a sequence of [len][name] entries, exactly as
         // the game passes it to nn::ssl::Connection::SetNextAlpnProto) into a .NET protocol list.
         // Null/empty -> empty list, and the caller keeps its default policy.
         private static System.Collections.Generic.List<SslApplicationProtocol> ParseAlpnWire(byte[] wire)
@@ -175,28 +175,24 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
         public ResultCode Handshake(string hostName, byte[] alpnWire = null)
         {
             StartSslOperation();
-            // [Nextendo] Accept ANY server certificate so the emulated game can
-            // TLS-handshake against our private/self-hosted servers (which present a self-signed
-            // cert for Nintendo's hostnames). This is a dedicated private-online fork whose entire
-            // purpose is to redirect Nintendo traffic to our own localhost/remote servers, so we always
-            // bypass cert validation. (Was once gated behind an environment variable, but env-var
-            // propagation to GUI-launched processes proved unreliable -> made unconditional.)
-            System.Net.Security.RemoteCertificateValidationCallback certCallback =
-                (sender, cert, chain, errors) => true;
-            // [Nextendo] Le socket n'est pas toujours adossé à un socket de l'hôte : avec LAN Play
-            // (et RyuLDN) c'est un socket VIRTUEL, et le transtypage direct en DefaultSocket levait
-            // ici une InvalidCastException — que le jeu présentait comme un échec d'accès au service.
-            ISocketImpl socketImpl = ((ManagedSocket)Socket).Socket;
+            string origHost = hostName;
+            hostName = RetrieveHostName(hostName);
+            string expectedHost = !string.IsNullOrEmpty(hostName)
+                ? OpenPakConfig.NormaliseHost(hostName)
+                : (Socket.RemoteEndPoint is IPEndPoint endpoint ? endpoint.Address.ToString() : string.Empty);
 
-            System.IO.Stream socketStream = socketImpl is DefaultSocket hostSocket
+            ISocketImpl socketImpl = ((ManagedSocket)Socket).Socket;
+            Stream socketStream = socketImpl is DefaultSocket hostSocket
                 ? new NetworkStream(hostSocket.BaseSocket, false)
                 : new SocketImplStream(socketImpl);
 
-            _stream = new SslStream(socketStream, false, certCallback, null);
-            string origHost = hostName;
-            hostName = RetrieveHostName(hostName);
+            _stream = new SslStream(socketStream, false,
+                (sender, certificate, chain, errors) =>
+                    certificate is System.Security.Cryptography.X509Certificates.X509Certificate2 cert2 &&
+                    OpenPakHttp.VerifyServerCertificate(expectedHost, cert2, chain, errors),
+                null);
 
-            // [Nextendo] ALPN policy. DEFAULT = http/1.1 ONLY: NEX (MK8/Splatoon 2) is PRUDP over
+            // [OpenPak] ALPN policy. DEFAULT = http/1.1 ONLY: NEX (MK8/Splatoon 2) is PRUDP over
             // WebSocket, which REQUIRES the HTTP/1.1 Upgrade handshake. When we advertised h2 globally,
             // an HTTP/2-capable server selected h2 (server-side preference wins), the WS upgrade could
             // never happen, and the console never reached the online hall (regression, 2026-07-11).
@@ -206,7 +202,7 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
                 SslApplicationProtocol.Http11,
             };
 
-            // [Nextendo] EXCEPTION, scoped by host: NPLN (Splatoon 3) is gRPC, which MANDATES HTTP/2.
+            // [OpenPak] EXCEPTION, scoped by host: NPLN (Splatoon 3) is gRPC, which MANDATES HTTP/2.
             // On those hosts we HONOR the ALPN list the game itself requested through SetNextAlpnProto
             // (h2) instead of forcing http/1.1. Without it the front end reads our HTTP/2 preface as an
             // HTTP/1.1 request and answers 404.
@@ -235,12 +231,20 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
 
             var sslOptions = new System.Net.Security.SslClientAuthenticationOptions
             {
-                TargetHost = hostName,
+                TargetHost = string.IsNullOrEmpty(expectedHost) ? hostName : expectedHost,
                 EnabledSslProtocols = TranslateSslVersion(_sslVersion),
                 CertificateRevocationCheckMode = System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck,
-                RemoteCertificateValidationCallback = certCallback,
                 ApplicationProtocols = appProtocols,
             };
+            if (OpenPakNetwork.IsPinnedCaTrustedFor(expectedHost))
+            {
+                var clientCertificate = OpenPakHttp.LoadClientCertificate(OpenPakSession.ServerKey);
+                if (clientCertificate != null)
+                {
+                    sslOptions.ClientCertificates = [clientCertificate];
+                }
+            }
+
             _stream.AuthenticateAsClient(sslOptions);
             EndSslOperation();
 
@@ -256,7 +260,7 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
             return ResultCode.WouldBlock;
         }
 
-        // [Nextendo] Data the TLS layer already took off the socket and decrypted: the socket
+        // [OpenPak] Data the TLS layer already took off the socket and decrypted: the socket
         // itself has nothing more to read, yet a read returns it at once. Asked through the
         // stream's own buffer (no public way to know it).
         private static readonly System.Reflection.FieldInfo _bufferField =

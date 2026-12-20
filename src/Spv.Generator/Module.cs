@@ -187,7 +187,6 @@ namespace Spv.Generator
 
         public void AddLocalVariable(Instruction variable)
         {
-            // TODO: Ensure it has the local modifier.
             Debug.Assert(variable.Opcode == Op.OpVariable);
 
             variable.SetId(GetNewId());
@@ -197,7 +196,6 @@ namespace Spv.Generator
 
         public void AddGlobalVariable(Instruction variable)
         {
-            // TODO: Ensure it has the global modifier.
             // TODO: All constants opcodes (OpSpecXXX and the rest of the OpConstantXXX).
             Debug.Assert(variable.Opcode == Op.OpVariable);
 

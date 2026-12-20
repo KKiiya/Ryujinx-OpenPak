@@ -1,4 +1,4 @@
-# [Nextendo, HOME Menu themes] Assembles theme_page.s (the code added to the HOME Menu, qlaunch
+# [OpenPak, HOME Menu themes] Assembles theme_page.s (the code added to the HOME Menu, qlaunch
 # 22.5.0, build id 26CC3BC5...) into theme_page.bin, at the place the emulator puts it: right
 # after the program's image, at CAVE (an offset from the module's base). Every reference is
 # relative to the program counter, so the bytes hold wherever the module is loaded.
@@ -35,7 +35,7 @@ if len(code) > DATA - CAVE:
 
 open(os.path.join(here, 'theme_page.bin'), 'wb').write(code)
 
-# The name of the "Ryujinx | Nextendo" button, at the end of the code.
+# The name of the "Ryujinx | OpenPak" button, at the end of the code.
 LABEL = CAVE + code.index(b'Nx_SetNav_Ryujinx' + bytes(1))
 
 # Changes to the program's own code, assembled at their place: (address, instructions).
@@ -61,7 +61,7 @@ PATCHES = [
     (0x98EEF0, [f'b #{ENTRY["get_focused"]:#x}']),
     # the main loop, once a frame after the keys: main_poll (it does "ldr x8, [x19]")
     (0xBB90A4, [f'bl #{ENTRY["main_poll"]:#x}']),
-    # the settings menu: Bluetooth Audio (3) builds the themes page as "Ryujinx | Nextendo",
+    # the settings menu: Bluetooth Audio (3) builds the themes page as "Ryujinx | OpenPak",
     # Themes (11) as the themes; its button named with a label added to setting.msbt
     (0x7DDF48, [f'bl #{ENTRY["settings_scene"]:#x}']),
     (0x7DDE28, [f'bl #{ENTRY["themes_scene"]:#x}']),

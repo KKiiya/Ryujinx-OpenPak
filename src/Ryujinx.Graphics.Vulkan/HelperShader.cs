@@ -438,7 +438,7 @@ namespace Ryujinx.Graphics.Vulkan
             _pipeline.SetViewports(viewports);
             _pipeline.SetPrimitiveTopology(PrimitiveTopology.TriangleStrip);
 
-            // [Nextendo] Laid over what is there by its alpha (the overlay of the system).
+            // [OpenPak] Laid over what is there by its alpha (the overlay of the system).
             if (blend)
             {
                 _pipeline.SetBlendState(0, new BlendDescriptor(true, new ColorF(0f, 0f, 0f, 0f), GAL.BlendOp.Add, GAL.BlendFactor.SrcAlpha, GAL.BlendFactor.OneMinusSrcAlpha, GAL.BlendOp.Add, GAL.BlendFactor.One, GAL.BlendFactor.OneMinusSrcAlpha));

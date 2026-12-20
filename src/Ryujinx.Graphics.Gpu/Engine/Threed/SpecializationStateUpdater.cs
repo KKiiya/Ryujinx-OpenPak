@@ -90,9 +90,12 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="value">The new value</param>
         public void SetEarlyZForce(bool value)
         {
-            _graphics.EarlyZForce = value;
+            if (value != _graphics.EarlyZForce)
+            {
+                _graphics.EarlyZForce = value;
 
-            Signal();
+                Signal();
+            }
         }
 
         /// <summary>
@@ -133,10 +136,13 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="ditherEnable">Whether alpha-to-coverage dithering is enabled</param>
         public void SetAlphaToCoverageEnable(bool enable, bool ditherEnable)
         {
-            _graphics.AlphaToCoverageEnable = enable;
-            _graphics.AlphaToCoverageDitherEnable = ditherEnable;
+            if (enable != _graphics.AlphaToCoverageEnable || ditherEnable != _graphics.AlphaToCoverageDitherEnable)
+            {
+                _graphics.AlphaToCoverageEnable = enable;
+                _graphics.AlphaToCoverageDitherEnable = ditherEnable;
 
-            Signal();
+                Signal();
+            }
         }
 
         /// <summary>
@@ -203,11 +209,16 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="op">The comparison that decides if the fragment should be discarded</param>
         public void SetAlphaTest(bool enable, float reference, CompareOp op)
         {
-            _graphics.AlphaTestEnable = enable;
-            _graphics.AlphaTestReference = reference;
-            _graphics.AlphaTestCompare = op;
+            if (enable != _graphics.AlphaTestEnable ||
+                reference != _graphics.AlphaTestReference ||
+                op != _graphics.AlphaTestCompare)
+            {
+                _graphics.AlphaTestEnable = enable;
+                _graphics.AlphaTestReference = reference;
+                _graphics.AlphaTestCompare = op;
 
-            Signal();
+                Signal();
+            }
         }
 
         /// <summary>

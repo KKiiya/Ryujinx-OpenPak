@@ -115,7 +115,7 @@ namespace Ryujinx.HLE.HOS.Services.Fs.FileSystemProxy
 
             Result result = _fileSystem.Get.OpenFile(ref file.Ref, in name, mode);
 
-            // [Nextendo] A system content file "<id>.nca" is kept by the emulator as a folder
+            // [OpenPak] A system content file "<id>.nca" is kept by the emulator as a folder
             // holding its single part "00" (a split file, as the console's own storage allows).
             // Homebrew that reads system contents itself asks for the file by its name.
             if (result.IsFailure())

@@ -25,6 +25,9 @@ namespace Ryujinx.Graphics.Gpu.Image
         private int _bindCount;
         private readonly int _firstLevel;
         private readonly int _firstLayer;
+        private TextureGroupHandle _lastCopySource;
+        private long _lastCopyVersion;
+        private long _lastCopyDestVersion;
 
         // Sync state for texture flush.
 
@@ -235,7 +238,6 @@ namespace Ryujinx.Graphics.Gpu.Image
         /// Alters the flush balance by the given value. Should increase significantly with each sync, decrease with each write.
         /// A flush balance higher than the threshold will cause a texture to repeatedly copy to a flush buffer on each use.
         /// </summary>
-        /// <param name="modifier">Value to add to the existing flush balance</param>
         /// <returns>True if the new balance is over the threshold, false otherwise</returns>
         private bool ModifyFlushBalance(int modifier)
         {
@@ -379,7 +381,9 @@ namespace Ryujinx.Graphics.Gpu.Image
 
             if (diff > 0)
             {
+                long textureWaitStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 context.Renderer.WaitSync(sync);
+                Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordWaitTiming(8, System.Diagnostics.Stopwatch.GetTimestamp() - textureWaitStart);
 
                 if ((long)(_modifiedSync - sync) > 0)
                 {
@@ -566,8 +570,24 @@ namespace Ryujinx.Graphics.Gpu.Image
         /// <returns>True if the copy was performed, false otherwise</returns>
         public bool Copy(GpuContext context, TextureGroupHandle fromHandle = null)
         {
+            TextureCopyBatch batch = null;
+            return CopyCore(context, fromHandle, ref batch, allowBatch: false);
+        }
+
+        /// <summary>
+        /// Perform a copy from the provided handle to this one, or perform a deferred copy if none is provided.
+        /// Copies are collected in a batch when possible.
+        /// </summary>
+        public bool Copy(GpuContext context, ref TextureCopyBatch batch, TextureGroupHandle fromHandle = null)
+        {
+            return CopyCore(context, fromHandle, ref batch, allowBatch: true);
+        }
+
+        private bool CopyCore(GpuContext context, TextureGroupHandle fromHandle, ref TextureCopyBatch batch, bool allowBatch)
+        {
             bool result = false;
             bool shouldCopy = false;
+            bool deferred = fromHandle == null;
 
             if (fromHandle == null)
             {
@@ -575,6 +595,18 @@ namespace Ryujinx.Graphics.Gpu.Image
 
                 if (fromHandle != null)
                 {
+                    if (_lastCopySource == fromHandle &&
+                        _lastCopyVersion == fromHandle._group.ModifiedVersion &&
+                        _lastCopyDestVersion == _group.ModifiedVersion)
+                    {
+                        if (fromHandle._bindCount == 0)
+                        {
+                            DeferredCopy = null;
+                        }
+
+                        return false;
+                    }
+
                     // Only copy if the copy texture is still modified.
                     // DeferredCopy will be set to null if new data is written from CPU (see the DirtyAction method).
                     // It will also set as unmodified if a copy is deferred to it.
@@ -606,12 +638,39 @@ namespace Ryujinx.Graphics.Gpu.Image
                     to.PropagateScale(from);
                 }
 
-                from.HostTexture.CopyTo(
-                    to.HostTexture,
-                    fromHandle._firstLayer,
-                    _firstLayer,
-                    fromHandle._firstLevel,
-                    _firstLevel);
+                if (allowBatch)
+                {
+                    int level = fromHandle._firstLevel;
+                    int sliceWidth = Math.Max(1, from.Width >> level);
+                    int sliceHeight = Math.Max(1, from.Height >> level);
+                    long sliceBytes = (long)sliceWidth * sliceHeight * from.Info.FormatInfo.BytesPerPixel;
+
+                    batch ??= new TextureCopyBatch();
+                    batch.Add(
+                        from.HostTexture,
+                        to.HostTexture,
+                        fromHandle._firstLayer,
+                        _firstLayer,
+                        fromHandle._firstLevel,
+                        _firstLevel,
+                        sliceBytes);
+                }
+                else
+                {
+                    from.HostTexture.CopyTo(
+                        to.HostTexture,
+                        fromHandle._firstLayer,
+                        _firstLayer,
+                        fromHandle._firstLevel,
+                        _firstLevel);
+                }
+
+                if (deferred)
+                {
+                    _lastCopySource = fromHandle;
+                    _lastCopyVersion = fromHandle._group.ModifiedVersion;
+                    _lastCopyDestVersion = _group.ModifiedVersion;
+                }
 
                 if (fromHandle.Modified)
                 {

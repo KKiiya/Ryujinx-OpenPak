@@ -71,11 +71,11 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
             return ResultCode.Success;
         }
 
-        // [Nextendo, HOME Menu work] The one network known, the one the computer is on, under
+        // [OpenPak, HOME Menu work] The one network known, the one the computer is on, under
         // an id that stays the same as long as its name does.
         private static UInt128 ProfileId(string name)
         {
-            byte[] hash = System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes("nextendo-profile:" + name));
+            byte[] hash = System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes("openpak-profile:" + name));
 
             return System.Runtime.InteropServices.MemoryMarshal.Read<UInt128>(hash);
         }
@@ -232,9 +232,10 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
             };
 
             networkProfile.IpSettingData.IpAddressSetting = new IpAddressSetting(interfaceProperties, unicastAddress);
-            networkProfile.IpSettingData.DnsSetting = new DnsSetting(interfaceProperties);
+            networkProfile.IpSettingData.DnsSetting = new DnsSetting();
+            networkProfile.IpSettingData.Mtu = 1500;
 
-            // [Nextendo, HOME Menu work] The profile is the network the computer is on: its
+            // [OpenPak, HOME Menu work] The profile is the network the computer is on: its
             // wireless network by name, or its cable.
             HostNetwork.Reading host = HostNetwork.Named;
             bool wireless = host.Link == HostNetwork.Link.Wireless && host.Name.Length > 0;
@@ -319,7 +320,7 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
                 context.ResponseData.WriteStruct(new IpAddressSetting(interfaceProperties, unicastAddress));
             }
 
-            context.ResponseData.WriteStruct(new DnsSetting(interfaceProperties));
+            context.ResponseData.WriteStruct(new DnsSetting());
 
             return ResultCode.Success;
         }
@@ -328,7 +329,7 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
         // GetInternetConnectionStatus() -> nn::nifm::detail::sf::InternetConnectionStatus
         public ResultCode GetInternetConnectionStatus(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] The link of the computer itself: wireless with its
+            // [OpenPak, HOME Menu work] The link of the computer itself: wireless with its
             // strength, cable, or none (the HOME Menu draws its top right icon from this).
             HostNetwork.Reading host = HostNetwork.Named;
 
@@ -401,7 +402,7 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
                 GeneralServiceManager.Remove(_generalServiceDetail.ClientId);
             }
         }
-        // [Nextendo, HOME Menu work] nn::nifm::detail::sf::AccessPointData (0x34 bytes), as far as
+        // [OpenPak, HOME Menu work] nn::nifm::detail::sf::AccessPointData (0x34 bytes), as far as
         // the Internet page shows it: SSID length at 0, SSID at 1, bars at 0x2C, channel at 0x2E,
         // authentication at 0x30, encryption at 0x31, available at 0x32-0x33.
         private const int AccessPointSize = 0x34;
@@ -467,7 +468,7 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
         // GetCurrentAccessPoint() -> buffer<nn::nifm::detail::sf::AccessPointData, 0x1a>
         public ResultCode GetCurrentAccessPoint(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] The wireless network the computer is on, by name.
+            // [OpenPak, HOME Menu work] The wireless network the computer is on, by name.
             HostNetwork.Reading host = HostNetwork.Named;
 
             if (host.Link != HostNetwork.Link.Wireless)

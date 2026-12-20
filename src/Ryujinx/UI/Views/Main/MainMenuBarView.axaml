@@ -208,44 +208,44 @@
                     <MenuItem
                         Name="MiiEditorMenuItem" Header="{ext:Locale MenuBar_Actions_MiiEditorButton}" Icon="{ext:Icon fa-solid fa-face-grin-wide}" />
                     <MenuItem Name="XCITrimmerMenuItem" Header="{ext:Locale MenuBar_Actions_XCITrimmerButton}" Icon="{ext:Icon fa-solid fa-scissors}" />
-                    <MenuItem Name="HomeMenuMenuItem" Header="{ext:Locale Dialog_Nextendo_HomeMenuName}" Icon="{ext:Icon fa-solid fa-house}" />
+                    <MenuItem Name="HomeMenuMenuItem" Header="{ext:Locale Dialog_OpenPak_HomeMenuName}" Icon="{ext:Icon fa-solid fa-house}" />
                 </MenuItem>
                 <Separator />
             </MenuItem>
-            <!-- [Nextendo] Top-level, and deliberately WITHOUT EnableNonGameRunningControls: the
+            <!-- [OpenPak] Top-level, and deliberately WITHOUT EnableNonGameRunningControls: the
                  Actions menu above hides itself while a game runs, which is precisely why players
                  had to stop emulation to reach their friends list. -->
-            <MenuItem VerticalAlignment="Center" Header="{ext:Locale Dialog_Nextendo_MenuBarNextendo}">
+            <MenuItem VerticalAlignment="Center" Header="{ext:Locale Dialog_OpenPak_MenuBarOpenPak}">
                 <MenuItem
-                    Name="NextendoLoginMenuItem"
-                    Header="{ext:Locale Dialog_Nextendo_NextendoAccountMenuHeader}"
+                    Name="OpenPakLoginMenuItem"
+                    Header="{ext:Locale Dialog_OpenPak_OpenPakAccountMenuHeader}"
                     Icon="{ext:Icon fa-solid fa-user-astronaut}" />
                 <MenuItem
-                    Name="NextendoHomeMenuSettingsMenuItem"
+                    Name="OpenPakHomeMenuSettingsMenuItem"
                     Header="qLaunch"
                     Icon="{ext:Icon fa-solid fa-house}" />
                 <MenuItem
-                    Name="NextendoFriendsMenuItem"
-                    Header="{ext:Locale Dialog_Nextendo_MenuBarFriends}"
+                    Name="OpenPakFriendsMenuItem"
+                    Header="{ext:Locale Dialog_OpenPak_MenuBarFriends}"
                     InputGesture="Ctrl+F"
                     Icon="{ext:Icon fa-solid fa-user-group}" />
                 <MenuItem
-                    Name="NextendoLobbyMenuItem"
-                    Header="{ext:Locale Dialog_Nextendo_MenuBarLobby}"
+                    Name="OpenPakLobbyMenuItem"
+                    Header="{ext:Locale Dialog_OpenPak_MenuBarLobby}"
                     Icon="{ext:Icon fa-solid fa-users-viewfinder}" />
                 <MenuItem
-                    Name="NextendoRecentMenuItem"
-                    Header="{ext:Locale Dialog_Nextendo_MenuBarRecent}"
+                    Name="OpenPakRecentMenuItem"
+                    Header="{ext:Locale Dialog_OpenPak_MenuBarRecent}"
                     Icon="{ext:Icon fa-solid fa-clock-rotate-left}" />
                 <MenuItem
-                    Name="NextendoDiagnosticMenuItem"
+                    Name="OpenPakDiagnosticMenuItem"
                     Header="Diagnostic (gel de la console)"
                     Icon="{ext:Icon fa-solid fa-stethoscope}" />
                 <Separator />
                 <MenuItem Header="Refresh service information" Command="{Binding RefreshServiceInformationCommand}" Icon="{ext:Icon fa-solid fa-arrows-rotate}" />
                 <MenuItem
-                    Name="NextendoReportMenuItem"
-                    Header="{ext:Locale Dialog_Nextendo_MenuBarReport}"
+                    Name="OpenPakReportMenuItem"
+                    Header="{ext:Locale Dialog_OpenPak_MenuBarReport}"
                     Icon="{ext:Icon fa-solid fa-bug}" />
             </MenuItem>
             <MenuItem VerticalAlignment="Center" Header="{ext:Locale MenuBarView}">
@@ -313,18 +313,18 @@
                         CommandParameter="{x:Static common:SharedConstants.FaqWikiUrl}" />
                     <Separator />
                     <MenuItem
-                        Name="NextendoWikiMenuItem"
-                        Header="{ext:Locale Dialog_Nextendo_HelpNextendoWiki}"
+                        Name="OpenPakWikiMenuItem"
+                        Header="{ext:Locale Dialog_OpenPak_HelpOpenPakWiki}"
                         Icon="{ext:Icon fa-solid fa-book}"
-                        CommandParameter="https://wiki.nextendo.network/" />
+                        CommandParameter="https://wiki.openpak.org/" />
                     <MenuItem
-                        Name="NextendoWebsiteMenuItem"
-                        Header="{ext:Locale Dialog_Nextendo_HelpNextendoWebsite}"
+                        Name="OpenPakWebsiteMenuItem"
+                        Header="{ext:Locale Dialog_OpenPak_HelpOpenPakWebsite}"
                         Icon="{ext:Icon fa-solid fa-globe}"
-                        CommandParameter="https://nextendo.network/" />
+                        CommandParameter="https://openpak.org/" />
                     <MenuItem
-                        Name="NextendoDiscordMenuItem"
-                        Header="{ext:Locale Dialog_Nextendo_HelpNextendoDiscord}"
+                        Name="OpenPakDiscordMenuItem"
+                        Header="{ext:Locale Dialog_OpenPak_HelpOpenPakDiscord}"
                         Icon="{ext:Icon fa-brands fa-discord}"
                         CommandParameter="https://discord.gg/XPfeCMwnzQ" />
                 </MenuItem>

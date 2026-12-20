@@ -527,7 +527,7 @@ namespace Ryujinx.Ava.Systems.Configuration
         public bool PauseEmulationWhileScanningAmiibo { get; set; }
 
         /// <summary>
-        /// [Nextendo] Path to the wallpaper image shown behind the Switch-style launcher
+        /// [OpenPak] Path to the wallpaper image shown behind the Switch-style launcher
         /// </summary>
         public string WallpaperPath { get; set; }
 

@@ -448,7 +448,9 @@ namespace Ryujinx.Graphics.Gpu.Memory
             }
 
             // Wait for the syncpoint.
+            long bufferWaitStart = System.Diagnostics.Stopwatch.GetTimestamp();
             _context.Renderer.WaitSync(currentSync + (ulong)highestDiff);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordWaitTiming(7, System.Diagnostics.Stopwatch.GetTimestamp() - bufferWaitStart);
 
             RemoveRangesAndFlush(overlaps, rangeCount, highestDiff, currentSync, address, endAddress);
             

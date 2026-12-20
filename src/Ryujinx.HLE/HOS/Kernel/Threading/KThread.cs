@@ -76,7 +76,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Threading
 
         public ulong TlsAddress => _tlsAddress;
 
-        // [Nextendo, HOME Menu work] SDK 22 mutexes (qlaunch 22.5.0) compare the lock word with
+        // [OpenPak, HOME Menu work] SDK 22 mutexes (qlaunch 22.5.0) compare the lock word with
         // the u32 at ThreadLocalRegion+0x110 and never write that field themselves: it has to be
         // the thread's own handle, put there when the handle is created. Left at zero, an
         // unlocked mutex (0) reads as "already held by this thread" and the SDK aborts.
@@ -1290,11 +1290,11 @@ namespace Ryujinx.HLE.HOS.Kernel.Threading
             PrintGuestPointerDump();
         }
 
-        // [Nextendo, HOME Menu work] NEXTENDO_IPC_TRACE=1: also dump the memory each register
+        // [OpenPak, HOME Menu work] OPENPAK_IPC_TRACE=1: also dump the memory each register
         // points to (and one level further for X19 to X28), to read guest structures post mortem.
         private void PrintGuestPointerDump()
         {
-            if (System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") != "1")
+            if (System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") != "1")
             {
                 return;
             }

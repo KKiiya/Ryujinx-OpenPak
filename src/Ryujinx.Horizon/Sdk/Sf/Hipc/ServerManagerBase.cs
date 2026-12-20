@@ -192,7 +192,7 @@ namespace Ryujinx.Horizon.Sdk.Sf.Hipc
         }
 
         /// <summary>
-        /// [Nextendo] Called on the server's thread when no request came for <see cref="IdleTimeout"/>
+        /// [OpenPak] Called on the server's thread when no request came for <see cref="IdleTimeout"/>
         /// (nanoseconds): work of the server that does not come from a request.
         /// </summary>
         public Action Idle { get; set; }

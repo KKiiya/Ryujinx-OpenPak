@@ -31,7 +31,7 @@ namespace Ryujinx.Ava
                 ? $"{FullAppName}{(includeVersion ? $" {Program.Version}" : string.Empty)}"
                 : $"{FullAppName}{(includeVersion ? $" {Program.Version}" : string.Empty)} - {LocaleManager.Instance[windowTitleKey.Value]}";
 
-        public static readonly string FullAppName = string.Intern(ReleaseInformation.IsCanaryBuild ? "Ryujinx Nextendo Canary" : "Ryujinx Nextendo");
+        public static readonly string FullAppName = string.Intern(ReleaseInformation.IsCanaryBuild ? "Ryujinx OpenPak Canary" : "Ryujinx OpenPak");
 
         public static MainWindow MainWindow => Current!
             .ApplicationLifetime.Cast<IClassicDesktopStyleApplicationLifetime>()
@@ -71,10 +71,10 @@ namespace Ryujinx.Ava
         {
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
-                // [Nextendo] New Harbor-based UI, opt-in via NEXTENDO_UI=harbor.
+                // [OpenPak] New Harbor-based UI, opt-in via OPENPAK_UI=harbor.
                 // Legacy MainWindow stays the default until the new shell reaches parity.
                 bool useHarborShell = string.Equals(
-                    System.Environment.GetEnvironmentVariable("NEXTENDO_UI"),
+                    System.Environment.GetEnvironmentVariable("OPENPAK_UI"),
                     "harbor",
                     System.StringComparison.OrdinalIgnoreCase);
 

@@ -50,8 +50,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy
             DisableUdpConnReset(BaseSocket);
         }
 
-        // [Nextendo] On Windows a UDP socket raises WSAECONNRESET (10054) on the NEXT recv when a
-        // prior sendto drew back an ICMP "port unreachable" — behaviour that does NOT exist on a
+        // [OpenPak] On Windows a UDP socket raises WSAECONNRESET (10054) on the NEXT recv when a
         // real Switch. Pia's NAT-check / P2P sprays UDP probes (some to ports with no listener),
         // so this spurious reset was surfaced to the game as ECONNRESET, which S2/MK8 read as the
         // network dropping -> it closed the online session -> "A communication error has occurred".
@@ -75,7 +74,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy
             }
         }
 
-        // [Nextendo] IPv6 sockets must be dual-stack so the guest can reach an IPv4 target.
+        // [OpenPak] IPv6 sockets must be dual-stack so the guest can reach an IPv4 target.
         // Our DNS-MITM redirects Nintendo hostnames to an IPv4 server (e.g. a Nintendo service
         // hostname -> 203.0.113.1), and Sfdnsres only ever hands the guest IPv4 addrinfo. But some
         // games' online client opens an AF_INET6 socket and connects to the IPv4 address mapped to
@@ -179,8 +178,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy
         {
             EnsureNetworkInterfaceBound();
 
-            // [Nextendo] Same spurious ICMP-induced reset that DisableUdpConnReset neutralises for
-            // WSAECONNRESET (10054), but for WSAENETRESET (10052) — which SIO_UDP_CONNRESET does NOT
+            // [OpenPak] Same spurious ICMP-induced reset that DisableUdpConnReset neutralises for
             // suppress. A prior sendto to a P2P peer drew back an ICMP error (TTL / transient
             // unreachable), so the NEXT recvfrom on the SHARED P2P socket fails with NetworkReset;
             // S2/MK8 read that as the network dropping and close the online session -> 2618-0006

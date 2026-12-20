@@ -9,7 +9,7 @@ namespace Ryujinx.Horizon.Ovln.Ipc
         [CmifCommand(0)]
         public Result Send(RawMessage message, SendOption option)
         {
-            // [Nextendo, HOME Menu work] To the receivers (the overlay applet draws it).
+            // [OpenPak, HOME Menu work] To the receivers (the overlay applet draws it).
             OvlnQueue.Send(System.Runtime.InteropServices.MemoryMarshal.AsBytes(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref message, 1)), option.EnqueuePosition == 1);
 
             return Result.Success;

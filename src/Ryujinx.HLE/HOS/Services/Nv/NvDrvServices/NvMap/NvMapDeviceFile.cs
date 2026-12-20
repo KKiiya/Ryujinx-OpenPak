@@ -247,7 +247,7 @@ namespace Ryujinx.HLE.HOS.Services.Nv.NvDrvServices.NvMap
             return _maps.Delete(handle) != null;
         }
 
-        // [Nextendo, HOME Menu work] A handle for memory the system already mapped in the guest
+        // [OpenPak, HOME Menu work] A handle for memory the system already mapped in the guest
         // (the shared frame buffers of system applets), as if the guest had created and
         // allocated it itself.
         public static int CreateSharedHandle(ulong address, uint size)

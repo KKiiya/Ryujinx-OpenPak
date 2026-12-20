@@ -18,21 +18,21 @@ namespace Ryujinx.Graphics.Gpu.Image
     /// </summary>
     class TextureCache : IDisposable
     {
-        // [Nextendo] The last pixels given for each size (see GpuContext.NextendoUploadTexture):
+        // [OpenPak] The last pixels given for each size (see GpuContext.OpenPakUploadTexture):
         // a texture of that size read again from the program's memory gets them back, instead of
         // the program's empty one. Nothing is ever written in the program's memory: the program
         // may have freed it and given it to something else meanwhile (written there, a picture
         // showed up in another place, and the overlay applet crashed).
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Width, int Height, int BytesPerPixel), byte[]> _nextendoLatest = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Width, int Height, int BytesPerPixel), byte[]> _openpakLatest = new();
 
-        /// <summary>[Nextendo] See GpuContext.NextendoUploadTexture.</summary>
-        public int NextendoUpload(int width, int height, byte[] pixels, int bytesPerPixel)
+        /// <summary>[OpenPak] See GpuContext.OpenPakUploadTexture.</summary>
+        public int OpenPakUpload(int width, int height, byte[] pixels, int bytesPerPixel)
         {
             int found = 0;
 
             if (pixels.Length == width * height * bytesPerPixel)
             {
-                _nextendoLatest[(width, height, bytesPerPixel)] = pixels;
+                _openpakLatest[(width, height, bytesPerPixel)] = pixels;
             }
 
             foreach (Texture texture in _textures)
@@ -49,13 +49,13 @@ namespace Ryujinx.Graphics.Gpu.Image
             return found;
         }
 
-        /// <summary>[Nextendo] The pixels given for this size forgotten (the page of another friend).</summary>
-        public void NextendoForget(int width, int height, int bytesPerPixel) => _nextendoLatest.TryRemove((width, height, bytesPerPixel), out _);
+        /// <summary>[OpenPak] The pixels given for this size forgotten (the page of another friend).</summary>
+        public void OpenPakForget(int width, int height, int bytesPerPixel) => _openpakLatest.TryRemove((width, height, bytesPerPixel), out _);
 
-        /// <summary>[Nextendo] The pixels last given for a texture of this size, copied over the ones read from the program's memory.</summary>
-        internal bool NextendoLatest(int width, int height, int bytesPerPixel, Span<byte> pixels)
+        /// <summary>[OpenPak] The pixels last given for a texture of this size, copied over the ones read from the program's memory.</summary>
+        internal bool OpenPakLatest(int width, int height, int bytesPerPixel, Span<byte> pixels)
         {
-            if (_nextendoLatest.TryGetValue((width, height, bytesPerPixel), out byte[] latest) && pixels.Length >= latest.Length)
+            if (_openpakLatest.TryGetValue((width, height, bytesPerPixel), out byte[] latest) && pixels.Length >= latest.Length)
             {
                 latest.CopyTo(pixels);
                 return true;
@@ -65,12 +65,12 @@ namespace Ryujinx.Graphics.Gpu.Image
         }
 
         /// <summary>
-        /// [Nextendo] New pixels for the textures of 4 bytes a pixel whose first 64 bytes in the
+        /// [OpenPak] New pixels for the textures of 4 bytes a pixel whose first 64 bytes in the
         /// memory of the program satisfy <paramref name="marked"/> (a picture the emulator gave the
         /// program, recognised by a mark painted in it, at whatever size the program keeps it):
         /// <paramref name="pixelsFor"/> gives them for the size of each. The number found.
         /// </summary>
-        public int NextendoUploadMarked(Func<int, int, byte[]> pixelsFor, Func<byte[], bool> marked, Action<string> report = null)
+        public int OpenPakUploadMarked(Func<int, int, byte[]> pixelsFor, Func<byte[], bool> marked, Action<string> report = null)
         {
             int found = 0;
 
@@ -118,12 +118,12 @@ namespace Ryujinx.Graphics.Gpu.Image
         }
 
         /// <summary>
-        /// [Nextendo] The textures of 4 bytes a pixel whose first 64 bytes in the memory of the
+        /// [OpenPak] The textures of 4 bytes a pixel whose first 64 bytes in the memory of the
         /// program satisfy <paramref name="marked"/> made round: transparent outside the circle
         /// they fill (edge smoothed over a pixel), on the graphics processor and in the memory of
         /// the program (the mark goes with the corner: done once). The number made round.
         /// </summary>
-        public int NextendoRoundMarked(Func<byte[], bool> marked)
+        public int OpenPakRoundMarked(Func<byte[], bool> marked)
         {
             int found = 0;
 

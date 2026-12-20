@@ -9,10 +9,10 @@ namespace Ryujinx.HLE.HOS.Services.News
     {
         public IServiceCreator(ServiceCtx context)
         {
-            // The news of Nextendo, fetched once in the background, in the console's language.
+            // The news of OpenPak, fetched once in the background, in the console's language.
             string language = Ryujinx.HLE.HOS.SystemState.SystemStateMgr.LanguageCodes[(int)context.Device.System.State.DesiredSystemLanguage];
 
-            NextendoNews.Start(language);
+            OpenPakNews.Start(language);
         }
 
         // The HOME Menu calls these by position and keeps each returned interface: every one
@@ -66,7 +66,7 @@ namespace Ryujinx.HLE.HOS.Services.News
 
     class INewsService : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(10100)]
         // PostLocalNews(buffer<bytes, 5>)
         public ResultCode PostLocalNews(ServiceCtx context)
@@ -94,7 +94,7 @@ namespace Ryujinx.HLE.HOS.Services.News
         [CommandCmif(30201)]
         // (u32 format, u32 semantics) -> bool: can this console show news data of that version? The
         // channel page asks it for each article of a channel; no answer (false) made it say an
-        // update was needed. The news Nextendo serves is of a version this firmware shows.
+        // update was needed. The news OpenPak serves is of a version this firmware shows.
         public ResultCode IsVersionSupported(ServiceCtx context)
         {
             context.ResponseData.Write(true);
@@ -137,8 +137,8 @@ namespace Ryujinx.HLE.HOS.Services.News
         }
     }
 
-    // [Nextendo, HOME Menu work] A download the news page starts by itself (the channel list,
-    // a channel's picture): fetched from Nextendo in the background, deciphered, written in the
+    // [OpenPak, HOME Menu work] A download the news page starts by itself (the channel list,
+    // a channel's picture): fetched from OpenPak in the background, deciphered, written in the
     // memory the page gave; the event says it is over. Nothing to be had: over, empty (the page
     // shows "could not load"; left without an answer it waited for ever and the menu froze).
     class IDownloadContext : IpcService
@@ -153,7 +153,7 @@ namespace Ryujinx.HLE.HOS.Services.News
 
             System.Threading.Tasks.Task.Run(() =>
             {
-                byte[] data = url.Length > 0 && memory != null ? NextendoNews.Download(url) : null;
+                byte[] data = url.Length > 0 && memory != null ? OpenPakNews.Download(url) : null;
 
                 if (data != null && (ulong)data.Length <= memory.Size)
                 {
@@ -217,7 +217,7 @@ namespace Ryujinx.HLE.HOS.Services.News
 
         private ResultCode OpenArticle(string newsId)
         {
-            string file = NextendoNews.ArticlePath(newsId);
+            string file = OpenPakNews.ArticlePath(newsId);
 
             _data = newsId.Length > 0 && System.IO.File.Exists(file) ? System.IO.File.ReadAllBytes(file) : System.Array.Empty<byte>();
 

@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace Ryujinx.HLE.HOS.Themes
 {
     /// <summary>
-    /// [Nextendo, HOME Menu themes] One part of a theme (a .nxtheme file of a Themezer pack: the
+    /// [OpenPak, HOME Menu themes] One part of a theme (a .nxtheme file of a Themezer pack: the
     /// HOME Menu, the lock screen, the settings...). The file is a zip (or, for old ones, a
     /// Yaz0 SARC) holding info.json, an optional wallpaper (image.jpg / image.dds), an optional
     /// layout.json and common.json, and optional icons.
@@ -53,7 +53,7 @@ namespace Ryujinx.HLE.HOS.Themes
             }
             else
             {
-                foreach ((string name, byte[] file) in SarcArchive.Read(NextendoBranding.Yaz0Decode(data)).Files)
+                foreach ((string name, byte[] file) in SarcArchive.Read(OpenPakBranding.Yaz0Decode(data)).Files)
                 {
                     part.Files[name] = file;
                 }

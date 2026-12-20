@@ -83,7 +83,7 @@ namespace Ryujinx.Ava.UI.Views.Settings
             }
         }
 
-        // [Nextendo] Pick a local image (jpg/png/svg/...) as the launcher wallpaper; writing the
+        // [OpenPak] Pick a local image (jpg/png/svg/...) as the launcher wallpaper; writing the
         // path to the config makes the carousel show it live, before hitting OK/Apply.
         private async void BrowseWallpaperButton_OnClick(object sender, RoutedEventArgs e)
         {

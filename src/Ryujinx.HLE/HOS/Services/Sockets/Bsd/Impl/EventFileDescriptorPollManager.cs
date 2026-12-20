@@ -53,7 +53,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                     isValidEvent = true;
                 }
 
-                // [Nextendo] A poll requesting NO read/write interest (InputEvents == 0) is VALID in POSIX:
+                // [OpenPak] A poll requesting NO read/write interest (InputEvents == 0) is VALID in POSIX:
                 // it blocks for the timeout and reports only POLLERR/POLLHUP. grpc-core polls its wakeup
                 // eventfd exactly this way while waiting for an async connect to complete. Rejecting it with
                 // EINVAL broke grpc's poll loop -> it closed the fd (EBADF loop) -> S3 NPLN never connected
@@ -88,7 +88,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
 
                     if (socket.ReadEvent.WaitOne(0))
                     {
-                        // [Nextendo] Report readability for a plain Input poll AND for an events==0 poll:
+                        // [OpenPak] Report readability for a plain Input poll AND for an events==0 poll:
                         // grpc-core polls its wakeup eventfd with InputEvents==0 and expects the poll to
                         // return "ready" once it writes that eventfd. Without reporting it here, the grpc
                         // poll deferred forever (never woke) -> S3's friends/presence flow (plaza gate) never

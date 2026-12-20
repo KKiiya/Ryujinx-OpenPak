@@ -663,7 +663,7 @@ namespace Ryujinx.Graphics.Gpu.Image
 
             MemoryOwner<byte> result = ConvertToHostCompatibleFormat(data);
 
-            NextendoRound(data, result.Span);
+            OpenPakRound(data, result.Span);
 
             if (ScaleFactor != 1f && AllowScaledSetData())
             {
@@ -679,12 +679,13 @@ namespace Ryujinx.Graphics.Gpu.Image
                 HostTexture.SetData(result);
             }
 
+            Group.NotifyModified();
             _hasData = true;
         }
 
-        // [Nextendo, HOME Menu work] A picture the emulator gave a program with a mark asking for it
-        // to be round (see GpuContext.NextendoRoundOnLoad): made round as it is read, never shown square.
-        private void NextendoRound(ReadOnlySpan<byte> data, Span<byte> pixels)
+        // [OpenPak, HOME Menu work] A picture the emulator gave a program with a mark asking for it
+        // to be round (see GpuContext.OpenPakRoundOnLoad): made round as it is read, never shown square.
+        private void OpenPakRound(ReadOnlySpan<byte> data, Span<byte> pixels)
         {
             if (Info.FormatInfo.IsCompressed || Info.Levels != 1 || Info.GetLayers() != 1 ||
                 pixels.Length < Info.Width * Info.Height * Info.FormatInfo.BytesPerPixel)
@@ -693,12 +694,12 @@ namespace Ryujinx.Graphics.Gpu.Image
             }
 
             // a picture the emulator gave for this size: given again
-            if (_physicalMemory.TextureCache.NextendoLatest(Info.Width, Info.Height, Info.FormatInfo.BytesPerPixel, pixels))
+            if (_physicalMemory.TextureCache.OpenPakLatest(Info.Width, Info.Height, Info.FormatInfo.BytesPerPixel, pixels))
             {
                 return;
             }
 
-            Func<byte[], float> round = GpuContext.NextendoRoundOnLoad;
+            Func<byte[], float> round = GpuContext.OpenPakRoundOnLoad;
 
             if (round == null || Info.FormatInfo.BytesPerPixel != 4 || Info.Width != Info.Height || Info.Width < 16 || data.Length < 64)
             {
@@ -744,6 +745,7 @@ namespace Ryujinx.Graphics.Gpu.Image
 
             HostTexture.SetData(data);
 
+            Group.NotifyModified();
             _hasData = true;
         }
 
@@ -761,6 +763,7 @@ namespace Ryujinx.Graphics.Gpu.Image
 
             _currentData = null;
 
+            Group.NotifyModified();
             _hasData = true;
         }
 
@@ -779,6 +782,7 @@ namespace Ryujinx.Graphics.Gpu.Image
 
             _currentData = null;
 
+            Group.NotifyModified();
             _hasData = true;
         }
 

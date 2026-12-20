@@ -5,6 +5,7 @@ using LibHac.Fs.Shim;
 using Ryujinx.Common;
 using Ryujinx.Common.Logging;
 using Ryujinx.Horizon.Sdk.Account;
+using Ryujinx.OpenPak;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -26,7 +27,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
         private readonly ConcurrentDictionary<string, UserProfile> _profiles;
         private UserProfile[] _storedOpenedUsers;
 
-        // [Nextendo, HOME Menu work] Users being made by "Add User": edited, then kept or dropped.
+        // [OpenPak, HOME Menu work] Users being made by "Add User": edited, then kept or dropped.
         private readonly ConcurrentDictionary<string, UserProfile> _pending = new();
 
         public UserProfile LastOpenedUser { get; private set; }
@@ -39,8 +40,9 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
             _storedOpenedUsers = [];
 
             _accountSaveDataManager = new AccountSaveDataManager(_profiles);
+            OpenPakConfig.SetProfileSource(() => LastOpenedUser?.UserId.ToString() ?? string.Empty);
 
-            // [Nextendo, HOME Menu work] The default user is made only when there is no user at all:
+            // [OpenPak, HOME Menu work] The default user is made only when there is no user at all:
             // the initial setup of the console takes it away once the player has made their own.
             if (_profiles.IsEmpty)
             {
@@ -98,6 +100,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
                 }
 
                 (LastOpenedUser = profile).AccountState = AccountState.Open;
+                OpenPakConfig.SetActiveProfile(string.Empty);
 
                 _accountSaveDataManager.LastOpened = userId;
             }
@@ -312,7 +315,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
             return _profiles.TryGetValue(userId.ToString(), out profile);
         }
 
-        // [Nextendo, HOME Menu work] The initial setup on a new console: the user the emulator made
+        // [OpenPak, HOME Menu work] The initial setup on a new console: the user the emulator made
         // by itself (RyuPlayer) is not shown, so the setup asks for the player's own user; once
         // the setup is over with a user of the player's, the default one goes away.
         private UserId _hiddenDuringSetup;
@@ -364,8 +367,8 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
             });
         }
 
-        // [Nextendo, HOME Menu work] The order of the users ("Change Order" of the HOME Menu).
-        private static string UserOrderPath => System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "nextendo_user_order.txt");
+        // [OpenPak, HOME Menu work] The order of the users ("Change Order" of the HOME Menu).
+        private static string UserOrderPath => System.IO.Path.Combine(Ryujinx.Common.Configuration.AppDataManager.BaseDirPath, "openpak_user_order.txt");
 
         private List<string> _userOrder;
 

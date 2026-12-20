@@ -56,8 +56,8 @@ namespace Ryujinx.HLE.HOS.Services.Ns
             return ResultCode.Success;
         }
     }
-    // [Nextendo, HOME Menu work] The system update is the update of the emulator: the check
-    // asks GitHub for a newer Ryujinx | Nextendo; "Update" installs it (download, files
+    // [OpenPak, HOME Menu work] The system update is the update of the emulator: the check
+    // asks GitHub for a newer Ryujinx | OpenPak; "Update" installs it (download, files
     // replaced, the emulator starts the HOME Menu again).
     class ISystemUpdateControl : IpcService
     {
@@ -95,7 +95,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
 
                 try
                 {
-                    Task<string> check = Ryujinx.Common.Configuration.NextendoSystemUpdate.Check?.Invoke() ?? Task.FromResult<string>(null);
+                    Task<string> check = Ryujinx.Common.Configuration.OpenPakSystemUpdate.Check?.Invoke() ?? Task.FromResult<string>(null);
 
                     if (await Task.WhenAny(check, Task.Delay(20000)) == check)
                     {
@@ -110,7 +110,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
                 _available = version != null;
                 value[0] = _available ? NeedsDownload : UpToDate;
 
-                Logger.Info?.Print(LogClass.ServiceNs, $"[home] update check: {(version != null ? "Ryujinx | Nextendo " + version + " available" : "up to date")}");
+                Logger.Info?.Print(LogClass.ServiceNs, $"[home] update check: {(version != null ? "Ryujinx | OpenPak " + version + " available" : "up to date")}");
 
                 done.Signal();
             });
@@ -158,7 +158,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
             {
                 Logger.Info?.Print(LogClass.ServiceNs, "[home] update: the emulator installs the new version and restarts");
 
-                Ryujinx.Common.Configuration.NextendoSystemUpdate.Install?.Invoke();
+                Ryujinx.Common.Configuration.OpenPakSystemUpdate.Install?.Invoke();
             }
 
             return ResultCode.Success;

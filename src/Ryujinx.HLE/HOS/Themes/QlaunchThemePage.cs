@@ -1,4 +1,4 @@
-using Ryujinx.Common.Logging;
+﻿using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Kernel.Memory;
 using Ryujinx.HLE.HOS.Kernel.Process;
 using System;
@@ -10,7 +10,7 @@ using System.Text;
 namespace Ryujinx.HLE.HOS.Themes
 {
     /// <summary>
-    /// [Nextendo, HOME Menu themes] The themes installed on the SD card listed in "System Settings >
+    /// [OpenPak, HOME Menu themes] The themes installed on the SD card listed in "System Settings >
     /// Themes" of the HOME Menu, after Basic White and Basic Black. The HOME Menu (qlaunch 22.5.0)
     /// only builds those two entries; code added after its image (Qlaunch/theme_page.s, assembled
     /// by Qlaunch/build.py) builds one more per theme. The emulator puts that code there when the
@@ -81,11 +81,10 @@ namespace Ryujinx.HLE.HOS.Themes
         private static List<(string Target, string File)> _menuParts = [];
         private static bool[] _menuOn = [];
         private static int _confirm = -1;
-        // The texts of the pages of a theme, in each language of the system (an entry shows
-        // about 21 characters: kept short).
+        // The texts of the pages of a theme (an entry shows about 21 characters: kept short).
         private static string _language = "en";
 
-        /// <summary>The language of the page's texts ("en", "fr"...).</summary>
+        /// <summary>The language of the page's texts.</summary>
         internal static string LanguageKey => _language;
 
         private static readonly Dictionary<string, Dictionary<string, string>> _texts = new()
@@ -107,269 +106,10 @@ namespace Ryujinx.HLE.HOS.Themes
                 ["user"] = "User page",
                 ["psl"] = "User selection",
             },
-            ["fr"] = new()
-            {
-                ["apply"] = "Appliquer ce thème",
-                ["back"] = "Retour aux thèmes",
-                ["on"] = "oui",
-                ["off"] = "non",
-                ["confirm"] = "Confirmer la suppression",
-                ["deleteOff"] = "Supprimer les pages « non »",
-                ["deleteAll"] = "Supprimer tout le thème",
-                ["home"] = "Menu HOME",
-                ["lock"] = "Écran de verrouillage",
-                ["apps"] = "Tous les logiciels",
-                ["set"] = "Paramètres de la console",
-                ["news"] = "Actualités",
-                ["user"] = "Page utilisateur",
-                ["psl"] = "Choix de l'utilisateur",
-            },
-            ["de"] = new()
-            {
-                ["apply"] = "Design anwenden",
-                ["back"] = "Zurück zu Designs",
-                ["on"] = "an",
-                ["off"] = "aus",
-                ["confirm"] = "Löschen bestätigen",
-                ["deleteOff"] = "Inaktive Seiten löschen",
-                ["deleteAll"] = "Ganzes Design löschen",
-                ["home"] = "HOME-Menü",
-                ["lock"] = "Sperrbildschirm",
-                ["apps"] = "Alle Software",
-                ["set"] = "Systemeinstellungen",
-                ["news"] = "Neuigkeiten",
-                ["user"] = "Nutzerseite",
-                ["psl"] = "Nutzerauswahl",
-            },
-            ["es"] = new()
-            {
-                ["apply"] = "Aplicar este tema",
-                ["back"] = "Volver a los temas",
-                ["on"] = "sí",
-                ["off"] = "no",
-                ["confirm"] = "Confirmar borrado",
-                ["deleteOff"] = "Borrar páginas en «no»",
-                ["deleteAll"] = "Borrar todo el tema",
-                ["home"] = "Menú HOME",
-                ["lock"] = "Pantalla de bloqueo",
-                ["apps"] = "Todos los programas",
-                ["set"] = "Configuración",
-                ["news"] = "Noticias",
-                ["user"] = "Página de usuario",
-                ["psl"] = "Elegir usuario",
-            },
-            ["it"] = new()
-            {
-                ["apply"] = "Applica questo tema",
-                ["back"] = "Torna ai temi",
-                ["on"] = "sì",
-                ["off"] = "no",
-                ["confirm"] = "Conferma eliminazione",
-                ["deleteOff"] = "Elimina pagine «no»",
-                ["deleteAll"] = "Elimina tutto il tema",
-                ["home"] = "Menu HOME",
-                ["lock"] = "Schermata di blocco",
-                ["apps"] = "Tutti i software",
-                ["set"] = "Impostazioni",
-                ["news"] = "Notizie",
-                ["user"] = "Pagina utente",
-                ["psl"] = "Scelta utente",
-            },
-            ["nl"] = new()
-            {
-                ["apply"] = "Thema toepassen",
-                ["back"] = "Terug naar thema's",
-                ["on"] = "aan",
-                ["off"] = "uit",
-                ["confirm"] = "Verwijderen bevestigen",
-                ["deleteOff"] = "Pagina's 'uit' wissen",
-                ["deleteAll"] = "Heel thema wissen",
-                ["home"] = "HOME-menu",
-                ["lock"] = "Vergrendelscherm",
-                ["apps"] = "Alle software",
-                ["set"] = "Systeeminstellingen",
-                ["news"] = "Nieuws",
-                ["user"] = "Gebruikerspagina",
-                ["psl"] = "Gebruiker kiezen",
-            },
-            ["pt"] = new()
-            {
-                ["apply"] = "Aplicar este tema",
-                ["back"] = "Voltar aos temas",
-                ["on"] = "sim",
-                ["off"] = "não",
-                ["confirm"] = "Confirmar eliminação",
-                ["deleteOff"] = "Apagar páginas «não»",
-                ["deleteAll"] = "Apagar todo o tema",
-                ["home"] = "Menu HOME",
-                ["lock"] = "Ecrã de bloqueio",
-                ["apps"] = "Todo o software",
-                ["set"] = "Definições",
-                ["news"] = "Notícias",
-                ["user"] = "Página do utilizador",
-                ["psl"] = "Escolher utilizador",
-            },
-            ["pt-BR"] = new()
-            {
-                ["apply"] = "Aplicar este tema",
-                ["back"] = "Voltar aos temas",
-                ["on"] = "sim",
-                ["off"] = "não",
-                ["confirm"] = "Confirmar exclusão",
-                ["deleteOff"] = "Excluir páginas «não»",
-                ["deleteAll"] = "Excluir todo o tema",
-                ["home"] = "Menu HOME",
-                ["lock"] = "Tela de bloqueio",
-                ["apps"] = "Todos os softwares",
-                ["set"] = "Configurações",
-                ["news"] = "Notícias",
-                ["user"] = "Página do usuário",
-                ["psl"] = "Escolher usuário",
-            },
-            ["ru"] = new()
-            {
-                ["apply"] = "Применить тему",
-                ["back"] = "Назад к темам",
-                ["on"] = "вкл.",
-                ["off"] = "выкл.",
-                ["confirm"] = "Подтвердить удаление",
-                ["deleteOff"] = "Удалить выкл. страницы",
-                ["deleteAll"] = "Удалить всю тему",
-                ["home"] = "Меню HOME",
-                ["lock"] = "Экран блокировки",
-                ["apps"] = "Все программы",
-                ["set"] = "Настройки системы",
-                ["news"] = "Новости",
-                ["user"] = "Страница пользователя",
-                ["psl"] = "Выбор пользователя",
-            },
-            ["ja"] = new()
-            {
-                ["apply"] = "このテーマを適用",
-                ["back"] = "テーマ一覧に戻る",
-                ["on"] = "オン",
-                ["off"] = "オフ",
-                ["confirm"] = "削除を確定",
-                ["deleteOff"] = "オフのページを削除",
-                ["deleteAll"] = "テーマをすべて削除",
-                ["home"] = "HOMEメニュー",
-                ["lock"] = "ロック画面",
-                ["apps"] = "すべてのソフト",
-                ["set"] = "設定",
-                ["news"] = "ニュース",
-                ["user"] = "ユーザーページ",
-                ["psl"] = "ユーザー選択",
-            },
-            ["ko"] = new()
-            {
-                ["apply"] = "이 테마 적용",
-                ["back"] = "테마로 돌아가기",
-                ["on"] = "켜짐",
-                ["off"] = "꺼짐",
-                ["confirm"] = "삭제 확인",
-                ["deleteOff"] = "꺼진 페이지 삭제",
-                ["deleteAll"] = "테마 전체 삭제",
-                ["home"] = "HOME 메뉴",
-                ["lock"] = "잠금 화면",
-                ["apps"] = "모든 소프트웨어",
-                ["set"] = "설정",
-                ["news"] = "뉴스",
-                ["user"] = "유저 페이지",
-                ["psl"] = "유저 선택",
-            },
-            ["zh-Hans"] = new()
-            {
-                ["apply"] = "应用此主题",
-                ["back"] = "返回主题",
-                ["on"] = "开",
-                ["off"] = "关",
-                ["confirm"] = "确认删除",
-                ["deleteOff"] = "删除关闭的页面",
-                ["deleteAll"] = "删除整个主题",
-                ["home"] = "HOME菜单",
-                ["lock"] = "锁定画面",
-                ["apps"] = "所有软件",
-                ["set"] = "设置",
-                ["news"] = "新闻",
-                ["user"] = "用户页面",
-                ["psl"] = "选择用户",
-            },
-            ["zh-Hant"] = new()
-            {
-                ["apply"] = "套用此主題",
-                ["back"] = "返回主題",
-                ["on"] = "開",
-                ["off"] = "關",
-                ["confirm"] = "確認刪除",
-                ["deleteOff"] = "刪除關閉的頁面",
-                ["deleteAll"] = "刪除整個主題",
-                ["home"] = "HOME選單",
-                ["lock"] = "鎖定畫面",
-                ["apps"] = "所有軟體",
-                ["set"] = "設定",
-                ["news"] = "新聞",
-                ["user"] = "使用者頁面",
-                ["psl"] = "選擇使用者",
-            },
-            ["pl"] = new()
-            {
-                ["apply"] = "Zastosuj motyw",
-                ["back"] = "Wróć do motywów",
-                ["on"] = "wł.",
-                ["off"] = "wył.",
-                ["confirm"] = "Potwierdź usunięcie",
-                ["deleteOff"] = "Usuń wyłączone strony",
-                ["deleteAll"] = "Usuń cały motyw",
-                ["home"] = "Menu HOME",
-                ["lock"] = "Ekran blokady",
-                ["apps"] = "Całe oprogramowanie",
-                ["set"] = "Ustawienia",
-                ["news"] = "Aktualności",
-                ["user"] = "Strona użytkownika",
-                ["psl"] = "Wybór użytkownika",
-            },
-            ["th"] = new()
-            {
-                ["apply"] = "ใช้ธีมนี้",
-                ["back"] = "กลับไปที่ธีม",
-                ["on"] = "เปิด",
-                ["off"] = "ปิด",
-                ["confirm"] = "ยืนยันการลบ",
-                ["deleteOff"] = "ลบหน้าที่ปิด",
-                ["deleteAll"] = "ลบทั้งธีม",
-                ["home"] = "เมนู HOME",
-                ["lock"] = "หน้าจอล็อก",
-                ["apps"] = "ซอฟต์แวร์ทั้งหมด",
-                ["set"] = "การตั้งค่า",
-                ["news"] = "ข่าว",
-                ["user"] = "หน้าผู้ใช้",
-                ["psl"] = "เลือกผู้ใช้",
-            },
         };
 
-        /// <summary>The language of the system, for the texts of the pages of a theme.</summary>
-        public static void SetLanguage(SystemState.SystemLanguage language) => _language = language switch
-        {
-            SystemState.SystemLanguage.French => "fr",
-            SystemState.SystemLanguage.CanadianFrench => "fr",
-            SystemState.SystemLanguage.German => "de",
-            SystemState.SystemLanguage.Spanish => "es",
-            SystemState.SystemLanguage.LatinAmericanSpanish => "es",
-            SystemState.SystemLanguage.Italian => "it",
-            SystemState.SystemLanguage.Dutch => "nl",
-            SystemState.SystemLanguage.Portuguese => "pt",
-            SystemState.SystemLanguage.BrazilianPortuguese => "pt-BR",
-            SystemState.SystemLanguage.Russian => "ru",
-            SystemState.SystemLanguage.Japanese => "ja",
-            SystemState.SystemLanguage.Korean => "ko",
-            SystemState.SystemLanguage.Chinese => "zh-Hans",
-            SystemState.SystemLanguage.SimplifiedChinese => "zh-Hans",
-            SystemState.SystemLanguage.Taiwanese => "zh-Hant",
-            SystemState.SystemLanguage.TraditionalChinese => "zh-Hant",
-            SystemState.SystemLanguage.Polish => "pl",
-            SystemState.SystemLanguage.Thai => "th",
-            _ => "en",
-        };
+        /// <summary>Sets the language of the pages of a theme (English only).</summary>
+        public static void SetLanguage(SystemState.SystemLanguage language) => _language = "en";
 
         private static string Text(string key) =>
             (_texts.TryGetValue(_language, out var texts) && texts.TryGetValue(key, out string text)) ? text : _texts["en"][key];
@@ -393,7 +133,7 @@ namespace Ryujinx.HLE.HOS.Themes
                 return false;
             }
 
-            // Built by the system: the themes, or the "Ryujinx | Nextendo" section.
+            // Built by the system: the themes, or the "Ryujinx | OpenPak" section.
             _menuPack = null;
             _confirm = -1;
 
@@ -505,7 +245,7 @@ namespace Ryujinx.HLE.HOS.Themes
 
             KProcess process = _process;
 
-            // [Nextendo, HOME Menu work] Leaving the "Ryujinx | Nextendo" section with settings
+            // [OpenPak, HOME Menu work] Leaving the "Ryujinx | OpenPak" section with settings
             // changed that need a restart: the restart dialog first.
             if (pressed && process != null && QlaunchSettingsPage.Active && QlaunchSettingsPage.RestartPending)
             {
@@ -601,9 +341,9 @@ namespace Ryujinx.HLE.HOS.Themes
             }
 
             _menuPack = _packs[entry];
-            _menuParts = NextendoThemes.PartsOf(_menuPack);
+            _menuParts = OpenPakThemes.PartsOf(_menuPack);
 
-            HashSet<string> off = _menuPack == NextendoThemes.Chosen ? NextendoThemes.ExcludedTargets : [];
+            HashSet<string> off = _menuPack == OpenPakThemes.Chosen ? OpenPakThemes.ExcludedTargets : [];
 
             _menuOn = _menuParts.Select(p => !off.Contains(p.Target)).ToArray();
             _confirm = -1;
@@ -646,12 +386,12 @@ namespace Ryujinx.HLE.HOS.Themes
 
                 if (_menuOn.Any(on => on))
                 {
-                    NextendoThemes.SetChoice(pack, off);
+                    OpenPakThemes.SetChoice(pack, off);
                     Logger.Info?.Print(LogClass.ServiceSet, $"[theme] HOME Menu theme: {pack} (pages left out: {string.Join(", ", off)}), the HOME Menu starts again");
                 }
                 else
                 {
-                    NextendoThemes.Chosen = null;
+                    OpenPakThemes.Chosen = null;
                     Logger.Info?.Print(LogClass.ServiceSet, "[theme] HOME Menu theme: no page kept, the system's, the HOME Menu starts again");
                 }
 
@@ -691,13 +431,13 @@ namespace Ryujinx.HLE.HOS.Themes
                 bool all = part == DeleteAllRow || _menuOn.All(on => !on);
                 List<string> files = _menuParts.Where((p, i) => all || !_menuOn[i]).Select(p => p.File).ToList();
                 string pack = _menuPack;
-                bool inUse = pack == NextendoThemes.Current;
+                bool inUse = pack == OpenPakThemes.Current;
 
-                NextendoThemes.Delete(pack, files);
+                OpenPakThemes.Delete(pack, files);
 
                 Logger.Info?.Print(LogClass.ServiceSet, $"[theme] {pack}: {files.Count} page(s) deleted");
 
-                _menuParts = NextendoThemes.PartsOf(pack);
+                _menuParts = OpenPakThemes.PartsOf(pack);
 
                 if (all || _menuParts.Count == 0)
                 {
@@ -705,7 +445,7 @@ namespace Ryujinx.HLE.HOS.Themes
 
                     if (inUse)
                     {
-                        NextendoThemes.Chosen = null;
+                        OpenPakThemes.Chosen = null;
                         HomeMenuStatus.RequestPower(true);
 
                         return;
@@ -756,8 +496,8 @@ namespace Ryujinx.HLE.HOS.Themes
         /// <summary>Puts the code and the data after the image, and points the page at them.</summary>
         internal static void Apply(KProcess process, ulong baseAddress)
         {
-            // [Nextendo] the HOME Menu as the console has it: no themes page, no added section
-            if (Ryujinx.Common.Configuration.NextendoHomeMenuVanilla.Enabled)
+            // [OpenPak] the HOME Menu as the console has it: no themes page, no added section
+            if (Ryujinx.Common.Configuration.OpenPakHomeMenuVanilla.Enabled)
             {
                 return;
             }
@@ -794,8 +534,8 @@ namespace Ryujinx.HLE.HOS.Themes
                 process.CpuMemory.Write(baseAddress + slots[i], slot);
             }
 
-            // [Nextendo, HOME Menu work] +0x420: the page uses select boxes (the "Ryujinx |
-            // Nextendo" section), its base then makes their request holder (+0xBB8).
+            // [OpenPak, HOME Menu work] +0x420: the page uses select boxes (the "Ryujinx |
+            // OpenPak" section), its base then makes their request holder (+0xBB8).
             byte[] selectBoxes = new byte[8];
 
             BinaryPrimitives.WriteUInt64LittleEndian(selectBoxes, Cave + 0x38);
@@ -812,8 +552,8 @@ namespace Ryujinx.HLE.HOS.Themes
                 process.CpuMemory.Write(baseAddress + Cave + CodeSize + 0x6030 + (ulong)(8 * i), dialog[i]);
             }
 
-            // [Nextendo, HOME Menu work] The virtual game cards page's welcome, seen already.
-            process.CpuMemory.Write(baseAddress + Cave + CodeSize + VgcWelcomeSeenAt, (byte)(NextendoVirtualCards.WelcomeSeen ? 1 : 0));
+            // [OpenPak, HOME Menu work] The virtual game cards page's welcome, seen already.
+            process.CpuMemory.Write(baseAddress + Cave + CodeSize + VgcWelcomeSeenAt, (byte)(OpenPakVirtualCards.WelcomeSeen ? 1 : 0));
 
             // The page's own code, changed to know the added entries (Qlaunch/build.py).
             byte[] patches = Ryujinx.Common.EmbeddedResources.Read("Ryujinx.HLE/HOS/Themes/Qlaunch/theme_page.patches");
@@ -902,12 +642,12 @@ namespace Ryujinx.HLE.HOS.Themes
 
             string theme = picked < 0 ? null : _packs[picked];
 
-            if (theme == NextendoThemes.Current)
+            if (theme == OpenPakThemes.Current)
             {
                 return false;
             }
 
-            NextendoThemes.Chosen = theme;
+            OpenPakThemes.Chosen = theme;
 
             Logger.Info?.Print(LogClass.ServiceSet, $"[theme] HOME Menu theme: {theme ?? "the system's"}, the HOME Menu starts again");
 
@@ -917,7 +657,7 @@ namespace Ryujinx.HLE.HOS.Themes
         }
 
         /// <summary>
-        /// [Nextendo, HOME Menu work] A choice made in a select box of the "Ryujinx | Nextendo"
+        /// [OpenPak, HOME Menu work] A choice made in a select box of the "Ryujinx | OpenPak"
         /// section (the added code says so): the setting takes it, the entries show it.
         /// </summary>
         internal static bool TakeSettingsResult(KProcess process)
@@ -947,7 +687,7 @@ namespace Ryujinx.HLE.HOS.Themes
         // The virtual game cards page's welcome seen (read by the added code: data page).
         private const ulong VgcWelcomeSeenAt = 0x6300;
 
-        /// <summary>[Nextendo, HOME Menu work] The virtual game cards page's welcome was seen.</summary>
+        /// <summary>[OpenPak, HOME Menu work] The virtual game cards page's welcome was seen.</summary>
         internal static void SetVgcWelcomeSeen()
         {
             KProcess process = _process;
@@ -962,7 +702,7 @@ namespace Ryujinx.HLE.HOS.Themes
             }
         }
 
-        /// <summary>[Nextendo, HOME Menu work] The restart dialog of the settings answered.</summary>
+        /// <summary>[OpenPak, HOME Menu work] The restart dialog of the settings answered.</summary>
         internal static bool TakeRestartAnswer(KProcess process)
         {
             if (process != _process)
@@ -1022,7 +762,7 @@ namespace Ryujinx.HLE.HOS.Themes
         // The data page: what the code reads (see theme_page.s).
         private static void WriteData(byte[] data)
         {
-            List<string> packs = NextendoThemes.Packs();
+            List<string> packs = OpenPakThemes.Packs();
 
             _packs = packs;
 
@@ -1043,7 +783,7 @@ namespace Ryujinx.HLE.HOS.Themes
             int count = Math.Min(packs.Count, MaxEntries);
 
             BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0), count);
-            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(4), packs.IndexOf(NextendoThemes.Current ?? "") is int chosen and < MaxEntries ? chosen : -1);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(4), packs.IndexOf(OpenPakThemes.Current ?? "") is int chosen and < MaxEntries ? chosen : -1);
             BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x30), -2); // nothing picked yet
             BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x3E4), EntriesToMake(count));
             Encoding.ASCII.GetBytes(RefreshSignal).CopyTo(data.AsSpan(0x3F0));
@@ -1057,7 +797,7 @@ namespace Ryujinx.HLE.HOS.Themes
 
                 name.AsSpan(0, Math.Min(name.Length, 0xFE)).CopyTo(data.AsSpan(0x400 + 0x100 * i));
 
-                byte[] picture = NextendoThemes.Picture(packs[i]);
+                byte[] picture = OpenPakThemes.Picture(packs[i]);
 
                 _pictures[i] ??= new byte[PictureSize];
 
@@ -1138,7 +878,7 @@ namespace Ryujinx.HLE.HOS.Themes
 
                     if (i < _menuParts.Count)
                     {
-                        byte[] thumb = NextendoThemes.PartThumbnail(_menuParts[i].File);
+                        byte[] thumb = OpenPakThemes.PartThumbnail(_menuParts[i].File);
 
                         if (thumb != null && thumb.Length <= PictureSize)
                         {

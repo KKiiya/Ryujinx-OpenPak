@@ -381,7 +381,7 @@ namespace Ryujinx.Input.HLE
             ReloadConfiguration(inputConfig, playerInputAssignments, enableKeyboard, enableMouse);
         }
 
-        /// <summary>[Nextendo] A button of a player's controller (or of its keyboard mapping) is down.</summary>
+        /// <summary>[OpenPak] A button of a player's controller (or of its keyboard mapping) is down.</summary>
         public bool AnyButtonPressed { get; private set; }
 
         public void Update(float aspectRatio = 1)

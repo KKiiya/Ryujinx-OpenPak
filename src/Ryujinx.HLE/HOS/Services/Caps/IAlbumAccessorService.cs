@@ -3,7 +3,7 @@ namespace Ryujinx.HLE.HOS.Services.Caps
     [Service("caps:a")]
     class IAlbumAccessorService : IpcService
     {
-        // [Nextendo, HOME Menu work] The album storage is the microSD card.
+        // [OpenPak, HOME Menu work] The album storage is the microSD card.
         [CommandCmif(5)]
         // IsAlbumMounted(u8 storage) -> bool
         public ResultCode IsAlbumMounted(ServiceCtx context)

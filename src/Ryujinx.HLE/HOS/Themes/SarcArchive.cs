@@ -8,7 +8,7 @@ using System.Text;
 namespace Ryujinx.HLE.HOS.Themes
 {
     /// <summary>
-    /// [Nextendo, HOME Menu themes] A SARC archive (the layout archives of the system, .szs once
+    /// [OpenPak, HOME Menu themes] A SARC archive (the layout archives of the system, .szs once
     /// Yaz0-compressed): its files by name, read and written again. Each file keeps the alignment
     /// it had, which the system needs (the texture archive is mapped as GPU memory).
     /// </summary>

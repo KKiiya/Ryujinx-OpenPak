@@ -103,5 +103,14 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
         {
             return _applicationServiceServer.ListQualifiedUsers(context);
         }
+
+        [CommandCmif(401)]
+        // GetPinCodeLength() -> u32
+        public ResultCode GetPinCodeLength(ServiceCtx context)
+        {
+            context.ResponseData.Write(0u);
+
+            return ResultCode.Success;
+        }
     }
 }

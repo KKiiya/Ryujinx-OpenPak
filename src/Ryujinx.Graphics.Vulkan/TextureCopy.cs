@@ -218,7 +218,8 @@ namespace Ryujinx.Graphics.Vulkan
             int srcLevel,
             int dstLevel,
             int depthOrLayers,
-            int levels)
+            int levels,
+            bool insertBarriers = true)
         {
             int srcZ;
             int srcLayer;
@@ -300,19 +301,22 @@ namespace Ryujinx.Graphics.Vulkan
             ImageAspectFlags srcAspect = srcInfo.Format.ConvertAspectFlags();
             ImageAspectFlags dstAspect = dstInfo.Format.ConvertAspectFlags();
 
-            TextureView.InsertImageBarrier(
-                api,
-                commandBuffer,
-                srcImage,
-                TextureStorage.DefaultAccessMask,
-                AccessFlags.TransferReadBit,
-                PipelineStageFlags.AllCommandsBit,
-                PipelineStageFlags.TransferBit,
-                srcAspect,
-                srcViewLayer + srcLayer,
-                srcViewLevel + srcLevel,
-                srcLayers,
-                levels);
+            if (insertBarriers)
+            {
+                TextureView.InsertImageBarrier(
+                    api,
+                    commandBuffer,
+                    srcImage,
+                    TextureStorage.DefaultAccessMask,
+                    AccessFlags.TransferReadBit,
+                    PipelineStageFlags.AllCommandsBit,
+                    PipelineStageFlags.TransferBit,
+                    srcAspect,
+                    srcViewLayer + srcLayer,
+                    srcViewLevel + srcLevel,
+                    srcLayers,
+                    levels);
+            }
 
             for (int level = 0; level < levels; level++)
             {
@@ -369,19 +373,246 @@ namespace Ryujinx.Graphics.Vulkan
                 }
             }
 
-            TextureView.InsertImageBarrier(
-                api,
-                commandBuffer,
-                dstImage,
-                AccessFlags.TransferWriteBit,
-                TextureStorage.DefaultAccessMask,
-                PipelineStageFlags.TransferBit,
-                PipelineStageFlags.AllCommandsBit,
+            if (insertBarriers)
+            {
+                TextureView.InsertImageBarrier(
+                    api,
+                    commandBuffer,
+                    dstImage,
+                    AccessFlags.TransferWriteBit,
+                    TextureStorage.DefaultAccessMask,
+                    PipelineStageFlags.TransferBit,
+                    PipelineStageFlags.AllCommandsBit,
+                    dstAspect,
+                    dstViewLayer + dstLayer,
+                    dstViewLevel + dstLevel,
+                    dstLayers,
+                    levels);
+            }
+        }
+
+        /// <summary>
+        /// Copies a batch of slices between the same pair of images. All copies are
+        /// recorded into shared image barriers and as few copy commands as possible.
+        /// </summary>
+        public static unsafe void CopySlices(
+            Vk api,
+            CommandBuffer commandBuffer,
+            Image srcImage,
+            Image dstImage,
+            TextureCreateInfo srcInfo,
+            TextureCreateInfo dstInfo,
+            TextureCreateInfo srcStorageInfo,
+            TextureCreateInfo dstStorageInfo,
+            int srcViewLayer,
+            int dstViewLayer,
+            int srcViewLevel,
+            int dstViewLevel,
+            ReadOnlySpan<TextureCopySlice> slices)
+        {
+            if (slices.IsEmpty)
+            {
+                return;
+            }
+
+            const int MaxRegionsPerCommand = 64;
+
+            ImageAspectFlags srcAspect = srcInfo.Format.ConvertAspectFlags();
+            ImageAspectFlags dstAspect = dstInfo.Format.ConvertAspectFlags();
+            bool resolve = srcInfo.Samples > 1 && srcInfo.Samples != dstInfo.Samples;
+
+            if (resolve)
+            {
+                ImageResolve* regions = stackalloc ImageResolve[MaxRegionsPerCommand];
+
+                for (int sliceIndex = 0; sliceIndex < slices.Length;)
+                {
+                    int count = 0;
+
+                    while (sliceIndex < slices.Length && count < MaxRegionsPerCommand)
+                    {
+                        TextureCopySlice slice = slices[sliceIndex++];
+
+                        BuildCopyRegion(
+                            srcInfo,
+                            dstInfo,
+                            srcStorageInfo,
+                            dstStorageInfo,
+                            srcViewLayer,
+                            dstViewLayer,
+                            srcViewLevel,
+                            dstViewLevel,
+                            srcAspect,
+                            dstAspect,
+                            slice.SourceLayer,
+                            slice.DestinationLayer,
+                            slice.SourceLevel,
+                            slice.DestinationLevel,
+                            out ImageSubresourceLayers srcSl,
+                            out ImageSubresourceLayers dstSl,
+                            out Offset3D srcOffset,
+                            out Offset3D dstOffset,
+                            out Extent3D extent);
+
+                        regions[count++] = new ImageResolve(srcSl, srcOffset, dstSl, dstOffset, extent);
+                    }
+
+                    api.CmdResolveImage(commandBuffer, srcImage, ImageLayout.General, dstImage, ImageLayout.General, (uint)count, regions);
+                }
+            }
+            else
+            {
+                ImageCopy* regions = stackalloc ImageCopy[MaxRegionsPerCommand];
+
+                for (int sliceIndex = 0; sliceIndex < slices.Length;)
+                {
+                    int count = 0;
+
+                    while (sliceIndex < slices.Length && count < MaxRegionsPerCommand)
+                    {
+                        TextureCopySlice slice = slices[sliceIndex++];
+
+                        BuildCopyRegion(
+                            srcInfo,
+                            dstInfo,
+                            srcStorageInfo,
+                            dstStorageInfo,
+                            srcViewLayer,
+                            dstViewLayer,
+                            srcViewLevel,
+                            dstViewLevel,
+                            srcAspect,
+                            dstAspect,
+                            slice.SourceLayer,
+                            slice.DestinationLayer,
+                            slice.SourceLevel,
+                            slice.DestinationLevel,
+                            out ImageSubresourceLayers srcSl,
+                            out ImageSubresourceLayers dstSl,
+                            out Offset3D srcOffset,
+                            out Offset3D dstOffset,
+                            out Extent3D extent);
+
+                        regions[count++] = new ImageCopy(srcSl, srcOffset, dstSl, dstOffset, extent);
+                    }
+
+                    api.CmdCopyImage(commandBuffer, srcImage, ImageLayout.General, dstImage, ImageLayout.General, (uint)count, regions);
+                }
+            }
+        }
+
+        private static void BuildCopyRegion(
+            TextureCreateInfo srcInfo,
+            TextureCreateInfo dstInfo,
+            TextureCreateInfo srcStorageInfo,
+            TextureCreateInfo dstStorageInfo,
+            int srcViewLayer,
+            int dstViewLayer,
+            int srcViewLevel,
+            int dstViewLevel,
+            ImageAspectFlags srcAspect,
+            ImageAspectFlags dstAspect,
+            int srcDepthOrLayer,
+            int dstDepthOrLayer,
+            int srcLevel,
+            int dstLevel,
+            out ImageSubresourceLayers srcSl,
+            out ImageSubresourceLayers dstSl,
+            out Offset3D srcOffset,
+            out Offset3D dstOffset,
+            out Extent3D extent)
+        {
+            int srcZ;
+            int srcLayer;
+            int srcDepth;
+            int srcLayers;
+
+            if (srcInfo.Target == Target.Texture3D)
+            {
+                srcZ = srcDepthOrLayer;
+                srcLayer = 0;
+                srcDepth = 1;
+                srcLayers = 1;
+            }
+            else
+            {
+                srcZ = 0;
+                srcLayer = srcDepthOrLayer;
+                srcDepth = 1;
+                srcLayers = 1;
+            }
+
+            int dstZ;
+            int dstLayer;
+            int dstLayers;
+
+            if (dstInfo.Target == Target.Texture3D)
+            {
+                dstZ = dstDepthOrLayer;
+                dstLayer = 0;
+                dstLayers = 1;
+            }
+            else
+            {
+                dstZ = 0;
+                dstLayer = dstDepthOrLayer;
+                dstLayers = 1;
+            }
+
+            int srcWidth = Math.Max(1, srcInfo.Width >> srcLevel);
+            int srcHeight = Math.Max(1, srcInfo.Height >> srcLevel);
+            int dstWidth = Math.Max(1, dstInfo.Width >> dstLevel);
+            int dstHeight = Math.Max(1, dstInfo.Height >> dstLevel);
+
+            int blockWidth = 1;
+            int blockHeight = 1;
+            bool sizeInBlocks = false;
+
+            if (!srcInfo.IsCompressed && dstInfo.IsCompressed)
+            {
+                srcWidth *= dstInfo.BlockWidth;
+                srcHeight *= dstInfo.BlockHeight;
+                blockWidth = dstInfo.BlockWidth;
+                blockHeight = dstInfo.BlockHeight;
+                sizeInBlocks = true;
+            }
+            else if (srcInfo.IsCompressed && !dstInfo.IsCompressed)
+            {
+                dstWidth *= srcInfo.BlockWidth;
+                dstHeight *= srcInfo.BlockHeight;
+                blockWidth = srcInfo.BlockWidth;
+                blockHeight = srcInfo.BlockHeight;
+            }
+
+            int width = Math.Min(srcWidth, dstWidth);
+            int height = Math.Min(srcHeight, dstHeight);
+
+            int copyWidth = sizeInBlocks ? BitUtils.DivRoundUp(width, blockWidth) : width;
+            int copyHeight = sizeInBlocks ? BitUtils.DivRoundUp(height, blockHeight) : height;
+
+            int srcMipW = Math.Max(1, srcStorageInfo.Width >> (srcViewLevel + srcLevel));
+            int srcMipH = Math.Max(1, srcStorageInfo.Height >> (srcViewLevel + srcLevel));
+            int dstMipW = Math.Max(1, dstStorageInfo.Width >> (dstViewLevel + dstLevel));
+            int dstMipH = Math.Max(1, dstStorageInfo.Height >> (dstViewLevel + dstLevel));
+
+            copyWidth = Math.Min(copyWidth, Math.Min(srcMipW, dstMipW));
+            copyHeight = Math.Min(copyHeight, Math.Min(srcMipH, dstMipH));
+
+            srcSl = new ImageSubresourceLayers(
+                srcAspect,
+                (uint)(srcViewLevel + srcLevel),
+                (uint)(srcViewLayer + srcLayer),
+                (uint)srcLayers);
+
+            dstSl = new ImageSubresourceLayers(
                 dstAspect,
-                dstViewLayer + dstLayer,
-                dstViewLevel + dstLevel,
-                dstLayers,
-                levels);
+                (uint)(dstViewLevel + dstLevel),
+                (uint)(dstViewLayer + dstLayer),
+                (uint)dstLayers);
+
+            srcOffset = new Offset3D(0, 0, srcZ);
+            dstOffset = new Offset3D(0, 0, dstZ);
+            extent = new Extent3D((uint)copyWidth, (uint)copyHeight, (uint)srcDepth);
         }
 
         public unsafe static void ResolveDepthStencil(

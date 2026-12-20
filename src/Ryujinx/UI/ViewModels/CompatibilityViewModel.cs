@@ -42,24 +42,24 @@ namespace Ryujinx.Ava.UI.ViewModels
             get
             {
                 IEnumerable<CompatibilityEntry> entries = _currentEntries;
-                if (OnlyShowNextendoGames)
-                    entries = entries.Where(x => x.IsNextendo);
+                if (OnlyShowOpenPakGames)
+                    entries = entries.Where(x => x.IsOpenPak);
                 if (OnlyShowOwnedGames)
                     entries = entries.Where(x => x.TitleId.Check(tid => _ownedGameTitleIds.ContainsIgnoreCase(tid)));
                 return entries;
             }
         }
 
-        private bool _onlyShowNextendoGames;
+        private bool _onlyShowOpenPakGames;
 
-        // [Nextendo] Only the games playable online on Nextendo Network. Turning it on shows the
+        // [OpenPak] Only the games playable online on OpenPak. Turning it on shows the
         // whole list of them, owned or not: that is what the button is for.
-        public bool OnlyShowNextendoGames
+        public bool OnlyShowOpenPakGames
         {
-            get => _onlyShowNextendoGames;
+            get => _onlyShowOpenPakGames;
             set
             {
-                _onlyShowNextendoGames = value;
+                _onlyShowOpenPakGames = value;
                 if (value && _onlyShowOwnedGames)
                 {
                     _onlyShowOwnedGames = false;
@@ -70,15 +70,15 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
         }
 
-        private static void LoadNextendoCatalogTitles()
+        private static void LoadOpenPakCatalogTitles()
         {
             Dictionary<string, string> versions = new(StringComparer.OrdinalIgnoreCase);
-            foreach (KeyValuePair<string, Ryujinx.Ava.Common.ServiceListing> listing in Ryujinx.Ava.Common.NextendoServiceCatalog.SnapshotListings())
+            foreach (KeyValuePair<string, Ryujinx.Ava.Common.ServiceListing> listing in Ryujinx.Ava.Common.OpenPakServiceCatalog.SnapshotListings())
             {
                 if (listing.Value?.Enabled == true)
                     versions[listing.Key] = listing.Value.Version ?? string.Empty;
             }
-            CompatibilityEntry.NextendoCatalogVersions = versions;
+            CompatibilityEntry.OpenPakCatalogVersions = versions;
         }
 
         public CompatibilityViewModel() {}
@@ -89,7 +89,7 @@ namespace Ryujinx.Ava.UI.ViewModels
         public CompatibilityViewModel(ApplicationLibrary appLibrary)
         {
             _appLibrary = appLibrary;
-            LoadNextendoCatalogTitles();
+            LoadOpenPakCatalogTitles();
             AppCountUpdated(null, null);
             CountByStatus();
             _appLibrary.ApplicationCountUpdated += AppCountUpdated;

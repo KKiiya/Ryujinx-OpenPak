@@ -1,4 +1,4 @@
-using Ryujinx.Common.Logging;
+﻿using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Ipc;
 using Ryujinx.HLE.HOS.Kernel.Threading;
 using Ryujinx.Horizon.Common;
@@ -22,6 +22,16 @@ namespace Ryujinx.HLE.HOS.Services.Nim.Ntc.StaticService
             //       autonomic_correction_immediate_try_count_max, autonomic_correction_immediate_try_interval_milliseconds
         }
 
+        private static void CorrectNetworkClock(ServiceCtx context, string why)
+        {
+            Ryujinx.HLE.HOS.Services.Time.TimeManager timeManager = Ryujinx.HLE.HOS.Services.Time.TimeManager.Instance;
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var result = timeManager.StandardNetworkSystemClock.SetCurrentTime(context.Device.System.TickSource, now);
+
+            Logger.Info?.Print(LogClass.ServiceNtc, $"network clock set to host UTC ({why}): result 0x{(int)result:X}");
+        }
+
         [CommandCmif(0)]
         // StartTask()
         public ResultCode StartTask(ServiceCtx context)
@@ -31,10 +41,8 @@ namespace Ryujinx.HLE.HOS.Services.Nim.Ntc.StaticService
                 return (ResultCode)Time.ResultCode.NetworkTimeNotAvailable;
             }
 
-            // NOTE: Since we don't support the Nintendo NTP server, we can signal the event now to confirm the update task is done.
+            CorrectNetworkClock(context, "task");
             _finishNotificationEvent.ReadableEvent.Signal();
-
-            Logger.Stub?.PrintStub(LogClass.ServiceNtc);
 
             return ResultCode.Success;
         }
@@ -70,6 +78,24 @@ namespace Ryujinx.HLE.HOS.Services.Nim.Ntc.StaticService
             _taskResultCode = (ResultCode)Time.ResultCode.NetworkTimeTaskCanceled;
 
             Logger.Stub?.PrintStub(LogClass.ServiceNtc);
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(4)]
+        // IsProcessing() -> bool
+        public ResultCode IsProcessing(ServiceCtx context)
+        {
+            context.ResponseData.Write(0u);
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(5)]
+        // GetServerTime() -> nn::time::PosixTime
+        public ResultCode GetServerTime(ServiceCtx context)
+        {
+            context.ResponseData.Write(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
             return ResultCode.Success;
         }

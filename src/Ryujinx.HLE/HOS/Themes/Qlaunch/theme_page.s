@@ -1,4 +1,4 @@
-; [Nextendo, HOME Menu themes] Code added to the HOME Menu (qlaunch 22.5.0): the themes installed
+; [OpenPak, HOME Menu themes] Code added to the HOME Menu (qlaunch 22.5.0): the themes installed
 ; on the SD card are listed in "System Settings > Themes" after Basic White and Basic Black.
 ; Addresses are offsets in the module (the image as loaded); the emulator puts this at 0x425F000
 ; and its data page at 0x4267000 (@DATA).
@@ -68,8 +68,8 @@
     b vgc_welcome                 ; +0x48 (the virtual game cards page's welcome)
 
 ; ---------------------------------------------------------------------------------------------
-; [Nextendo, HOME Menu work] The settings menu builds the page of a section (a switch on its
-; number, 0x7DDD4C): Themes (11) and, in the place of Bluetooth Audio (3), "Ryujinx | Nextendo",
+; [OpenPak, HOME Menu work] The settings menu builds the page of a section (a switch on its
+; number, 0x7DDD4C): Themes (11) and, in the place of Bluetooth Audio (3), "Ryujinx | OpenPak",
 ; both the themes page. The data page (+0x3C0) tells the emulator which one is built.
 
 settings_scene:
@@ -313,7 +313,7 @@ build_entry:
     b build_entry
 
 build_done:
-    ; the "Ryujinx | Nextendo" section: a select box per setting, as System has
+    ; the "Ryujinx | OpenPak" section: a select box per setting, as System has
     adrp x8, @DATA
     ldr w9, [x8, #0x3c0]
     cbz w9, build_done_boxes
@@ -1808,7 +1808,7 @@ destroy_page_picture:
 
 
 ; ---------------------------------------------------------------------------------------------
-; [Nextendo, HOME Menu work] The "Ryujinx | Nextendo" section (+0x3C0 set): its entries look
+; [OpenPak, HOME Menu work] The "Ryujinx | OpenPak" section (+0x3C0 set): its entries look
 ; like those of System ("Resolution .......... 2x"): the value on the right, in the texts of the
 ; check (+0x3000: 0x80 bytes per entry, UTF-16, the page's own two first), the check shown.
 ; x0 = the page
@@ -1919,7 +1919,7 @@ set_named_text_done:
 
 
 ; ---------------------------------------------------------------------------------------------
-; [Nextendo, HOME Menu work] The select boxes of the "Ryujinx | Nextendo" section: the system's
+; [OpenPak, HOME Menu work] The select boxes of the "Ryujinx | OpenPak" section: the system's
 ; own (those of System: Region, Language), one per setting, made as System makes them
 ; (0x890670): a manager (0x400 bytes, 0xB10E60 / 0xB10FD0), then each box (0x178 bytes, its
 ; fields, 0xB15230 with its parameters, 0xB15820 per choice, 0xB18BC0 its title, 0xB15720).
@@ -1933,7 +1933,7 @@ set_named_text_done:
 ;   +0x03C4 u32   the setting whose box to open, plus one (the emulator, on A); 0 when done
 ;   +0x03C8 s32   the choice made, +0x03CC u32 its setting (then "NxSettng" to the emulator)
 
-; vtable +0x420: the page uses select boxes (in the "Ryujinx | Nextendo" section)
+; vtable +0x420: the page uses select boxes (in the "Ryujinx | OpenPak" section)
 uses_select_boxes:
     adrp x8, @DATA
     ldr w0, [x8, #0x3c0]
@@ -2288,7 +2288,7 @@ settings_free_done:
 
 
 ; ---------------------------------------------------------------------------------------------
-; [Nextendo, HOME Menu work] The restart dialog of the "Ryujinx | Nextendo" section: settings
+; [OpenPak, HOME Menu work] The restart dialog of the "Ryujinx | OpenPak" section: settings
 ; read when the emulation starts were changed, the user leaves the section (B): the system's
 ; dialog, as System's for a new language (0x894C80): its parameters (0x170 bytes), the body's
 ; label (0xB1BE00: its attributes give the buttons), two callbacks, shown by the dialog manager
@@ -2439,7 +2439,7 @@ restart_callback_dialog:
     ret
 
 ; ---------------------------------------------------------------------------------------------
-; [Nextendo, HOME Menu work] The welcome of the virtual game cards page (two dialogs) only the
+; [OpenPak, HOME Menu work] The welcome of the virtual game cards page (two dialogs) only the
 ; first time: the page's welcome step (0xA5F450) shows its dialog when none is open (w8 = 0);
 ; once the emulator says it was seen (data page +0x6300, set when the page says so, ns 4073),
 ; the step goes on at once to the next one (as when its dialog is over).
@@ -2461,7 +2461,7 @@ name_lpos:
     .byte 78, 95, 76, 80, 111, 115, 0
     .byte 0, 0, 0, 0, 0, 0, 0, 0
 
-; the name of the "Ryujinx | Nextendo" button (a label added to setting.msbt)
+; the name of the "Ryujinx | OpenPak" button (a label added to setting.msbt)
 nav_label:
     .byte 78, 120, 95, 83, 101, 116, 78, 97, 118, 95, 82, 121, 117, 106, 105, 110, 120, 0
 settings_signal:

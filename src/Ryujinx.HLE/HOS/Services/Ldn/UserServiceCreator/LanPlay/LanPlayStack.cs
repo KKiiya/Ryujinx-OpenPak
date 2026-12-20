@@ -23,8 +23,6 @@ namespace Ryujinx.HLE.HOS.Services.Ldn.UserServiceCreator.LanPlay
         /// session, or one of its sockets exchanged traffic on it (which is what entering a game's own LAN
         /// mode does).
         /// <para>
-        /// Until then LAN Play stays completely out of the way — in particular the console keeps reporting
-        /// its host address — so that having LAN Play selected does not change anything for online play.
         /// </para>
         /// </summary>
         public bool IsGuestActive { get; private set; }

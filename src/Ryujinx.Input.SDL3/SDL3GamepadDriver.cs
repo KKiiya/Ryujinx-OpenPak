@@ -117,27 +117,27 @@ namespace Ryujinx.Input.SDL3
             return id;
         }
 
-        // [Nextendo] Controllers of the computer, for the emulator's notifications: one gone, one
+        // [OpenPak] Controllers of the computer, for the emulator's notifications: one gone, one
         // low on battery (by name). The keyboard is no controller here: it has neither.
-        public static event Action<string> NextendoControllerDisconnected;
+        public static event Action<string> OpenPakControllerDisconnected;
         // A controller plugged in or paired while the emulator runs (those found when it starts
         // are not told).
-        public static event Action<string> NextendoControllerConnected;
+        public static event Action<string> OpenPakControllerConnected;
 
-        private static readonly DateTime _nextendoSince = DateTime.UtcNow;
-        public static event Action<string, int> NextendoControllerBatteryLow;
+        private static readonly DateTime _openpakSince = DateTime.UtcNow;
+        public static event Action<string, int> OpenPakControllerBatteryLow;
 
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<SDL_JoystickID, string> _names = new();
 
         /// <summary>The names of the controllers of the computer, as the system gives them.</summary>
-        public static System.Collections.Generic.ICollection<string> NextendoControllerNames => _names.Values;
+        public static System.Collections.Generic.ICollection<string> OpenPakControllerNames => _names.Values;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<SDL_JoystickID, bool> _toldLow = new();
 
         private void HandleJoyStickDisconnected(SDL_JoystickID joystickInstanceId)
         {
             if (_names.TryRemove(joystickInstanceId, out string name) && !string.IsNullOrEmpty(name))
             {
-                NextendoControllerDisconnected?.Invoke(name);
+                OpenPakControllerDisconnected?.Invoke(name);
             }
 
             _toldLow.TryRemove(joystickInstanceId, out _);
@@ -220,7 +220,7 @@ namespace Ryujinx.Input.SDL3
                 {
                     _names[joystickInstanceId] = SDL_GetGamepadNameForID(joystickInstanceId);
 
-                    if (DateTime.UtcNow - _nextendoSince > TimeSpan.FromSeconds(10) && !string.IsNullOrEmpty(_names[joystickInstanceId]))
+                    if (DateTime.UtcNow - _openpakSince > TimeSpan.FromSeconds(10) && !string.IsNullOrEmpty(_names[joystickInstanceId]))
                     {
                         string plugged = _names[joystickInstanceId];
 
@@ -232,12 +232,12 @@ namespace Ryujinx.Input.SDL3
                             System.Threading.Tasks.Task.Run(() =>
                             {
                                 JoyConColors.Read(plugged, path);
-                                NextendoControllerConnected?.Invoke(plugged);
+                                OpenPakControllerConnected?.Invoke(plugged);
                             });
                         }
                         else
                         {
-                            NextendoControllerConnected?.Invoke(plugged);
+                            OpenPakControllerConnected?.Invoke(plugged);
                         }
                     }
 
@@ -316,7 +316,7 @@ namespace Ryujinx.Input.SDL3
             }
             else if (percent >= 0 && percent <= 15 && _toldLow.TryAdd(joystickInstanceId, true))
             {
-                NextendoControllerBatteryLow?.Invoke(SDL_GetGamepadNameForID(joystickInstanceId), percent);
+                OpenPakControllerBatteryLow?.Invoke(SDL_GetGamepadNameForID(joystickInstanceId), percent);
             }
         }
 

@@ -1063,7 +1063,6 @@ namespace Ryujinx.HLE.HOS.Services.Time.TimeZone
                 }
 
                 // Nintendo abort in case of a TzIf file with a POSIX TZ Name too long to fit inside a TimeZoneRule.
-                // As it's impossible in normal usage to achive this, we also force a crash.
                 if (nRead > (TzNameMax + 1))
                 {
                     throw new InvalidOperationException();

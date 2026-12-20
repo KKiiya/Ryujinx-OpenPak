@@ -1,6 +1,6 @@
 namespace Ryujinx.HLE.HOS.Services.Ns
 {
-    // [Nextendo, HOME Menu work] "Delete User": the saves of the user are deleted at once, so
+    // [OpenPak, HOME Menu work] "Delete User": the saves of the user are deleted at once, so
     // the progress the HOME Menu follows is already finished.
     class IProgressMonitorForDeleteUserSaveDataAll : IpcService
     {

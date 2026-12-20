@@ -700,7 +700,9 @@ namespace Ryujinx.Graphics.Gpu.Engine.Dma
         /// <param name="argument">Method call argument</param>
         private void LaunchDma(int argument)
         {
+            long dmaStart = System.Diagnostics.Stopwatch.GetTimestamp();
             DmaCopy(argument);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotDma, System.Diagnostics.Stopwatch.GetTimestamp() - dmaStart);
             ReleaseSemaphore(argument);
         }
     }

@@ -99,7 +99,7 @@
                                     <ui:SymbolIcon Symbol="Edit" />
                                 </Button>
                             </Border>
-                            <!-- [Nextendo] Badge: this profile is linked to the Nextendo account (online-enabled). -->
+                            <!-- [OpenPak] Badge: this profile is linked to the OpenPak account (online-enabled). -->
                             <Border
                                 Margin="2"
                                 Height="22"
@@ -108,8 +108,8 @@
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Top"
                                 Background="#FF2EA043"
-                                ToolTip.Tip="Profil lié au compte Nextendo Network (jeu en ligne)"
-                                IsVisible="{Binding IsNextendoLinked}">
+                                ToolTip.Tip="Profile linked to the OpenPak account (online play)"
+                                IsVisible="{Binding IsOpenPakLinked}">
                                 <TextBlock
                                     Text="N"
                                     FontWeight="Bold"

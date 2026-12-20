@@ -1,156 +1,794 @@
 using Ryujinx.Common.Configuration;
 using Ryujinx.Common.Logging;
-using Ryujinx.Common.Memory;
 using Ryujinx.Horizon.Common;
 using Ryujinx.Horizon.Sdk.Account;
 using Ryujinx.Horizon.Sdk.OsTypes;
 using Ryujinx.Horizon.Sdk.Settings;
 using Ryujinx.Horizon.Sdk.Sf;
 using Ryujinx.Horizon.Sdk.Sf.Hipc;
+using Ryujinx.OpenPak;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
 {
     partial class FriendService : IFriendService, IDisposable
     {
+        private const int ModuleId = 121;
+        private const int FriendRecordV2Size = 0x220;
+        private const int RecordFriendSize = 0x200;
+        private const int RecordRequestSize = 0x200;
+        private const int RecordBlockedSize = 0x200;
+        private const int RecordInvitationSize = 0x500;
+        private const int RecordProfileExtraSize = 0x400;
+        private const int RecordProfileExtraV2Size = 0x4A8;
+        private const int RecordInvitationGroupSize = 0x1400;
+        private const int RecordUserSettingSize = 0x800;
+
         private readonly IEmulatorAccountManager _accountManager;
+        private readonly FriendsServicePermissionLevel _permissionLevel;
         private SystemEventType _completionEvent;
         private bool _isAsyncSession;
 
         public FriendService(IEmulatorAccountManager accountManager, FriendsServicePermissionLevel permissionLevel)
         {
             _accountManager = accountManager;
+            _permissionLevel = permissionLevel;
 
             Os.CreateSystemEvent(out _completionEvent, EventClearMode.ManualClear, interProcess: true).AbortOnFailure();
-            Os.SignalSystemEvent(ref _completionEvent); // TODO: Figure out where we are supposed to signal this.
+            Os.SignalSystemEvent(ref _completionEvent);
         }
 
-        // NPLN games identify friends by NSA ID; NEX games retain their PID mapping.
-        private const string Splatoon3TitleId = "0100c2500fc20000";
-        private const string WonderTitleId = "010015100b514000";
-
-        // Attente maximale de la liste au premier GetFriendList de Smash Bros. Ultimate apres son
-        // lancement (NextendoFriends.GetForSmashLaunch) : seule /api/friends compte (delai HTTP de
-        // 8 s), l'historique et la liaison partent en tache de fond.
-        private const int SmashListWaitMs = 8000;
-
-        // Animal Crossing: New Horizons aussi : il compare le NSA qu'annonce chaque joueur (session,
-        // carte) a Friend::GetAccountId. Une Switch annonce son baasUserID et Ryujinx aussi dans ce
-        // jeu (NextendoBaasNsa, ManagerServer) : les amis y sont donc ranges par leur « nsa ».
-        // Seulement quand notre propre baasUserID est connu, sinon tout reste au PID (comme avant).
-        private static bool WantsNsaIds()
-            => string.Equals(NextendoFriends.CurrentTitleId, Splatoon3TitleId, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(NextendoFriends.CurrentTitleId, WonderTitleId, StringComparison.OrdinalIgnoreCase)
-                || (NextendoBaasNsa.TitleUsesBaasNsa(NextendoFriends.CurrentTitleId) && NextendoBaasNsa.Get() != 0);
-
-        // True for the local profile the signed-in Nextendo account is bound to (every profile
-        // when none is recorded yet).
-        private static bool IsNextendoProfile(Uid userId)
+        private bool HasPermission(FriendsServicePermissionLevel mask)
         {
-            string bound = NextendoAccount.ProfileUserId;
+            return ((int)_permissionLevel & (int)mask) != 0;
+        }
 
+        private static Result PermissionDenied => new(ModuleId, 90);
+        private static Result FriendNotFound => new(ModuleId, 2411);
+        private static Result UserNotFound => new(ModuleId, 2221);
+
+        private static bool IsOpenPakProfile(Uid userId)
+        {
+            string bound = OpenPakAccount.ProfileUserId;
             return string.IsNullOrEmpty(bound) || string.Equals(bound, userId.ToString(), StringComparison.OrdinalIgnoreCase);
         }
 
-        // The friend record of SDK 20+ (0x220 bytes), as the HOME Menu's friend page reads it.
-        // Worked out by writing known bytes and watching the page: the head is the old record
-        // (user id, account id at 0x10, name at 0x18), the presence block sits at 0xE8 (its
-        // status at 0x100), and the flags close the record: 0x219 favourite, 0x21A new,
-        // 0x21F valid. Without the last one the tile stays an anonymous "?".
-        private const int FriendRecordV2Size = 0x220;
-
-        private static void WriteNextendoFriendV2(Span<byte> record, ulong netId, NextendoFriends.Entry entry)
+        private static bool AvailableFor(Uid userId)
         {
-            PresenceStatus status = NextendoPresence(entry);
+            return !userId.IsNull && OpenPakNetwork.Enabled && OpenPakBaas.Ready && IsOpenPakProfile(userId);
+        }
 
-            FriendImpl old = MakeNextendoFriend(netId, entry.Name, status, entry.AppField, sameApp: false);
-            ReadOnlySpan<byte> oldBytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref old, 1));
+        private static string PresenceKey(Uid userId)
+        {
+            string profile = OpenPakConfig.ProfileId();
+            return !string.IsNullOrEmpty(profile) ? profile : userId.ToString();
+        }
 
+        private static ulong OwnPresenceGroupId()
+        {
+            return OpenPakPresenceState.Instance.OwnPresenceGroupId;
+        }
+
+        private static void WriteFixed(Span<byte> destination, string value)
+        {
+            destination.Clear();
+            if (string.IsNullOrEmpty(value) || destination.Length < 2)
+            {
+                return;
+            }
+
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            int length = Math.Min(bytes.Length, destination.Length - 1);
+            while (length > 0 && length < bytes.Length && (bytes[length] & 0xC0) == 0x80)
+            {
+                length--;
+            }
+
+            bytes.AsSpan(0, length).CopyTo(destination);
+        }
+
+        private static void WriteNickname(Span<byte> destination, string value)
+        {
+            destination.Clear();
+            if (string.IsNullOrEmpty(value))
+            {
+                return;
+            }
+
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            int length = Math.Min(bytes.Length, 32);
+            while (length > 0 && length < bytes.Length && (bytes[length] & 0xC0) == 0x80)
+            {
+                length--;
+            }
+
+            bytes.AsSpan(0, length).CopyTo(destination);
+        }
+
+        private static string ReadCString(ReadOnlySpan<byte> field)
+        {
+            int end = field.IndexOf((byte)0);
+            if (end < 0)
+            {
+                end = field.Length;
+            }
+
+            return Encoding.UTF8.GetString(field[..end]);
+        }
+
+        private static bool ValidAppFieldKey(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return false;
+            }
+
+            foreach (char c in key)
+            {
+                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static void WriteAppFieldBlob(Span<byte> blob, string appField)
+        {
+            blob.Clear();
+            if (string.IsNullOrEmpty(appField) || appField[0] != '{' || appField[^1] != '}')
+            {
+                return;
+            }
+
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(appField);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    return;
+                }
+
+                int offset = 0;
+                foreach (JsonProperty property in doc.RootElement.EnumerateObject())
+                {
+                    if (property.Value.ValueKind != JsonValueKind.String || !ValidAppFieldKey(property.Name))
+                    {
+                        continue;
+                    }
+
+                    byte[] key = Encoding.UTF8.GetBytes(property.Name);
+                    byte[] value = Encoding.UTF8.GetBytes(property.Value.GetString() ?? string.Empty);
+                    if (offset + key.Length + value.Length + 2 > blob.Length)
+                    {
+                        break;
+                    }
+
+                    key.CopyTo(blob[offset..]);
+                    offset += key.Length + 1;
+                    value.CopyTo(blob[offset..]);
+                    offset += value.Length + 1;
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+        private static string BlobToAppField(byte[] blob)
+        {
+            if (blob == null || blob.Length == 0)
+            {
+                return "{}";
+            }
+
+            List<(string Key, string Value)> pairs = [];
+            int pos = 0;
+            while (pos < blob.Length && blob[pos] != 0)
+            {
+                int keyEnd = Array.IndexOf(blob, (byte)0, pos);
+                if (keyEnd < 0)
+                {
+                    return "{}";
+                }
+
+                string key = Encoding.UTF8.GetString(blob, pos, keyEnd - pos);
+                pos = keyEnd + 1;
+                int valueEnd = Array.IndexOf(blob, (byte)0, pos);
+                if (valueEnd < 0)
+                {
+                    return "{}";
+                }
+
+                string value;
+                try
+                {
+                    value = StrictUtf8.GetString(blob, pos, valueEnd - pos);
+                }
+                catch (DecoderFallbackException)
+                {
+                    return "{}";
+                }
+
+                pos = valueEnd + 1;
+
+                if (!ValidAppFieldKey(key) || pairs.Any(p => p.Key == key))
+                {
+                    return "{}";
+                }
+
+                pairs.Add((key, value));
+            }
+
+            if (pairs.Count == 0)
+            {
+                return "{}";
+            }
+
+            Dictionary<string, string> map = new();
+            foreach ((string key, string value) in pairs)
+            {
+                map[key] = value;
+            }
+
+            return JsonSerializer.Serialize(map);
+        }
+
+        private static bool IsArmsSessionActive(ReadOnlySpan<byte> appField)
+        {
+            int pos = 0;
+            while (pos < appField.Length)
+            {
+                int end = appField[pos..].IndexOf((byte)0);
+                int tokenEnd = end < 0 ? appField.Length : pos + end;
+                if (tokenEnd == pos)
+                {
+                    break;
+                }
+
+                string key = Encoding.ASCII.GetString(appField[pos..tokenEnd]);
+                pos = tokenEnd + 1;
+                if (pos >= appField.Length)
+                {
+                    break;
+                }
+
+                int valueEnd = appField[pos..].IndexOf((byte)0);
+                int valueTokenEnd = valueEnd < 0 ? appField.Length : pos + valueEnd;
+                string value = Encoding.ASCII.GetString(appField[pos..valueTokenEnd]);
+                pos = valueTokenEnd + 1;
+
+                if (key == "JoinMode")
+                {
+                    return value is "1" or "2" or "3" or "4";
+                }
+            }
+
+            return false;
+        }
+
+        private static List<OpenPakBaasFriend> GetFriends()
+        {
+            OpenPakFriends.Get();
+            return [.. OpenPakBaas.Friends];
+        }
+
+        private static bool Played(OpenPakBaasFriend friend, ulong presenceGroupId)
+        {
+            return presenceGroupId != 0 && friend.PlayLog != null && friend.PlayLog.Any(entry => entry.PresenceGroupId == presenceGroupId);
+        }
+
+        private static bool Matches(OpenPakBaasFriend friend, SizedFriendFilter filter)
+        {
+            switch (filter.PresenceStatus)
+            {
+                case PresenceStatusFilter.Online:
+                    if (friend.State != 1) return false;
+                    break;
+                case PresenceStatusFilter.OnlinePlay:
+                    if (friend.State != 2) return false;
+                    break;
+                case PresenceStatusFilter.OnlineOrOnlinePlay:
+                    if (friend.State == 0) return false;
+                    break;
+            }
+
+            if (filter.IsFavoriteOnly && !friend.IsFavorite)
+            {
+                return false;
+            }
+
+            ulong ownGroup = OwnPresenceGroupId();
+            bool inOwnGroup = friend.ApplicationId != 0 && friend.PresenceGroupId == ownGroup;
+
+            if (filter.IsSameAppPresenceOnly && !inOwnGroup)
+            {
+                return false;
+            }
+
+            if (filter.IsSameAppPlayedOnly && !inOwnGroup && !Played(friend, ownGroup))
+            {
+                return false;
+            }
+
+            if (filter.IsArbitraryAppPlayedOnly &&
+                !(friend.ApplicationId != 0 && friend.PresenceGroupId == filter.PresenceGroupId) &&
+                !Played(friend, filter.PresenceGroupId))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static List<OpenPakBaasFriend> Filtered(SizedFriendFilter filter, int offset)
+        {
+            List<OpenPakBaasFriend> result = [];
+            if (offset < 0)
+            {
+                return result;
+            }
+
+            int skipped = 0;
+            foreach (OpenPakBaasFriend friend in GetFriends())
+            {
+                if (!Matches(friend, filter))
+                {
+                    continue;
+                }
+
+                if (skipped < offset)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                result.Add(friend);
+            }
+
+            return result;
+        }
+
+        private static void WriteFriendImpl(Span<byte> record, Uid localUser, OpenPakBaasFriend friend, bool viewer)
+        {
             record.Clear();
+            MemoryMarshal.Write(record[..16], in localUser);
+            BitConverter.TryWriteBytes(record.Slice(0x10, 8), friend.Id);
+            WriteNickname(record.Slice(0x18, 0x21), friend.Nickname);
 
-            oldBytes[..0x40].CopyTo(record);                 // ids and name
-            oldBytes.Slice(0x40, 0xE0).CopyTo(record[0xE8..]); // presence
-            record.Slice(0xE8 + 0x10, 8).Clear();
+            bool playing = friend.State != 0;
+            bool known = playing || friend.UpdatedAt > 0;
+            ulong applicationId = known ? friend.ApplicationId : 0;
+            ulong presenceGroupId = known ? friend.PresenceGroupId : 0;
+            bool sameGroup = applicationId != 0 && presenceGroupId == OwnPresenceGroupId();
 
-            // "last online" of a friend who is offline: when the server last saw them
-            if (status == PresenceStatus.Offline && entry.LastSeen > 0)
+            BitConverter.TryWriteBytes(record.Slice(0x40, 8), applicationId);
+            BitConverter.TryWriteBytes(record.Slice(0x48, 8), presenceGroupId);
+            BitConverter.TryWriteBytes(record.Slice(0x50, 8), friend.UpdatedAt);
+            record[0x58] = (byte)Math.Clamp(friend.State, 0, 2);
+            record[0x5C] = (byte)(sameGroup ? 1 : 0);
+
+            if (playing && (sameGroup || viewer))
             {
-                BitConverter.TryWriteBytes(record.Slice(0xE8 + 0x10, 8), entry.LastSeen);
+                WriteAppFieldBlob(record.Slice(0x60, 0xC0), friend.AppField);
             }
+
+            record[0x120] = (byte)(friend.IsFavorite ? 1 : 0);
+            record[0x121] = (byte)(friend.IsNewly ? 1 : 0);
+            record[0x128] = 1;
+        }
+
+        private static void WriteFriendV2(Span<byte> record, Uid localUser, OpenPakBaasFriend friend)
+        {
+            record.Clear();
+            MemoryMarshal.Write(record[..16], in localUser);
+            BitConverter.TryWriteBytes(record.Slice(0x10, 8), friend.Id);
+            WriteNickname(record.Slice(0x18, 0x21), friend.Nickname);
+            WriteFixed(record.Slice(0x40, 0xA0), friend.ThumbnailUrl);
+
+            bool playing = friend.State != 0;
+            bool known = playing || friend.UpdatedAt > 0;
+            int state = Math.Clamp(friend.State, 0, 2);
+            if (state != 0 || friend.UpdatedAt > 0)
+            {
+                ulong applicationId = known ? friend.ApplicationId : 0;
+                ulong presenceGroupId = known ? friend.PresenceGroupId : 0;
+
+                BitConverter.TryWriteBytes(record.Slice(0xE0, 8), applicationId);
+                record[0xEC] = friend.AcdIndex;
+                BitConverter.TryWriteBytes(record.Slice(0xF0, 8), presenceGroupId);
+                BitConverter.TryWriteBytes(record.Slice(0xF8, 8), friend.UpdatedAt);
+                record[0x100] = (byte)state;
+
+                if (state != 0)
+                {
+                    WriteAppFieldBlob(record.Slice(0x108, 0xC0), friend.AppField);
+                }
+            }
+
+            WriteFixed(record.Slice(0x1C8, 0x51), friend.Note);
+            record[0x219] = (byte)(friend.IsFavorite ? 1 : 0);
+            record[0x21A] = (byte)(friend.IsNewly ? 1 : 0);
             record[0x21F] = 1;
+        }
 
-            // The game being played, right before the presence (found by probing: the friend
-            // page asks the title card of the id at 0xE0 for its top line).
-            if (entry.Status > 0)
+        private static OpenPakBaasUser UserOf(ulong id)
+        {
+            if (id == 0)
             {
-                // online without a game (the HOME Menu of a console): the HOME Menu's card, not a
-                // card of id 0 ("?", "Loading failed")
-                BitConverter.TryWriteBytes(record.Slice(0xE0, 8), entry.AppId != 0 ? entry.AppId : NextendoGames.HomeMenuId);
+                return null;
+            }
+
+            OpenPakBaasFriend friend = OpenPakBaas.FindFriend(id);
+            if (friend != null)
+            {
+                return new OpenPakBaasUser
+                {
+                    Id = friend.Id,
+                    Nickname = friend.Nickname,
+                    ThumbnailUrl = friend.ThumbnailUrl,
+                    PlayLog = friend.PlayLog ?? [],
+                };
+            }
+
+            OpenPakBaasUser cached = OpenPakBaas.CachedUser(id);
+            if (cached != null)
+            {
+                return cached;
+            }
+
+            foreach (OpenPakBaasRequest request in OpenPakBaas.InboxRequests.Concat(OpenPakBaas.OutboxRequests))
+            {
+                if (request.OtherId == id)
+                {
+                    return new OpenPakBaasUser
+                    {
+                        Id = id,
+                        Nickname = request.Nickname,
+                        ThumbnailUrl = request.ThumbnailUrl,
+                        PlayLog = [],
+                    };
+                }
+            }
+
+            OpenPakBaasUserSetting own = OpenPakBaas.OwnUserSetting;
+            if (own != null && own.Id == id)
+            {
+                return new OpenPakBaasUser
+                {
+                    Id = own.Id,
+                    Nickname = own.Nickname,
+                    ThumbnailUrl = own.ThumbnailUrl,
+                    PlayLog = own.PlayLog ?? [],
+                };
+            }
+
+            if (OpenPakAccount.IsLinked && OpenPakAccount.Pid == id)
+            {
+                return new OpenPakBaasUser
+                {
+                    Id = id,
+                    Nickname = OpenPakAccount.Username ?? string.Empty,
+                    ThumbnailUrl = OpenPakFriends.PictureUrl(id),
+                    PlayLog = [],
+                };
+            }
+
+            return null;
+        }
+
+        private static OpenPakBaasUser UserOfWithWarm(ulong id, List<ulong> warm)
+        {
+            OpenPakBaasUser user = UserOf(id);
+            if (user == null && warm != null)
+            {
+                warm.Add(id);
+            }
+
+            return user;
+        }
+
+        private static void WarmUsers(List<ulong> ids)
+        {
+            if (ids == null || ids.Count == 0)
+            {
+                return;
+            }
+
+            OpenPakBaas.RunInBackground(() => OpenPakBaas.WarmUsers(ids));
+        }
+
+        private static void WriteProfile(Span<byte> record, OpenPakBaasUser user)
+        {
+            record.Clear();
+            BitConverter.TryWriteBytes(record.Slice(0x00, 8), user.Id);
+            WriteNickname(record.Slice(0x08, 0x21), user.Nickname);
+            WriteFixed(record.Slice(0x30, 0xA0), user.ThumbnailUrl);
+            record[0xD0] = 1;
+        }
+
+        private static void WritePlayLogEntry(Span<byte> slot, OpenPakPlayLog log)
+        {
+            ulong counts = (uint)Math.Clamp(log.TotalPlayCount, 0, uint.MaxValue);
+            ulong played = (uint)Math.Clamp(log.TotalPlayTime, 0, uint.MaxValue);
+            ulong packed = counts | (played << 32);
+            BitConverter.TryWriteBytes(slot.Slice(0x00, 8), log.ApplicationId);
+            BitConverter.TryWriteBytes(slot.Slice(0x08, 8), log.PresenceGroupId);
+            BitConverter.TryWriteBytes(slot.Slice(0x10, 8), packed);
+            BitConverter.TryWriteBytes(slot.Slice(0x18, 8), log.FirstPlayedAt);
+            BitConverter.TryWriteBytes(slot.Slice(0x20, 8), log.LastPlayedAt);
+        }
+
+        private static void WriteLegacyPlayLogEntry(Span<byte> slot, OpenPakPlayLog log)
+        {
+            slot.Clear();
+            BitConverter.TryWriteBytes(slot.Slice(0x00, 8), log.ApplicationId);
+            BitConverter.TryWriteBytes(slot.Slice(0x08, 8), log.PresenceGroupId);
+            BitConverter.TryWriteBytes(slot.Slice(0x18, 4), 1);
+            BitConverter.TryWriteBytes(slot.Slice(0x1C, 4), (int)Math.Min(int.MaxValue, log.TotalPlayTime / 60));
+            BitConverter.TryWriteBytes(slot.Slice(0x28, 8), log.LastPlayedAt);
+        }
+
+        private static List<OpenPakPlayLog> PlayLogFor(ulong id)
+        {
+            OpenPakBaasUser user = UserOf(id);
+            return user?.PlayLog ?? [];
+        }
+
+        private static void FillProfileExtra(Span<byte> record, OpenPakBaasUser user, bool v2)
+        {
+            record.Clear();
+            BitConverter.TryWriteBytes(record.Slice(0x00, 8), user.Id);
+            WriteNickname(record.Slice(0x08, 0x21), user.Nickname);
+            WriteFixed(record.Slice(0x30, 0xA0), user.ThumbnailUrl);
+
+            List<OpenPakPlayLog> playLog = user.PlayLog ?? [];
+            int entrySize = v2 ? 0x30 : 0x28;
+            int validOffset = v2 ? 0x490 : 0x3F0;
+            int max = Math.Min(20, Math.Max(0, (validOffset - 0xD0) / entrySize));
+            for (int i = 0; i < playLog.Count && i < max; i++)
+            {
+                Span<byte> slot = record.Slice(0xD0 + i * entrySize, entrySize);
+                if (v2)
+                {
+                    WriteLegacyPlayLogEntry(slot, playLog[i]);
+                }
+                else
+                {
+                    WritePlayLogEntry(slot, playLog[i]);
+                }
+            }
+
+            record[validOffset] = 1;
+        }
+
+        private static void WriteRequestRecord(Span<byte> record, Uid localUser, OpenPakBaasRequest request, int listType, bool v2)
+        {
+            record.Clear();
+            MemoryMarshal.Write(record[..16], in localUser);
+            BitConverter.TryWriteBytes(record.Slice(0x10, 8), request.Id);
+            BitConverter.TryWriteBytes(record.Slice(0x18, 8), request.OtherId);
+            WriteNickname(record.Slice(0x20, 0x21), request.Nickname);
+            WriteFixed(record.Slice(0x48, 0xA0), request.ThumbnailUrl);
+            BitConverter.TryWriteBytes(record.Slice(0xE8, 4), (uint)listType);
+            BitConverter.TryWriteBytes(record.Slice(0xEC, 4), (uint)request.Channel);
+            BitConverter.TryWriteBytes(record.Slice(0xF0, 4), (uint)request.State);
+            BitConverter.TryWriteBytes(record.Slice(0xF8, 8), request.Route?.ApplicationId ?? 0);
+
+            int routeGroupOffset = v2 ? 0x108 : 0x100;
+            int routeNameOffset = v2 ? 0x110 : 0x108;
+            int routeLangOffset = v2 ? 0x150 : 0x148;
+            int createdOffset = v2 ? 0x158 : 0x150;
+            int readOffset = v2 ? 0x160 : 0x158;
+            int validOffset = v2 ? 0x161 : 0x159;
+            int routeOffset = v2 ? 0x168 : 0x160;
+
+            if (v2)
+            {
+                record[0x104] = request.Route?.AcdIndex ?? 0;
+            }
+
+            BitConverter.TryWriteBytes(record.Slice(routeGroupOffset, 8), request.Route?.PresenceGroupId ?? 0);
+            WriteFixed(record.Slice(routeNameOffset, 0x40), request.Route?.Name ?? string.Empty);
+            WriteFixed(record.Slice(routeLangOffset, 8), request.Route?.Language ?? string.Empty);
+            BitConverter.TryWriteBytes(record.Slice(createdOffset, 8), request.CreatedAt);
+            record[readOffset] = (byte)(request.Read ? 1 : 0);
+            record[validOffset] = 1;
+
+            Span<byte> route = record[routeOffset..];
+            string catalog = request.Route?.CatalogId ?? string.Empty;
+            if (catalog.Length == 32 &&
+                OpenPakBaas.TryHexText(catalog[..16], out ulong high) &&
+                OpenPakBaas.TryHexText(catalog[16..], out ulong low))
+            {
+                BitConverter.TryWriteBytes(route[..8], high);
+                BitConverter.TryWriteBytes(route.Slice(8, 8), low);
+            }
+            else
+            {
+                WriteFixed(route[..Math.Min(0x20, route.Length)], request.Route?.MiiName ?? string.Empty);
+                if (route.Length > 0x20)
+                {
+                    WriteFixed(route.Slice(0x20, Math.Min(0x10, route.Length - 0x20)), request.Route?.MiiImageUrlParam ?? string.Empty);
+                }
             }
         }
 
-        // [Nextendo] The presence of a friend as the console tells it: playing only when in a game
-        // (its id, or the presence a game left), else just online. A friend on a console without
-        // a game was told "playing" a game of id 0: their page showed a "?" card, "Loading failed".
-        private static PresenceStatus NextendoPresence(NextendoFriends.Entry entry)
+        private static void WriteBlockedUser(Span<byte> record, Uid localUser, OpenPakBaasBlock block)
         {
-            if (entry.Status <= 0)
-            {
-                return PresenceStatus.Offline;
-            }
-
-            // Online at all: "playing", always with a title (the game, the Nextendo App, or the HOME
-            // Menu, written at 0xE0 by WriteNextendoFriendV2), as the user's own presence is
-            // (GetUserPresenceViewV2). The page still says "Online" with the title's card; the
-            // overlay applet only reads the title of a friend "playing": with "Online" alone, a
-            // friend coming online without a game was announced "Online" instead of "HOME Menu".
-            // ("Playing" with a title of 0 was the "Loading failed" card: never written any more.)
-            return PresenceStatus.OnlinePlay;
+            record.Clear();
+            MemoryMarshal.Write(record[..16], in localUser);
+            BitConverter.TryWriteBytes(record.Slice(0x10, 8), block.Id);
+            WriteNickname(record.Slice(0x18, 0x21), block.Nickname);
+            WriteFixed(record.Slice(0x40, 0xA0), block.ThumbnailUrl);
+            BitConverter.TryWriteBytes(record.Slice(0xE0, 4), (uint)block.Reason);
+            BitConverter.TryWriteBytes(record.Slice(0xE8, 8), block.Route?.ApplicationId ?? 0);
+            BitConverter.TryWriteBytes(record.Slice(0xF0, 8), block.Route?.PresenceGroupId ?? 0);
+            WriteFixed(record.Slice(0xF8, 0x40), block.Route?.Name ?? string.Empty);
+            WriteFixed(record.Slice(0x138, 8), block.Route?.Language ?? string.Empty);
+            BitConverter.TryWriteBytes(record.Slice(0x140, 8), block.CreatedAt);
+            record[0x148] = 1;
         }
 
-        private static FriendImpl MakeNextendoFriend(ulong netId, string nick, PresenceStatus status, byte[] appField = null, bool sameApp = true)
+        private static void WriteInvitation(Span<byte> record, OpenPakBaasInvitation invitation)
         {
-            Array33<byte> nameArr = default;
-            byte[] nameBytes = Encoding.UTF8.GetBytes(nick);
-            nameBytes.AsSpan(0, Math.Min(nameBytes.Length, 32)).CopyTo(nameArr.AsSpan());
-
-            FriendImpl friend = default;
-            friend.UserId = new Uid(netId, 0x1100000000000000UL);
-            friend.NetworkUserId = new NetworkServiceAccountId(netId);
-            friend.Nickname = new Nickname(nameArr);
-            friend.Presence = default;
-            friend.Presence.UserId = friend.UserId;
-            friend.Presence.Status = status;
-            // [Nextendo] Mark the friend as currently in the SAME application (MK8) so the
-            // game treats them as "playing this game" and actually queries their playing
-            // session (CustomGetSimplePlayingSession) — otherwise it asks for 0 friend PIDs.
-            friend.Presence.SamePresenceGroupApplication = sameApp;
-            friend.Presence.LastTimeOnlineTimestamp = 0x7FFFFFFFFFFFFFFF;
-            friend.IsValid = true;
-
-            // [Nextendo] Copy the friend's live S2 presence AppField (relayed by the account
-            // server) into the presence's AppKeyValueStorage (0xC0). This is the nn::friends
-            // key-value blob S2 set via UpdateUserPresence (SessionId/Full/Mode/...), so the
-            // joiner's S2 sees this friend as in a JOINABLE private battle. Empty = not in a room.
-            if (appField != null && appField.Length > 0)
+            record.Clear();
+            BitConverter.TryWriteBytes(record.Slice(0x00, 8), invitation.Id);
+            BitConverter.TryWriteBytes(record.Slice(0x08, 8), invitation.GroupId);
+            BitConverter.TryWriteBytes(record.Slice(0x10, 8), invitation.SenderId);
+            BitConverter.TryWriteBytes(record.Slice(0x18, 8), invitation.ApplicationId);
+            BitConverter.TryWriteBytes(record.Slice(0x20, 8), invitation.ApplicationGroupId);
+            int dataSize = Math.Min(invitation.ApplicationData?.Length ?? 0, 0x400);
+            BitConverter.TryWriteBytes(record.Slice(0x28, 4), (uint)dataSize);
+            BitConverter.TryWriteBytes(record.Slice(0x30, 8), invitation.CreatedAt);
+            record[0x38] = (byte)(invitation.Read ? 1 : 0);
+            record[0x39] = (byte)(invitation.ApplicationIdMatch ? 1 : 0);
+            record[0x3A] = 1;
+            if (dataSize > 0)
             {
-                Span<byte> dst = MemoryMarshal.CreateSpan(
-                    ref System.Runtime.CompilerServices.Unsafe.As<UserPresenceImpl.AppKeyValueStorageHolder, byte>(
-                        ref friend.Presence.AppKeyValueStorage), 0xC0);
-                appField.AsSpan(0, Math.Min(appField.Length, 0xC0)).CopyTo(dst);
+                invitation.ApplicationData.AsSpan(0, dataSize).CopyTo(record.Slice(0xE0, dataSize));
+            }
+        }
+
+        private static void WriteInvitationGroup(Span<byte> record, OpenPakBaasInvitationGroup group)
+        {
+            record.Clear();
+            BitConverter.TryWriteBytes(record.Slice(0x00, 8), group.Id);
+            BitConverter.TryWriteBytes(record.Slice(0x08, 8), group.SenderId);
+
+            int receivers = Math.Min(group.Receivers?.Count ?? 0, 16);
+            for (int i = 0; i < receivers; i++)
+            {
+                BitConverter.TryWriteBytes(record.Slice(0x10 + i * 8, 8), group.Receivers[i]);
             }
 
-            return friend;
+            BitConverter.TryWriteBytes(record.Slice(0x90, 4), receivers);
+            BitConverter.TryWriteBytes(record.Slice(0x98, 8), group.ApplicationId);
+            BitConverter.TryWriteBytes(record.Slice(0xA0, 8), group.ApplicationGroupId);
+
+            for (int i = 0; i < 16; i++)
+            {
+                string message = group.Messages != null && i < group.Messages.Count ? group.Messages[i] : string.Empty;
+                WriteFixed(record.Slice(0xA8 + i * 0xC0, 0xC0), message);
+            }
+
+            int dataSize = Math.Min(group.ApplicationData?.Length ?? 0, 0x400);
+            BitConverter.TryWriteBytes(record.Slice(0xCA8, 4), (uint)dataSize);
+            BitConverter.TryWriteBytes(record.Slice(0xCB0, 8), group.CreatedAt);
+            record[0xCB8] = (byte)(group.ApplicationIdMatch ? 1 : 0);
+            record[0xCB9] = 1;
+            if (dataSize > 0)
+            {
+                group.ApplicationData.AsSpan(0, dataSize).CopyTo(record.Slice(0xD60, dataSize));
+            }
+        }
+
+        private static void WriteFriendSetting(Span<byte> record, Uid localUser, ulong friendId, OpenPakBaasFriend friend, bool v2)
+        {
+            record.Clear();
+            MemoryMarshal.Write(record[..16], in localUser);
+            BitConverter.TryWriteBytes(record.Slice(0x10, 8), friendId);
+            if (v2)
+            {
+                WriteFixed(record.Slice(0x18, 0x51), friend?.Note ?? string.Empty);
+                record[0x69] = (byte)(friend?.IsFavorite == true ? 1 : 0);
+                record[0x6A] = (byte)(friend?.IsNewly == true ? 1 : 0);
+                record[0x6B] = (byte)(friend?.IsOnlineNotification == true ? 1 : 0);
+            }
+            else
+            {
+                record[0x18] = (byte)(friend?.IsFavorite == true ? 1 : 0);
+                record[0x19] = (byte)(friend?.IsNewly == true ? 1 : 0);
+                record[0x1A] = (byte)(friend?.IsOnlineNotification == true ? 1 : 0);
+            }
+        }
+
+        private static void WriteUserSetting(Span<byte> record, Uid localUser, ulong networkUserId, string nickname, string thumbnailUrl,
+            string friendCode, int presencePermission, int playLogPermission, bool friendRequestReception, long regenerableAt,
+            List<OpenPakPlayLog> playLog, bool v2, bool valid)
+        {
+            record.Clear();
+            MemoryMarshal.Write(record[..16], in localUser);
+            BitConverter.TryWriteBytes(record.Slice(0x10, 4), (uint)presencePermission);
+            BitConverter.TryWriteBytes(record.Slice(0x14, 4), (uint)playLogPermission);
+            record[0x18] = (byte)(friendRequestReception ? 1 : 0);
+            WriteFixed(record.Slice(0x20, 0x20), friendCode ?? string.Empty);
+            BitConverter.TryWriteBytes(record.Slice(0x40, 8), regenerableAt);
+            BitConverter.TryWriteBytes(record.Slice(0x48, 8), networkUserId);
+            WriteNickname(record.Slice(0x50, 0x21), nickname ?? string.Empty);
+            WriteFixed(record.Slice(0x78, 0xA0), thumbnailUrl ?? string.Empty);
+
+            int entrySize = v2 ? 0x30 : 0x28;
+            int validOffset = v2 ? 0x4D8 : 0x438;
+            int max = Math.Min(20, Math.Max(0, (validOffset - 0x118) / entrySize));
+            for (int i = 0; playLog != null && i < playLog.Count && i < max; i++)
+            {
+                Span<byte> slot = record.Slice(0x118 + i * entrySize, entrySize);
+                if (v2)
+                {
+                    WriteLegacyPlayLogEntry(slot, playLog[i]);
+                }
+                else
+                {
+                    WritePlayLogEntry(slot, playLog[i]);
+                }
+            }
+
+            if (valid)
+            {
+                record[validOffset] = 1;
+            }
+        }
+
+        private static Result FromBaas(int error)
+        {
+            return error == OpenPakBaas.Ok ? Result.Success : new Result(ModuleId, (ushort)error);
+        }
+
+        private static string ScreenNameName(InAppScreenName screenName)
+        {
+            return ReadCString(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref screenName, 1))[..0x40]);
+        }
+
+        private static string ScreenNameLanguage(InAppScreenName screenName)
+        {
+            ReadOnlySpan<byte> raw = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref screenName, 1)).Slice(0x40, 8);
+            int end = raw.IndexOf((byte)0);
+            if (end < 0)
+            {
+                end = raw.Length;
+            }
+
+            StringBuilder builder = new();
+            for (int i = 0; i < end; i++)
+            {
+                builder.Append(raw[i] < 0x80 ? (char)raw[i] : '?');
+            }
+
+            return builder.ToString();
+        }
+
+        private static string RequestChannel(int channel)
+        {
+            if (channel >= 1 && channel <= OpenPakBaas.Channels.Length)
+            {
+                return OpenPakBaas.Channels[channel - 1];
+            }
+
+            return "FRIEND_CODE";
         }
 
         [CmifCommand(0)]
         public Result GetCompletionEvent([CopyHandle] out int completionEventHandle)
         {
-            // nnSdk asks for this only on a fresh AsyncContext session, which runs one command on a
-            // worker thread and then closes; signalled now, the waiter reads the result before it exists.
             if (!_isAsyncSession)
             {
                 _isAsyncSession = true;
@@ -158,57 +796,13 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             }
 
             completionEventHandle = Os.GetReadableHandleOfSystemEvent(ref _completionEvent);
-
             return Result.Success;
         }
 
         [CmifCommand(1)]
         public Result Cancel()
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend);
-
             return Result.Success;
-        }
-
-        // [Nextendo] The filter the game asks for, applied BEFORE the list is cut to the game's
-        // buffer. It was ignored: Portal 2's "Invite Friends" asks { Online, IsSameAppPresenceOnly }
-        // with room for 32, received the first 32 of a 293-friend list whatever their presence,
-        // and showed the two of those who were online (21/10) - never the friends past the 32nd,
-        // and friends in other games among the first 32. A console returns only the friends that
-        // match. Games asking no filter (PresenceStatus None, every other game seen in the logs)
-        // get the whole list as before. "Played this game" filters are not known here: kept as is.
-        private static IReadOnlyList<NextendoFriends.Entry> ApplyFilter(IReadOnlyList<NextendoFriends.Entry> friends, SizedFriendFilter filter)
-        {
-            bool online = filter.PresenceStatus is PresenceStatusFilter.Online
-                or PresenceStatusFilter.OnlinePlay or PresenceStatusFilter.OnlineOrOnlinePlay;
-
-            if (!online && !filter.IsSameAppPresenceOnly && !filter.IsFavoriteOnly)
-            {
-                return friends;
-            }
-
-            List<NextendoFriends.Entry> kept = new(friends.Count);
-            foreach (NextendoFriends.Entry entry in friends)
-            {
-                if (online && entry.Status <= 0)
-                {
-                    continue;
-                }
-
-                if (filter.IsSameAppPresenceOnly && !NextendoFriends.PlaysCurrentGame(entry))
-                {
-                    continue;
-                }
-
-                if (filter.IsFavoriteOnly && !entry.Favorite)
-                {
-                    continue;
-                }
-
-                kept.Add(entry);
-            }
-
-            return kept;
         }
 
         [CmifCommand(10100)]
@@ -222,44 +816,24 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             [ClientProcessId] ulong pid)
         {
             count = 0;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, offset, filter, pidPlaceholder, pid });
-
             if (userId.IsNull || offset < 0)
             {
                 return FriendResult.InvalidArgument;
             }
 
-            // NPLN games enumerate the full list using the requested offset.
-            if (offset == 0 || WantsNsaIds())
+            if (!AvailableFor(userId))
             {
-                bool wantNsa = WantsNsaIds();
-
-                // Splatoon 3 ne demande sa liste qu'UNE fois, tot : si le cache n'est pas encore
-                // rempli il repart definitivement avec zero ami. On lui accorde une attente courte
-                // et plafonnee ; les jeux NEX, qui reinterrogent en boucle, gardent le chemin non
-                // bloquant (les bloquer casse leurs acquittements PRUDP).
-                IReadOnlyList<NextendoFriends.Entry> friends = ApplyFilter(
-                    wantNsa ? NextendoFriends.GetWarm(2000) : NextendoFriends.Get(), filter);
-                int n = Math.Min(Math.Max(0, friends.Count - offset), friendIds.Length);
-                // QUEL identifiant ce jeu attend-il dans sa liste locale ? Mario Kart 8 (NEX)
-                // redemande ses amis PAR LE PID. Splatoon 3 (NPLN) les nomme par NSA : mesure,
-                // 125 appels sur 125 a UpdateFriendInfo portaient un id de 16 chiffres hexa alors
-                // que nous rendions ici des PID de 8. Les deux listes vivaient dans des espaces
-                // d'identifiants DISJOINTS : l'intersection etait vide, donc l'ecran aussi.
-                // Remplir la fiche (UpdateFriendInfo) ne suffisait pas — c'est ici que se decide
-                // l'APPARTENANCE a la liste.
-                for (int i = 0; i < n; i++)
-                {
-                    var entry = friends[offset + i];
-                    ulong id = wantNsa && entry.Nsa != 0 ? entry.Nsa : entry.Pid;
-                    friendIds[i] = new NetworkServiceAccountId(id);
-                }
-                count = n;
+                return Result.Success;
             }
 
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendListIds -> count={count}");
+            List<OpenPakBaasFriend> friends = Filtered(filter, offset);
+            int n = Math.Min(friends.Count, friendIds.Length);
+            for (int i = 0; i < n; i++)
+            {
+                friendIds[i] = new NetworkServiceAccountId(friends[i].Id);
+            }
 
+            count = n;
             return Result.Success;
         }
 
@@ -274,60 +848,26 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             [ClientProcessId] ulong pid)
         {
             count = 0;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, offset, filter, pidPlaceholder, pid });
-
             if (userId.IsNull || offset < 0)
             {
                 return FriendResult.InvalidArgument;
             }
 
-            // NPLN games enumerate the full list using the requested offset.
-            if (offset == 0 || WantsNsaIds())
+            if (!AvailableFor(userId))
             {
-                // Smash Bros. Ultimate ne lit cette liste qu'au lancement et sur FriendListUpdate,
-                // que NotificationService.GetEvent lui signale aussitot : deux appels a 0,6 s d'ecart,
-                // puis plus rien. Servie vide, il cherche les arenes d'amis avec zero identifiant pour
-                // toute la partie. Le premier appel du lancement attend donc la liste (8 s au plus),
-                // en relancant la lecture si celle du lancement a rate ; les suivants, comme les jeux
-                // NEX qui interrogent en boucle, gardent le chemin non bloquant. Cette boucle sert
-                // tous les clients friends (menu HOME compris) : jamais plus d'une attente par
-                // lancement (NextendoFriends.GetForSmashLaunch).
-                bool smash = NextendoFriends.ReadsListOnlyOnLaunch(NextendoFriends.CurrentTitleId) && !WantsNsaIds();
-                IReadOnlyList<NextendoFriends.Entry> friends = ApplyFilter(WantsNsaIds() ? NextendoFriends.GetWarm(2000)
-                    : smash ? NextendoFriends.GetForSmashLaunch(SmashListWaitMs)
-                    : NextendoFriends.Get(), filter);
-                bool wantNsa = WantsNsaIds();
-                int n = Math.Min(Math.Max(0, friends.Count - offset), friendList.Length);
-                for (int i = 0; i < n; i++)
-                {
-                    // Meme espace d'identifiants que GetFriendListIds, sinon Splatoon 3 recevrait
-                    // ici des fiches estampillees d'un PID qu'il ne sait pas rapprocher de la liste
-                    // que NPLN lui a donnee. Les autres jeux gardent le PID.
-                    var entry = friends[offset + i];
-                    ulong lid = wantNsa && entry.Nsa != 0 ? entry.Nsa : entry.Pid;
-                    // Presence REELLE, comme le fait deja UpdateFriendInfo plus bas. Annoncer
-                    // TOUT LE MONDE « en train de jouer a ce jeu » est un mensonge que le jeu
-                    // peut verifier : il demande ensuite au serveur la session de chacun de ces
-                    // pretendus joueurs, n'en retrouve aucune, et ecarte l'entree.
-                    PresenceStatus st = NextendoPresence(entry);
-                    friendList[i] = MakeNextendoFriend(lid, entry.Name, st, entry.AppField,
-                        sameApp: NextendoFriends.PlaysCurrentGame(entry));
-                }
-                count = n;
-
-                if (n > 0)
-                {
-                    System.ReadOnlySpan<byte> b0 = System.Runtime.InteropServices.MemoryMarshal.AsBytes(friendList.Slice(0, 1));
-                    Logger.Info?.Print(LogClass.ServiceFriend,
-                        $"[NX-DIAG] sizeof=0x{System.Runtime.CompilerServices.Unsafe.SizeOf<FriendImpl>():x} bufLen={friendList.Length} " +
-                        $"isValid@0x128={b0[0x128]} fav@0x120={b0[0x120]} nick@0x18='{(char)b0[0x18]}{(char)b0[0x19]}{(char)b0[0x1a]}' " +
-                        $"nsa@0x10=0x{System.BitConverter.ToUInt64(b0.Slice(0x10, 8)):x} status@0x40+0x18={b0[0x58]}");
-                }
+                return Result.Success;
             }
 
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendList -> offset={offset} count={count}");
+            List<OpenPakBaasFriend> friends = Filtered(filter, offset);
+            bool viewer = HasPermission(FriendsServicePermissionLevel.ViewerMask);
+            Span<byte> raw = MemoryMarshal.AsBytes(friendList);
+            int max = Math.Min(friends.Count, raw.Length / RecordFriendSize);
+            for (int i = 0; i < max; i++)
+            {
+                WriteFriendImpl(raw.Slice(i * RecordFriendSize, RecordFriendSize), userId, friends[i], viewer);
+            }
 
+            count = max;
             return Result.Success;
         }
 
@@ -339,49 +879,26 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             ulong pidPlaceholder,
             [ClientProcessId] ulong pid)
         {
-            string friendIdList = string.Join(", ", friendIds.ToArray());
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendIdList, pidPlaceholder, pid });
-
-            // [Nextendo] Resolve each requested id to the real friend. This method returned Success
-            // while writing NOTHING into its out buffer, so every game that resolves its friend list
-            // this way got the ids and zero details: Splatoon 3's "Amis" screen stayed empty even
-            // though GetFriendListIds had handed it the full list. The ids are the INPUT here and the
-            // details the OUTPUT, one entry per requested id, in the SAME order — an entry we cannot
-            // resolve stays IsValid=false rather than being skipped, otherwise the caller mis-pairs
-            // the remaining ids with the wrong friends.
-            // A list not loaded yet (the overlay of the system asks right after a friend comes online)
-            // is waited for a little.
-            IReadOnlyList<NextendoFriends.Entry> known = NextendoFriends.GetWarm(1500);
-
-            for (int i = 0; i < friendIds.Length && i < info.Length; i++)
+            if (userId.IsNull || friendIds.Length != info.Length)
             {
-                ulong wanted = friendIds[i].Id;
-                info[i] = default;
+                return FriendResult.InvalidArgument;
+            }
 
-                foreach (NextendoFriends.Entry e in known)
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            Span<byte> raw = MemoryMarshal.AsBytes(info);
+            bool viewer = HasPermission(FriendsServicePermissionLevel.ViewerMask);
+            for (int i = 0; i < info.Length; i++)
+            {
+                Span<byte> record = raw.Slice(i * RecordFriendSize, RecordFriendSize);
+                record.Clear();
+                OpenPakBaasFriend friend = OpenPakBaas.FindFriend(friendIds[i].Id);
+                if (friend != null)
                 {
-                    // Splatoon 3 nomme l'ami par son NSA (celui que NPLN lui a donne) ; Mario Kart 8,
-                    // lui, redemande le PID que GetFriendListIds a rendu. On accepte les deux.
-                    if ((e.Nsa != 0 && e.Nsa == wanted) || e.Pid == wanted)
-                    {
-                        // On renvoie la fiche estampillee de l'identifiant DEMANDE, pas du PID :
-                        // l'appelant apparie la reponse a sa requete par cet id. Estampillee du PID
-                        // alors que Splatoon 3 avait demande un NSA, la fiche etait correctement
-                        // remplie et pourtant jetee — l'ecran restait vide malgre un ami resolu.
-                        // Presence REELLE : un ami hors ligne doit apparaitre grise, pas « en train
-                        // de jouer ». Annoncer OnlinePlay pour tout le monde pousse le jeu a proposer
-                        // de rejoindre des parties qui n'existent pas.
-                        PresenceStatus st = NextendoPresence(e);
-                        info[i] = MakeNextendoFriend(wanted, e.Name, st, e.AppField, sameApp: NextendoFriends.PlaysCurrentGame(e));
-
-                        // [Nextendo, HOME Menu work] As on a console, the record names the user of
-                        // the console whose friend it is: the overlay of the system checks it is a
-                        // user here before showing "online" (and asks the picture with it).
-                        info[i].UserId = userId;
-
-                        break;
-                    }
+                    WriteFriendImpl(record, userId, friend, viewer);
                 }
             }
 
@@ -396,71 +913,36 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             [Buffer(HipcBufferFlags.Out | HipcBufferFlags.MapAlias)] Span<byte> profileImage)
         {
             size = 0;
-
-            // [Nextendo] La photo de profil de l'ami. Cette methode rendait size=0 : la liste
-            // s'affichait avec les vrais pseudos mais une vignette « ? » pour chacun. L'ami est
-            // nomme ici par le MEME identifiant que dans la liste (NSA pour Splatoon 3, PID
-            // ailleurs) ; c'est le PID qui adresse /api/avatar, d'ou la resolution.
-            ulong wanted = friendId.Id;
-            ulong pid = 0;
-
-            foreach (NextendoFriends.Entry e in NextendoFriends.Get())
+            if (!AvailableFor(userId))
             {
-                if ((e.Nsa != 0 && e.Nsa == wanted) || e.Pid == wanted)
-                {
-                    pid = e.Pid;
-
-                    break;
-                }
-            }
-
-            if (pid == 0)
-            {
-                Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendProfileImage 0x{wanted:x} -> ami inconnu");
-
                 return Result.Success;
             }
 
-            // Le jeu ne redemande pas : une attente courte vaut mieux qu'une vignette vide definitive.
-            byte[] jpeg = NextendoFriends.ProfileImageWarm(pid, 1500);
-
-            if (jpeg == null || jpeg.Length == 0)
+            byte[] jpeg = OpenPakFriends.ProfileImageCachedOrKick(friendId.Id);
+            if (jpeg == null || jpeg.Length == 0 || jpeg.Length > profileImage.Length)
             {
-                Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendProfileImage pid={pid} -> pas d'image");
-
-                return Result.Success;
-            }
-
-            if (jpeg.Length > profileImage.Length)
-            {
-                Logger.Info?.Print(LogClass.ServiceFriend,
-                    $"[Nextendo] GetFriendProfileImage pid={pid} -> {jpeg.Length} o > tampon {profileImage.Length} o, ignoree");
-
                 return Result.Success;
             }
 
             jpeg.CopyTo(profileImage);
             size = jpeg.Length;
-
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendProfileImage pid={pid} -> {size} o (JPEG)");
-
             return Result.Success;
         }
 
         [CmifCommand(10120)]
         public Result CheckFriendListAvailability(out bool listAvailable, Uid userId)
         {
-            listAvailable = true;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
+            listAvailable = AvailableFor(userId) ? OpenPakBaas.FriendListAvailable : true;
             return Result.Success;
         }
 
         [CmifCommand(10121)]
         public Result EnsureFriendListAvailable(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (AvailableFor(userId) && !OpenPakBaas.FriendListAvailable)
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SyncFriendList(true));
+            }
 
             return Result.Success;
         }
@@ -474,8 +956,26 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             ulong pidPlaceholder,
             [ClientProcessId] ulong pid)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, arg2, arg3, pidPlaceholder, pid });
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
 
+            ulong titleId = ulong.TryParse(OpenPakFriends.CurrentTitleId, System.Globalization.NumberStyles.HexNumber, null, out ulong parsed) ? parsed : 0;
+            ulong presenceGroupId = OpenPakFriends.CurrentPresenceGroupId != 0 ? OpenPakFriends.CurrentPresenceGroupId : titleId;
+            OpenPakBaasSendRequest send = new()
+            {
+                TargetId = friendId.Id,
+                Channel = "IN_APP",
+                ApplicationId = titleId,
+                PresenceGroupId = presenceGroupId,
+                TargetName = ScreenNameName(arg2),
+                TargetLanguage = ScreenNameLanguage(arg2),
+                OwnName = ScreenNameName(arg3),
+                OwnLanguage = ScreenNameLanguage(arg3),
+            };
+
+            OpenPakBaas.RunInBackground(() => OpenPakBaas.SendFriendRequest(send));
             return Result.Success;
         }
 
@@ -490,8 +990,7 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             ulong pidPlaceholder,
             [ClientProcessId] ulong pid)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, key, nickname, arg4, arg5, pidPlaceholder, pid });
-
+            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, pidPlaceholder });
             return Result.Success;
         }
 
@@ -503,8 +1002,28 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             int offset)
         {
             count = 0;
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, offset });
+            IReadOnlyList<OpenPakBaasBlock> blocks = OpenPakBaas.Blocks;
+            int skipped = 0;
+            foreach (OpenPakBaasBlock block in blocks)
+            {
+                if (skipped < Math.Max(offset, 0))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (count >= blockedIds.Length)
+                {
+                    break;
+                }
+
+                blockedIds[count++] = new NetworkServiceAccountId(block.Id);
+            }
 
             return Result.Success;
         }
@@ -512,17 +1031,17 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(10420)]
         public Result CheckBlockedUserListAvailability(out bool listAvailable, Uid userId)
         {
-            listAvailable = true;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
+            listAvailable = AvailableFor(userId) ? OpenPakBaas.BlockListAvailable : true;
             return Result.Success;
         }
 
         [CmifCommand(10421)]
         public Result EnsureBlockedUserListAvailable(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (AvailableFor(userId) && !OpenPakBaas.BlockListAvailable)
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SyncBlockList());
+            }
 
             return Result.Success;
         }
@@ -533,129 +1052,61 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             Uid userId,
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer)] ReadOnlySpan<NetworkServiceAccountId> friendIds)
         {
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            Span<byte> raw = MemoryMarshal.AsBytes(profileList);
+            List<ulong> warm = [];
             int count = Math.Min(profileList.Length, friendIds.Length);
             for (int i = 0; i < count; i++)
             {
-                profileList[i] = MakeProfile(friendIds[i].Id);
-            }
-
-            return Result.Success;
-        }
-
-        // Local account, then friends, then any player's public name (a balloon card may show a stranger).
-        private static ProfileImpl MakeProfile(ulong id)
-        {
-            ulong pid = id;
-            string name = null;
-            // soi-meme : par le PID, ou par le baasUserID annonce dans ACNH (NextendoBaasNsa)
-            if (NextendoAccount.IsLinked && (NextendoAccount.Pid == id ||
-                (NextendoBaasNsa.TitleUsesBaasNsa(NextendoFriends.CurrentTitleId) && NextendoBaasNsa.Get() == id && id != 0)))
-            {
-                pid = NextendoAccount.Pid;
-                name = NextendoAccount.Username;
-            }
-            else
-            {
-                foreach (NextendoFriends.Entry friend in NextendoFriends.Get())
+                Span<byte> record = raw.Slice(i * 0x100, 0x100);
+                record.Clear();
+                OpenPakBaasUser user = UserOfWithWarm(friendIds[i].Id, warm);
+                if (user != null)
                 {
-                    if (friend.Pid == id || (friend.Nsa != 0 && friend.Nsa == id))
-                    {
-                        pid = friend.Pid;
-                        name = friend.Name;
-                        break;
-                    }
+                    WriteProfile(record, user);
                 }
-
-                name ??= NextendoFriends.PublicName(id, 1500);
             }
 
-            if (string.IsNullOrEmpty(name))
-            {
-                return default;
-            }
-
-            ProfileImpl profile = default;
-            profile.NetworkUserId = new NetworkServiceAccountId(id);
-
-            Array33<byte> nameArr = default;
-            byte[] nameBytes = Encoding.UTF8.GetBytes(name);
-            nameBytes.AsSpan(0, Math.Min(nameBytes.Length, 32)).CopyTo(nameArr.AsSpan());
-            profile.Nickname = new Nickname(nameArr);
-
-            // The pid query lets Nextendo's CDN find the picture for any player.
-            byte[] url = Encoding.ASCII.GetBytes(
-                $"https://cdn-image-e0d67c509fb203858ebcb2fe3f88c2aa.baas.nintendo.com/1/pid_{pid}?pid={pid}");
-            url.AsSpan(0, Math.Min(url.Length, 0x9F)).CopyTo(profile.ImageUrl.Path);
-
-            profile.IsValid = 1;
-
-            return profile;
+            WarmUsers(warm);
+            return Result.Success;
         }
 
         [CmifCommand(10600)]
         public Result DeclareOpenOnlinePlaySession(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
             if (userId.IsNull)
             {
                 return FriendResult.InvalidArgument;
             }
 
-            _accountManager.OpenUserOnlinePlay(userId);
+            if (AvailableFor(userId))
+            {
+                OpenPakPresenceState.Instance.DeclareOpenOnlinePlaySession(PresenceKey(userId));
+            }
 
+            _accountManager.OpenUserOnlinePlay(userId);
             return Result.Success;
         }
 
         [CmifCommand(10601)]
         public Result DeclareCloseOnlinePlaySession(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
             if (userId.IsNull)
             {
                 return FriendResult.InvalidArgument;
             }
 
-            _accountManager.CloseUserOnlinePlay(userId);
-
-            return Result.Success;
-        }
-
-        // [Nextendo] ARMS's raw nn::friends presence status floors at Online (1) even while the
-        // player is hosting/joined to a private battle, and ARMS's own friends-list UI only ever
-        // consults its JoinMode app-field key when status==2 — so a real, joinable session still
-        // shows friends as greyed-out/non-joinable otherwise. Mirrors citron's IsArmsSessionActive
-        // fixup (friend.cpp): parse the null-delimited key/value app-field tokens and bump status
-        // to OnlinePlay whenever JoinMode indicates an active session.
-        private static bool IsArmsSessionActive(ReadOnlySpan<byte> appField)
-        {
-            int pos = 0;
-            while (pos < appField.Length)
+            if (AvailableFor(userId))
             {
-                int end = appField[pos..].IndexOf((byte)0);
-                int tokenEnd = end < 0 ? appField.Length : pos + end;
-                if (tokenEnd == pos)
-                {
-                    break;
-                }
-                string key = Encoding.ASCII.GetString(appField[pos..tokenEnd]);
-                pos = tokenEnd + 1;
-                if (pos >= appField.Length)
-                {
-                    break;
-                }
-                int valueEnd = appField[pos..].IndexOf((byte)0);
-                int valueTokenEnd = valueEnd < 0 ? appField.Length : pos + valueEnd;
-                string value = Encoding.ASCII.GetString(appField[pos..valueTokenEnd]);
-                pos = valueTokenEnd + 1;
-
-                if (key == "JoinMode")
-                {
-                    return value == "1" || value == "2" || value == "3" || value == "4";
-                }
+                OpenPakPresenceState.Instance.DeclareCloseOnlinePlaySession(PresenceKey(userId));
             }
-            return false;
+
+            _accountManager.CloseUserOnlinePlay(userId);
+            return Result.Success;
         }
 
         [CmifCommand(10610)]
@@ -665,30 +1116,39 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             ulong pidPlaceholder,
             [ClientProcessId] ulong pid)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, userPresence, pidPlaceholder, pid });
+            if (userId.IsNull)
+            {
+                return FriendResult.InvalidArgument;
+            }
 
-            // [Nextendo] Relay this player's presence (nn::friends status + the S2 AppField blob)
-            // to the account server so friends see them as online + JOINABLE in a private battle.
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
             try
             {
-                ref UserPresenceImpl up = ref System.Runtime.CompilerServices.Unsafe.AsRef(in userPresence);
-                Span<byte> af = MemoryMarshal.CreateSpan(
-                    ref System.Runtime.CompilerServices.Unsafe.As<UserPresenceImpl.AppKeyValueStorageHolder, byte>(
-                        ref up.AppKeyValueStorage), 0xC0);
+                UserPresenceImpl presence = userPresence;
+                Span<byte> raw = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref presence, 1));
+                byte declaration = raw[0x18];
+                byte[] blob = raw.Slice(0x20, 0xC0).ToArray();
 
-                int status = (int)userPresence.Status;
-                if (IsArmsSessionActive(af))
+                if (IsArmsSessionActive(blob))
                 {
-                    status = Math.Max(status, (int)PresenceStatus.OnlinePlay);
-                    Logger.Info?.Print(LogClass.ServiceFriend,
-                        "[Nextendo] ARMS JoinMode indicates an active session; bumping status to OnlinePlay (raw status floors at Online otherwise)");
+                    declaration = 1;
                 }
 
-                NextendoFriends.PublishPresence(status, af.ToArray());
+                string title = OpenPakFriends.CurrentTitleId;
+                ulong titleId = ulong.TryParse(title, System.Globalization.NumberStyles.HexNumber, null, out ulong parsed) ? parsed : 0;
+                if (titleId == 0)
+                {
+                    titleId = OpenPakPresenceState.Instance.Application.ApplicationId;
+                }
+
+                OpenPakPresenceState.Instance.Update(PresenceKey(userId), titleId, declaration, BlobToAppField(blob));
             }
             catch
             {
-                // best-effort; never fail the presence update
             }
 
             return Result.Success;
@@ -703,40 +1163,17 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             if (userId.IsNull)
             {
                 registrationKey = default;
-
                 return FriendResult.InvalidArgument;
             }
 
-            // NOTE: Calls nn::friends::detail::service::core::PlayHistoryManager::GetInstance and stores the instance.
-
-            // NOTE: Calls nn::friends::detail::service::core::UuidManager::GetInstance and stores the instance.
-            //       Then calls nn::friends::detail::service::core::AccountStorageManager::GetInstance and stores the instance.
-            //       Then it checks if an Uuid is already stored for the UserId, if not it generates a random Uuid,
-            //       and stores it in the savedata 8000000000000080 in the friends:/uid.bin file.
-
-            /*
-
-            NOTE: The service uses the KeyIndex to get a random key from a keys buffer (since the key index is stored in the returned buffer).
-                  We currently don't support play history and online services so we can use a blank key for now.
-                  Code for reference:
-
-            byte[] hmacKey = new byte[0x20];
-
-            HMACSHA256 hmacSha256 = new HMACSHA256(hmacKey);
-            byte[]     hmacHash   = hmacSha256.ComputeHash(playHistoryRegistrationKeyBuffer);
-
-            */
-
             Uid randomGuid = new();
-
             Guid.NewGuid().TryWriteBytes(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref randomGuid, 1)));
-
             registrationKey = new()
             {
                 Type = 0x101,
                 KeyIndex = (byte)(Random.Shared.Next() & 7),
-                UserIdBool = 0, // TODO: Find it.
-                UnknownBool = (byte)(arg2 ? 1 : 0), // TODO: Find it.
+                UserIdBool = 0,
+                UnknownBool = (byte)(arg2 ? 1 : 0),
                 Reserved = new(),
                 Uuid = randomGuid,
                 HmacHash = new(),
@@ -752,9 +1189,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             bool arg2)
         {
             registrationKey = default;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { friendId, arg2 });
-
             return Result.Success;
         }
 
@@ -767,27 +1201,32 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             ulong pidPlaceholder,
             [ClientProcessId] ulong pid)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, registrationKey, arg2, arg3, pidPlaceholder, pid });
-
             return Result.Success;
         }
 
         [CmifCommand(11000)]
         public Result GetProfileImageUrl(out Url imageUrl, Url url, int imageSize)
         {
-            // Titles decode the picture into a buffer sized for imageSize, so the CDN must serve that size.
-            imageUrl = url;
-            string sized = url.ToString();
-            if (!sized.Contains("size="))
+            imageUrl = default;
+            byte[] inputBytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref url, 1)).ToArray();
+            int length = Array.IndexOf(inputBytes, (byte)0);
+            if (length < 0)
             {
-                sized += (sized.Contains('?') ? "&" : "?") + "size=" + imageSize;
+                length = inputBytes.Length;
             }
 
-            byte[] bytes = Encoding.ASCII.GetBytes(sized);
-            if (bytes.Length < 0xA0)
+            string input = Encoding.UTF8.GetString(inputBytes, 0, length);
+            bool fullSize = imageSize == 256 &&
+                (input.Contains("/1/", StringComparison.Ordinal) || input.Contains("/2/", StringComparison.Ordinal));
+            string sized = fullSize ? input : input + "?width=" + imageSize + "&height=" + imageSize;
+            byte[] output = Encoding.UTF8.GetBytes(sized);
+            if (output.Length < 0xA0)
             {
-                imageUrl = default;
-                bytes.CopyTo(imageUrl.Path);
+                output.AsSpan().CopyTo(imageUrl.Path);
+            }
+            else
+            {
+                imageUrl = url;
             }
 
             return Result.Success;
@@ -796,25 +1235,16 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(20100)]
         public Result GetFriendCount(out int count, Uid userId, SizedFriendFilter filter, ulong pidPlaceholder, [ClientProcessId] ulong pid)
         {
-            // [Nextendo] The friends of the profile bound to the Nextendo account, and of no other
-            // local profile. Asked with the "online" filter (the badge on the HOME Menu), only those
-            // who are online count.
             count = 0;
-
-            if (IsNextendoProfile(userId))
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
             {
-                bool onlineOnly = filter.PresenceStatus is PresenceStatusFilter.Online or PresenceStatusFilter.OnlinePlay or PresenceStatusFilter.OnlineOrOnlinePlay;
-
-                foreach (NextendoFriends.Entry friend in NextendoFriends.Get())
-                {
-                    if (!onlineOnly || friend.Status > 0)
-                    {
-                        count++;
-                    }
-                }
+                return PermissionDenied;
             }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, filter, pidPlaceholder, pid });
+            if (AvailableFor(userId))
+            {
+                count = Filtered(filter, 0).Count;
+            }
 
             return Result.Success;
         }
@@ -823,8 +1253,15 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetNewlyFriendCount(out int count, Uid userId)
         {
             count = 0;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (AvailableFor(userId))
+            {
+                count = GetFriends().Count(friend => friend.IsNewly);
+            }
 
             return Result.Success;
         }
@@ -835,9 +1272,65 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             Uid userId,
             NetworkServiceAccountId friendId)
         {
-            detailedInfo = default;
+            return GetFriendDetailedInfoCore(out detailedInfo, userId, friendId);
+        }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
+        [CmifCommand(20107)]
+        public Result GetFriendDetailedInfoV2(
+            [Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, 0x800)] out FriendDetailedInfoImpl detailedInfo,
+            Uid userId,
+            NetworkServiceAccountId friendId)
+        {
+            return GetFriendDetailedInfoCore(out detailedInfo, userId, friendId);
+        }
+
+        private Result GetFriendDetailedInfoCore(out FriendDetailedInfoImpl detailedInfo, Uid userId, NetworkServiceAccountId friendId)
+        {
+            detailedInfo = default;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            OpenPakBaasFriend friend = OpenPakBaas.FindFriend(friendId.Id);
+            if (friend == null)
+            {
+                return FriendNotFound;
+            }
+
+            Span<byte> info = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref detailedInfo, 1));
+            info.Clear();
+            MemoryMarshal.Write(info[..16], in userId);
+            BitConverter.TryWriteBytes(info.Slice(0x10, 8), friend.Id);
+            WriteNickname(info.Slice(0x18, 0x21), friend.Nickname);
+            WriteFixed(info.Slice(0x40, 0xA0), friend.ThumbnailUrl);
+
+            List<OpenPakPlayLog> playLog = friend.PlayLog ?? [];
+            int count = Math.Min(playLog.Count, 20);
+            for (int i = 0; i < count; i++)
+            {
+                WritePlayLogEntry(info.Slice(0xE0 + i * 0x28, 0x28), playLog[i]);
+            }
+
+            info[0x400] = (byte)(count > 0 ? 1 : 0);
+            BitConverter.TryWriteBytes(info.Slice(0x4B8, 4), (uint)friend.Channel);
+            info[0x520] = 1;
+            BitConverter.TryWriteBytes(info.Slice(0x5D0, 8), friend.CreatedAt);
+
+            if (!OpenPakFriends.Sweeping)
+            {
+                OpenPakActivity.Set("Friend:" + friend.Nickname);
+            }
+
+            if (friendId.Id != 0)
+            {
+                OpenPakFriends.TellFriendDetailsAsked(friendId.Id);
+            }
 
             return Result.Success;
         }
@@ -845,7 +1338,15 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(20103)]
         public Result SyncFriendList(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SyncFriendList(true));
+            }
 
             return Result.Success;
         }
@@ -853,144 +1354,7 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(20104)]
         public Result RequestSyncFriendList(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
-            return Result.Success;
-        }
-
-        // [Nextendo, HOME Menu work] The page of one friend (SDK 20+): asked when a tile is opened.
-        [CmifCommand(20107)]
-        public Result GetFriendDetailedInfoV2(
-            [Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, 0x800)] out FriendDetailedInfoImpl detailedInfo,
-            Uid userId,
-            NetworkServiceAccountId friendId)
-        {
-            detailedInfo = default;
-
-            Span<byte> info = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref detailedInfo, 1));
-
-            if (IsNextendoProfile(userId))
-            {
-                // What is known so far of this record: the head is the friend record's (ids at 0
-                // and 0x10, name at 0x18), the address of the picture is at 0x40, and games sit in
-                // up to twenty 0x30-byte entries from 0xE0 (the play history), each led by a title id.
-                // The account server only tells what is played now: that game opens the list.
-                foreach (NextendoFriends.Entry entry in NextendoFriends.Get())
-                {
-                    if (entry.Pid != friendId.Id && (entry.Nsa == 0 || entry.Nsa != friendId.Id))
-                    {
-                        continue;
-                    }
-
-                    FriendImpl head = MakeNextendoFriend(friendId.Id, entry.Name, PresenceStatus.Offline);
-
-                    // One friend asked alone is a friend page being opened (a page that walks the
-                    // whole list asks them all in a row).
-                    if (!NextendoFriends.Sweeping)
-                    {
-                        NextendoActivity.Set("Friend:" + entry.Name);
-                    }
-
-                    MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref head, 1))[..0x40].CopyTo(info);
-
-                    // The play history: up to twenty entries of 0x30 bytes, laid out like the
-                    // play log the console receives for a friend (application id, presence group
-                    // id, times played, minutes played, first and last time played). The game
-                    // being played now opens the list when the history does not have it yet.
-                    List<NextendoFriends.Played> played = new(NextendoFriends.History(entry.Pid, 2500));
-
-                    // An entry the server could not name has no title card to show.
-                    played.RemoveAll(g => string.IsNullOrEmpty(g.Name));
-
-                    if (entry.Status > 0 && entry.AppId != 0 && !played.Exists(g => g.TitleId == entry.AppId))
-                    {
-                        played.Insert(0, new NextendoFriends.Played(entry.AppId, entry.Game, 0, DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
-                    }
-
-                    for (int g = 0; g < played.Count && g < 20; g++)
-                    {
-                        Span<byte> slot = info.Slice(0xE0 + g * 0x30, 0x30);
-
-                        // Entry layout, found by probing the page: title id, presence group id,
-                        // then at 0x18 the number of times played, at 0x1C the minutes played, at
-                        // 0x20 the first time played and at 0x28 the last one. The server does not
-                        // know the first time: left empty, the page tells how long the game was
-                        // played instead of "first played ... ago".
-                        BitConverter.TryWriteBytes(slot.Slice(0x00, 8), played[g].TitleId);
-                        BitConverter.TryWriteBytes(slot.Slice(0x08, 8), played[g].TitleId);
-                        BitConverter.TryWriteBytes(slot.Slice(0x18, 4), 1);
-                        BitConverter.TryWriteBytes(slot.Slice(0x1C, 4), (int)Math.Min(int.MaxValue, played[g].Seconds / 60));
-                        BitConverter.TryWriteBytes(slot.Slice(0x28, 8), played[g].LastPlayed);
-                    }
-
-                    // Two flags the "Trending With Friends" page reads before the entries (myPage
-                    // 22.5.0, 0x4DDC18): the record is valid (0x608) and the play history is
-                    // there (0x4A0, the history starting at 0x10). Either one at 0 and the friend's
-                    // games were left out: the page stayed empty.
-                    info[0x608] = 1;
-                    info[0x4A0] = (byte)(played.Count > 0 ? 1 : 0);
-
-                    // The game being played now, for the top line of the page: its id sits at
-                    // 0x570 (found by probing: the menu asks the title card of what is there).
-                    if (entry.Status > 0 && entry.AppId != 0)
-                    {
-                        BitConverter.TryWriteBytes(info.Slice(0x570, 8), entry.AppId);
-                        BitConverter.TryWriteBytes(info.Slice(0x578, 8), entry.AppId);
-                        Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] friend 0x{friendId.Id:X} plays {entry.AppId:X16} ({entry.Game}) on {entry.Platform}");
-                    }
-                    else if (entry.Status > 0)
-                    {
-                        // online without a game (the HOME Menu of a console): the page shows a card
-                        // for the game all the same, a "?" "Loading failed" for an id of 0; the
-                        // HOME Menu's card instead, as on the user's own page
-                        BitConverter.TryWriteBytes(info.Slice(0x570, 8), NextendoGames.HomeMenuId);
-                        BitConverter.TryWriteBytes(info.Slice(0x578, 8), NextendoGames.HomeMenuId);
-                    }
-
-                    // "Friends since", in Unix seconds (found at 0x5D0 by probing).
-                    if (entry.Since > 0)
-                    {
-                        BitConverter.TryWriteBytes(info.Slice(0x5D0, 8), entry.Since);
-                    }
-
-                    break;
-                }
-            }
-
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendDetailedInfoV2 friend 0x{friendId.Id:X}");
-
-            if (friendId.Id != 0)
-            {
-                NextendoFriends.TellFriendDetailsAsked(friendId.Id);
-            }
-
-            return Result.Success;
-        }
-
-        // [Nextendo, HOME Menu work] LoadFriendSettingV2 (22.0.0+): the settings kept for a
-        // friend (best friend, memo), asked by the friend page. The reply has to be exactly
-        // 0x80 bytes; its fields are not known yet, an empty one reads as "no setting".
-        // (The method keeps its first name: this command was first taken for the presence.
-        // The game being played is in the list record, see WriteNextendoFriendV2.)
-        [CmifCommand(20111)]
-        public Result GetFriendPresenceV2(
-            [Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, FriendPresenceV2Impl.Size)] out FriendPresenceV2Impl presence,
-            Uid userId,
-            NetworkServiceAccountId friendId)
-        {
-            presence = default;
-
-            Span<byte> view = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref presence, 1));
-
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendPresenceV2 friend 0x{friendId.Id:X}");
-
-            // asked for the friend whose page is shown
-            if (friendId.Id != 0)
-            {
-                NextendoFriends.TellFriendPageShown(friendId.Id);
-            }
-
-            return Result.Success;
+            return SyncFriendList(userId);
         }
 
         [CmifCommand(20108)]
@@ -1002,43 +1366,65 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             SizedFriendFilter filter)
         {
             count = 0;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, offset, filter });
-
-            if (userId.IsNull || offset < 0)
+            Span<byte> raw = MemoryMarshal.AsBytes(friendList);
+            raw.Clear();
+            if (raw.Length == 0 || userId.IsNull)
             {
                 return FriendResult.InvalidArgument;
             }
 
-            // Meme remplissage que GetFriendList : les vrais amis Nextendo avec
-            // leur presence reelle. MyPage (SDK 22) ne lit QUE cette version V2 :
-            // la laisser vide, c'est une liste d'amis vide a l'ecran.
-            if (IsNextendoProfile(userId) && offset == 0)
+            if (AvailableFor(userId))
             {
-                NextendoActivity.Set("FriendList");
+                List<OpenPakBaasFriend> friends = Filtered(filter, offset);
+                int max = Math.Min(friends.Count, raw.Length / FriendRecordV2Size);
+                for (int i = 0; i < max; i++)
+                {
+                    WriteFriendV2(raw.Slice(i * FriendRecordV2Size, FriendRecordV2Size), userId, friends[i]);
+                }
+
+                count = max;
+                if (offset == 0)
+                {
+                    OpenPakActivity.Set("FriendList");
+                }
             }
 
-            if (IsNextendoProfile(userId) && (offset == 0 || WantsNsaIds()))
-            {
-                IReadOnlyList<NextendoFriends.Entry> friends = WantsNsaIds() ? NextendoFriends.GetWarm(2000) : NextendoFriends.Get();
-                bool wantNsa = WantsNsaIds();
-                int n = Math.Min(Math.Max(0, friends.Count - offset), friendList.Length);
-                for (int i = 0; i < n; i++)
-                {
-                    var entry = friends[offset + i];
-                    ulong lid = wantNsa && entry.Nsa != 0 ? entry.Nsa : entry.Pid;
-                    PresenceStatus st = entry.Status > 0 ? PresenceStatus.OnlinePlay : PresenceStatus.Offline;
-                    Span<byte> raw = MemoryMarshal.AsBytes(friendList);
+            return Result.Success;
+        }
 
-                    if ((i + 1) * FriendRecordV2Size <= raw.Length)
+        [CmifCommand(20109)]
+        public Result GetFriendDetailListV2(
+            [Buffer(HipcBufferFlags.Out | HipcBufferFlags.MapAlias)] Span<byte> records,
+            Uid userId,
+            [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer)] ReadOnlySpan<NetworkServiceAccountId> friendIds)
+        {
+            records.Clear();
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (userId.IsNull || friendIds.Length == 0 || records.Length < friendIds.Length * FriendRecordV2Size)
+            {
+                return FriendResult.InvalidArgument;
+            }
+
+            if (AvailableFor(userId))
+            {
+                for (int i = 0; i < friendIds.Length && (i + 1) * FriendRecordV2Size <= records.Length; i++)
+                {
+                    OpenPakBaasFriend friend = OpenPakBaas.FindFriend(friendIds[i].Id);
+                    if (friend != null)
                     {
-                        WriteNextendoFriendV2(raw.Slice(i * FriendRecordV2Size, FriendRecordV2Size), lid, entry);
+                        WriteFriendV2(records.Slice(i * FriendRecordV2Size, FriendRecordV2Size), userId, friend);
                     }
                 }
-                count = n;
             }
-
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendListForViewerV2 -> offset={offset} count={count} buffer={friendList.Length * 0x200} bytes");
 
             return Result.Success;
         }
@@ -1050,21 +1436,72 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             NetworkServiceAccountId friendId)
         {
             friendSetting = default;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
 
+            OpenPakBaasFriend friend = OpenPakBaas.FindFriend(friendId.Id);
+            if (friend == null)
+            {
+                return FriendNotFound;
+            }
+
+            WriteFriendSetting(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref friendSetting, 1)), userId, friendId.Id, friend, v2: false);
+            return Result.Success;
+        }
+
+        [CmifCommand(20111)]
+        public Result GetFriendPresenceV2(
+            [Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, FriendPresenceV2Impl.Size)] out FriendPresenceV2Impl presence,
+            Uid userId,
+            NetworkServiceAccountId friendId)
+        {
+            presence = default;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            OpenPakBaasFriend friend = OpenPakBaas.FindFriend(friendId.Id);
+            if (friend == null)
+            {
+                return FriendNotFound;
+            }
+
+            WriteFriendSetting(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref presence, 1)), userId, friendId.Id, friend, v2: true);
             return Result.Success;
         }
 
         [CmifCommand(20200)]
         public Result GetReceivedFriendRequestCount(out int count, out int count2, Uid userId)
         {
-            // [Nextendo, HOME Menu work] The requests received by the Nextendo account.
-            // The page adds the two (unread, then read): all the requests count once, as unread.
-            count = IsNextendoProfile(userId) ? NextendoFriends.Requests().Count : 0;
+            count = 0;
             count2 = 0;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (AvailableFor(userId))
+            {
+                OpenPakFriends.Get();
+                foreach (OpenPakBaasRequest request in OpenPakBaas.InboxRequests)
+                {
+                    if (request.Read) count2++;
+                    else count++;
+                }
+            }
 
             return Result.Success;
         }
@@ -1078,23 +1515,44 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             int arg4)
         {
             count = 0;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, arg3, arg4 });
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            OpenPakFriends.Get();
+            int offset = Math.Max(arg3, 0);
+            int listType = arg4;
+            IReadOnlyList<OpenPakBaasRequest> box = listType == 1 ? OpenPakBaas.OutboxRequests
+                : listType == 2 ? OpenPakBaas.InboxRequests : [];
+
+            Span<byte> raw = MemoryMarshal.AsBytes(requestList);
+            for (int i = offset; i < box.Count && count < requestList.Length; i++)
+            {
+                WriteRequestRecord(raw.Slice(count * RecordRequestSize, RecordRequestSize), userId, box[i], listType, v2: false);
+                count++;
+            }
 
             return Result.Success;
         }
 
-        [CmifCommand(20203)] // 22.0.0+
+        [CmifCommand(20203)]
         public Result GetFriendRequestReceivedNotificationCount(out int count, Uid userId)
         {
-            count = IsNextendoProfile(userId) ? NextendoFriends.Requests().Count : 0;
+            count = 0;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
             return Result.Success;
         }
 
-        // [Nextendo, HOME Menu work] The list of friend requests (SDK 20+): received or sent,
-        // by the type asked. The layout of a record is being worked out: the probe writes known
-        // values for the page to show.
         [CmifCommand(20202)]
         public Result GetFriendRequestListV2(
             out int count,
@@ -1105,55 +1563,28 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         {
             count = 0;
             requestList.Clear();
-
-            IReadOnlyList<NextendoFriends.Entry> requests = !IsNextendoProfile(userId) ? []
-                : type == 0 ? NextendoFriends.Sent() : NextendoFriends.Requests();
-
-            int size = FriendRequestV2Size;
-
-            for (int i = offset; i < requests.Count && (count + 1) * size <= requestList.Length; i++)
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
             {
-                WriteFriendRequestV2(requestList.Slice(count * size, size), requests[i]);
+                return PermissionDenied;
+            }
 
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            OpenPakFriends.Get();
+            IReadOnlyList<OpenPakBaasRequest> box = type == 1 ? OpenPakBaas.OutboxRequests
+                : type == 2 ? OpenPakBaas.InboxRequests : [];
+
+            int start = Math.Max(offset, 0);
+            for (int i = start; i < box.Count && (count + 1) * RecordRequestSize <= requestList.Length; i++)
+            {
+                WriteRequestRecord(requestList.Slice(count * RecordRequestSize, RecordRequestSize), userId, box[i], type, v2: true);
                 count++;
             }
 
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendRequestListV2 type={type} offset={offset} buffer=0x{requestList.Length:X} -> {count} request(s)");
-
             return Result.Success;
-        }
-
-        private const int FriendRequestV2Size = 0x200; // 0x200 each: the SDK sizes the buffer as count << 9
-
-        private static void WriteFriendRequestV2(Span<byte> record, NextendoFriends.Entry entry)
-        {
-
-            // Found by probing the received list: the request id at 0, the account the request
-            // comes from (or goes to) at 0x18: the page asks its profile (GetProfileExtraListV2).
-            BitConverter.TryWriteBytes(record.Slice(0x00, 8), entry.Pid);
-            BitConverter.TryWriteBytes(record.Slice(0x18, 8), entry.Nsa != 0 ? entry.Nsa : entry.Pid);
-
-            // The nickname at 0x20 (found the same way: the tile shows the text there).
-            byte[] nick = System.Text.Encoding.UTF8.GetBytes(entry.Name);
-            nick.AsSpan(0, Math.Min(nick.Length, 0x20)).CopyTo(record.Slice(0x20, 0x21));
-
-            // The address of the picture at 0x48: the page downloads it itself.
-            // An account with no picture of its own has the default avatar of Nextendo, served by
-            // the emulator (the server has no address for it).
-            string pictureUrl = entry.HasPicture
-                ? $"{NextendoEndpoint.Canonical.TrimEnd('/')}/api/avatar?pid={entry.Pid}"
-                : NextendoLocalImages.DefaultAvatarUrl(entry.Pid);
-            byte[] picture = System.Text.Encoding.ASCII.GetBytes(pictureUrl);
-            picture.AsSpan(0, Math.Min(picture.Length, 0x9F)).CopyTo(record.Slice(0x48, 0xA0));
-
-            // The date of the request at 0x158 (found by probing: one date per free slot, the
-            // detail page showed the one of the slot 43).
-            BitConverter.TryWriteBytes(record.Slice(0x158, 8), entry.RequestedAt);
-
-            // How the request was made, at 0xEC (found by probing the detail page): 1 a local
-            // search, 2 a friend code, 3 a game (its id then at 0xF8). Requests to Nextendo go
-            // through friend codes (the site and the console both send by code).
-            BitConverter.TryWriteBytes(record.Slice(0xEC, 4), 2);
         }
 
         [CmifCommand(20300)]
@@ -1164,9 +1595,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             int arg3)
         {
             count = 0;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, arg3 });
-
             return Result.Success;
         }
 
@@ -1180,9 +1608,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         {
             networkIdInfo = default;
             arg1 = 0;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, arg4 });
-
             return Result.Success;
         }
 
@@ -1190,9 +1615,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetSnsAccountLinkage(out SnsAccountLinkage accountLinkage, Uid userId)
         {
             accountLinkage = default;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
             return Result.Success;
         }
 
@@ -1204,9 +1626,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             int arg3)
         {
             accountProfile = default;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, arg3 });
-
             return Result.Success;
         }
 
@@ -1218,9 +1637,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             int arg3)
         {
             count = 0;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, arg3 });
-
             return Result.Success;
         }
 
@@ -1232,8 +1648,24 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             int arg3)
         {
             count = 0;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, arg3 });
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            Span<byte> raw = MemoryMarshal.AsBytes(blockedUsers);
+            IReadOnlyList<OpenPakBaasBlock> blocks = OpenPakBaas.Blocks;
+            int offset = Math.Max(arg3, 0);
+            for (int i = offset; i < blocks.Count && count < blockedUsers.Length; i++)
+            {
+                WriteBlockedUser(raw.Slice(count * RecordBlockedSize, RecordBlockedSize), userId, blocks[i]);
+                count++;
+            }
 
             return Result.Success;
         }
@@ -1241,7 +1673,15 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(20401)]
         public Result SyncBlockedUserList(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SyncBlockList());
+            }
 
             return Result.Success;
         }
@@ -1252,102 +1692,59 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             Uid userId,
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer)] ReadOnlySpan<NetworkServiceAccountId> friendIds)
         {
-            string friendIdList = string.Join(", ", friendIds.ToArray());
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendIdList });
+            Span<byte> raw = MemoryMarshal.AsBytes(extraList);
+            List<ulong> warm = [];
+            for (int i = 0; i < friendIds.Length && i < extraList.Length; i++)
+            {
+                Span<byte> record = raw.Slice(i * RecordProfileExtraSize, RecordProfileExtraSize);
+                record.Clear();
+                OpenPakBaasUser user = UserOfWithWarm(friendIds[i].Id, warm);
+                if (user != null)
+                {
+                    FillProfileExtra(record, user, v2: false);
+                }
+            }
 
+            WarmUsers(warm);
             return Result.Success;
         }
 
-        // [Nextendo, HOME Menu work] The profiles of accounts that are not (yet) friends: the
-        // senders of friend requests, the people met. Looked up among the requests, then the
-        // friends. Each record (its size given by the buffer) is laid out like the head of a
-        // friend record: ids, then the nickname, and the "valid" flag in its last byte.
-        [CmifCommand(20502)] // 19.0.0+
+        [CmifCommand(20502)]
         public Result GetProfileExtraListV2(
             [Buffer(HipcBufferFlags.Out | HipcBufferFlags.MapAlias)] Span<byte> extraList,
             Uid userId,
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer)] ReadOnlySpan<NetworkServiceAccountId> accountIds)
         {
             extraList.Clear();
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
             int size = accountIds.Length > 0 ? extraList.Length / accountIds.Length : 0;
-            int filled = 0;
-
-            for (int i = 0; size >= 0x41 && i < accountIds.Length && (i + 1) * size <= extraList.Length; i++)
+            if (size < RecordProfileExtraV2Size)
             {
-                ulong wanted = accountIds[i].Id;
-                NextendoFriends.Entry entry = default;
-                bool found = false;
+                return Result.Success;
+            }
 
-                foreach (IReadOnlyList<NextendoFriends.Entry> list in new[] { NextendoFriends.Requests(), NextendoFriends.Sent(), NextendoFriends.Get() })
-                {
-                    foreach (NextendoFriends.Entry candidate in list)
-                    {
-                        if (candidate.Pid == wanted || (candidate.Nsa != 0 && candidate.Nsa == wanted))
-                        {
-                            entry = candidate;
-                            found = true;
-                            break;
-                        }
-                    }
-
-                    if (found)
-                    {
-                        break;
-                    }
-                }
-
-                if (!found)
+            List<ulong> warm = [];
+            for (int i = 0; i < accountIds.Length && (i + 1) * size <= extraList.Length; i++)
+            {
+                OpenPakBaasUser user = UserOfWithWarm(accountIds[i].Id, warm);
+                if (user == null)
                 {
                     continue;
                 }
 
-                Span<byte> record = extraList.Slice(i * size, size);
-
-                // nn::friends ProfileExtra, laid out as the accessors of the HOME Menu read it: the
-                // account id at 0 (the page of a request looks its profile up by it), the nickname
-                // at 8, the address of the picture at 0x30, twenty played games of 0x30 bytes from
-                // 0xD0 (same entries as the friend's history) and "valid" at 0x490.
-                BitConverter.TryWriteBytes(record.Slice(0x00, 8), wanted);
-
-                byte[] nickname = Encoding.UTF8.GetBytes(entry.Name ?? "");
-                nickname.AsSpan(0, Math.Min(nickname.Length, 0x20)).CopyTo(record.Slice(0x08, 0x21));
-
-                if (size >= 0xD0)
-                {
-                    string pictureUrl = entry.HasPicture
-                        ? $"{NextendoEndpoint.Canonical.TrimEnd('/')}/api/avatar?pid={entry.Pid}"
-                        : NextendoLocalImages.DefaultAvatarUrl(entry.Pid);
-                    byte[] picture = Encoding.ASCII.GetBytes(pictureUrl);
-                    picture.AsSpan(0, Math.Min(picture.Length, 0x9F)).CopyTo(record.Slice(0x30, 0xA0));
-                }
-
-                if (size >= 0x490)
-                {
-                    List<NextendoFriends.Played> played = new(NextendoFriends.History(entry.Pid, 2500, direct: true));
-
-                    played.RemoveAll(g => string.IsNullOrEmpty(g.Name));
-
-                    for (int g = 0; g < played.Count && g < 20; g++)
-                    {
-                        Span<byte> slot = record.Slice(0xD0 + g * 0x30, 0x30);
-
-                        BitConverter.TryWriteBytes(slot.Slice(0x00, 8), played[g].TitleId);
-                        BitConverter.TryWriteBytes(slot.Slice(0x08, 8), played[g].TitleId);
-                        BitConverter.TryWriteBytes(slot.Slice(0x18, 4), 1);
-                        BitConverter.TryWriteBytes(slot.Slice(0x1C, 4), (int)Math.Min(int.MaxValue, played[g].Seconds / 60));
-                        BitConverter.TryWriteBytes(slot.Slice(0x28, 8), played[g].LastPlayed);
-                    }
-                }
-
-                record[size >= 0x491 ? 0x490 : size - 1] = 1; // "valid", found by bisecting the received list (record of 0x4A8)
-
-                filled++;
+                FillProfileExtra(extraList.Slice(i * size, size), user, v2: true);
             }
 
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetProfileExtraListV2 -> {accountIds.Length} ids (first 0x{(accountIds.Length > 0 ? accountIds[0].Id : 0):X}), buffer 0x{extraList.Length:X}, record 0x{size:X}, {filled} filled");
-
+            WarmUsers(warm);
             return Result.Success;
         }
 
@@ -1355,9 +1752,21 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetRelationship(out Relationship relationship, Uid userId, NetworkServiceAccountId friendId)
         {
             relationship = default;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
 
+            OpenPakFriends.Get();
+            Span<byte> raw = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref relationship, 1));
+            raw[0] = (byte)(OpenPakBaas.FindFriend(friendId.Id) != null ? 1 : 0);
+            raw[2] = (byte)(OpenPakBaas.Blocks.Any(block => block.Id == friendId.Id) ? 1 : 0);
+            raw[3] = (byte)(OpenPakBaas.OutboxRequests.Any(request => request.OtherId == friendId.Id) ? 1 : 0);
             return Result.Success;
         }
 
@@ -1365,50 +1774,16 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetUserPresenceView([Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, 0xE0)] out UserPresenceViewImpl userPresenceView, Uid userId)
         {
             userPresenceView = default;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
-            return Result.Success;
-        }
-
-        // [Nextendo, HOME Menu work] The friend list of SDK 20+ comes in two steps: 20108 gives
-        // the list, then this command is handed every friend's id at once (a pointer buffer of
-        // 8-byte ids) and returns one 0x220-byte record per id, which is where the name, the
-        // picture and the presence shown on each tile are read.
-        [CmifCommand(20109)]
-        public Result GetFriendDetailListV2(
-            [Buffer(HipcBufferFlags.Out | HipcBufferFlags.MapAlias)] Span<byte> records,
-            Uid userId,
-            [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer)] ReadOnlySpan<NetworkServiceAccountId> friendIds)
-        {
-            const int RecordSize = FriendRecordV2Size;
-
-            records.Clear();
-
-
-            IReadOnlyList<NextendoFriends.Entry> friends = IsNextendoProfile(userId) ? NextendoFriends.Get() : [];
-            int filled = 0;
-
-            for (int i = 0; i < friendIds.Length && (i + 1) * RecordSize <= records.Length; i++)
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
             {
-                ulong wanted = friendIds[i].Id;
-
-                foreach (NextendoFriends.Entry entry in friends)
-                {
-                    if (entry.Pid != wanted && (entry.Nsa == 0 || entry.Nsa != wanted))
-                    {
-                        continue;
-                    }
-
-                    WriteNextendoFriendV2(records.Slice(i * RecordSize, RecordSize), wanted, entry);
-
-                    filled++;
-
-                    break;
-                }
+                return PermissionDenied;
             }
 
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] GetFriendDetailListV2 -> {friendIds.Length} ids (first 0x{(friendIds.Length > 0 ? friendIds[0].Id : 0):X}), {filled} records, buffer 0x{records.Length:X}");
+            if (AvailableFor(userId))
+            {
+                Span<byte> view = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref userPresenceView, 1));
+                FillOwnPresenceView(view, userId);
+            }
 
             return Result.Success;
         }
@@ -1417,30 +1792,41 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetUserPresenceViewV2([Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, UserPresenceViewV2Impl.Size)] out UserPresenceViewV2Impl userPresenceView, Uid userId)
         {
             userPresenceView = default;
-
-            Span<byte> view = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref userPresenceView, 1));
-
-            // The signed-in Nextendo profile is online; any other local profile is not.
-            if (IsNextendoProfile(userId) && NextendoAccount.IsLinked)
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
             {
-                // Like a friend's record: the application being played first, then the
-                // presence, whose status is 0x18 further (found by probing).
-                BitConverter.TryWriteBytes(view[..8], NextendoGames.Playing);
-                view[0x20] = (byte)PresenceStatus.OnlinePlay;
+                return PermissionDenied;
             }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (AvailableFor(userId))
+            {
+                Span<byte> view = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref userPresenceView, 1));
+                FillOwnPresenceView(view, userId);
+            }
 
             return Result.Success;
+        }
+
+        private static void FillOwnPresenceView(Span<byte> view, Uid userId)
+        {
+            view.Clear();
+            OpenPakPresenceState presence = OpenPakPresenceState.Instance;
+            (ulong applicationId, ulong presenceGroupId) = presence.Application;
+            OpenPakDeclaredPresence declared = presence.For(PresenceKey(userId), applicationId);
+            BitConverter.TryWriteBytes(view.Slice(0x00, 8), applicationId);
+            BitConverter.TryWriteBytes(view.Slice(0x08, 8), presenceGroupId);
+            BitConverter.TryWriteBytes(view.Slice(0x10, 8), declared.UpdatedAt);
+            uint state = applicationId == 0 ? 0u : declared.SessionOpen ? 2u : 1u;
+            BitConverter.TryWriteBytes(view.Slice(0x18, 4), state);
+            if (applicationId != 0)
+            {
+                WriteAppFieldBlob(view.Slice(0x20, 0xC0), declared.AppField);
+            }
         }
 
         [CmifCommand(20700)]
         public Result GetPlayHistoryList(out int count, [Buffer(HipcBufferFlags.Out | HipcBufferFlags.MapAlias)] Span<PlayHistoryImpl> playHistoryList, Uid userId, int arg3)
         {
             count = 0;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, arg3 });
-
             return Result.Success;
         }
 
@@ -1448,98 +1834,76 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetPlayHistoryStatistics(out PlayHistoryStatistics statistics, Uid userId)
         {
             statistics = default;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
             return Result.Success;
         }
 
         [CmifCommand(20800)]
         public Result LoadUserSetting([Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, 0x800)] out UserSettingImpl userSetting, Uid userId)
         {
+            return LoadUserSettingCore(out userSetting, userId, v2: false);
+        }
+
+        [CmifCommand(20802)]
+        public Result LoadUserSettingV2([Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, 0x800)] out UserSettingImpl userSetting, Uid userId)
+        {
+            return LoadUserSettingCore(out userSetting, userId, v2: true);
+        }
+
+        private Result LoadUserSettingCore(out UserSettingImpl userSetting, Uid userId, bool v2)
+        {
             userSetting = default;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            Span<byte> setting = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref userSetting, 1));
+            if (!AvailableFor(userId))
+            {
+                WriteUserSetting(setting, userId, 0, string.Empty, string.Empty, "0000-0000-0000", 2, 5, true, 99999999999, null, v2, valid: false);
+                return Result.Success;
+            }
 
+            OpenPakActivity.Set("Profile");
+            OpenPakBaasUserSetting own = OpenPakBaas.OwnUserSetting;
+            if (own == null)
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SyncUserSetting());
+                string code = OpenPakAccount.FriendCode ?? string.Empty;
+                if (code.StartsWith("SW-", StringComparison.OrdinalIgnoreCase))
+                {
+                    code = code[3..];
+                }
+
+                WriteUserSetting(setting, userId, OpenPakAccount.Pid, OpenPakAccount.Username ?? string.Empty,
+                    OpenPakFriends.PictureUrl(OpenPakAccount.Pid), code, 0, 0, true, 0, null, v2, valid: true);
+                return Result.Success;
+            }
+
+            string friendCode = own.FriendCode ?? string.Empty;
+            if (friendCode.StartsWith("SW-", StringComparison.OrdinalIgnoreCase))
+            {
+                friendCode = friendCode[3..];
+            }
+
+            WriteUserSetting(setting, userId, own.Id, own.Nickname, own.ThumbnailUrl, friendCode,
+                own.PresencePermission, own.PlayLogPermission, own.FriendRequestReception,
+                own.FriendCodeRegenerableAt, own.PlayLog, v2, valid: true);
             return Result.Success;
         }
 
         [CmifCommand(20801)]
         public Result SyncUserSetting(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
-            return Result.Success;
-        }
-
-        [CmifCommand(20802)]
-        public Result LoadUserSettingV2([Buffer(HipcBufferFlags.Out | HipcBufferFlags.Pointer, 0x800)] out UserSettingImpl userSetting, Uid userId)
-        {
-            userSetting = default;
-
-            Span<byte> setting = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref userSetting, 1));
-
-            if (IsNextendoProfile(userId) && NextendoAccount.IsLinked)
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
             {
-                // the user's own page asks for these settings too (its friend code), not only the
-                // page to add a friend: Discord said "Adding a friend" on the profile
-                NextendoActivity.Set("Profile");
-
-                // The user's own settings: who they are, then their friend code as text.
-                MemoryMarshal.Write(setting, in userId);
-
-                int codeAt = 0x20;
-                string code = NextendoAccount.FriendCode ?? "";
-
-                // The menu writes "SW-" itself in front of the code.
-                if (code.StartsWith("SW-", StringComparison.OrdinalIgnoreCase))
-                {
-                    code = code[3..];
-                }
-
-                if (code.Length > 0)
-                {
-                    Encoding.ASCII.GetBytes(code).AsSpan(0, Math.Min(code.Length, 0x1F)).CopyTo(setting.Slice(codeAt, 0x20));
-                }
-
-                // The user's own profile, with the games played (the profile page shows them):
-                // a ProfileExtra as the friends' ones, at 0x48.
-                int extraAt = 0x48;
-
-                if (extraAt + 0x4A8 <= setting.Length)
-                {
-                    Span<byte> extra = setting.Slice(extraAt, 0x4A8);
-
-                    BitConverter.TryWriteBytes(extra.Slice(0x00, 8), NextendoAccount.Pid);
-
-                    byte[] nickname = Encoding.UTF8.GetBytes(NextendoAccount.Username ?? "");
-                    nickname.AsSpan(0, Math.Min(nickname.Length, 0x20)).CopyTo(extra.Slice(0x08, 0x21));
-
-                    byte[] picture = Encoding.ASCII.GetBytes($"{NextendoEndpoint.Canonical.TrimEnd('/')}/api/avatar?pid={NextendoAccount.Pid}");
-                    picture.AsSpan(0, Math.Min(picture.Length, 0x9F)).CopyTo(extra.Slice(0x30, 0xA0));
-
-                    List<NextendoFriends.Played> played = new(NextendoFriends.OwnHistory());
-
-                    played.RemoveAll(g => string.IsNullOrEmpty(g.Name));
-
-                    for (int g = 0; g < played.Count && g < 20; g++)
-                    {
-                        Span<byte> slot = extra.Slice(0xD0 + g * 0x30, 0x30);
-
-                        BitConverter.TryWriteBytes(slot.Slice(0x00, 8), played[g].TitleId);
-                        BitConverter.TryWriteBytes(slot.Slice(0x08, 8), played[g].TitleId);
-                        BitConverter.TryWriteBytes(slot.Slice(0x18, 4), 1);
-                        BitConverter.TryWriteBytes(slot.Slice(0x1C, 4), (int)Math.Min(int.MaxValue, played[g].Seconds / 60));
-                        BitConverter.TryWriteBytes(slot.Slice(0x28, 8), played[g].LastPlayed);
-                    }
-
-                    extra[0x490] = 1;
-
-                    Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] LoadUserSettingV2: own profile with {Math.Min(played.Count, 20)} game(s) played");
-                }
+                return PermissionDenied;
             }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SyncUserSetting());
+            }
 
             return Result.Success;
         }
@@ -1547,8 +1911,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(20900)]
         public Result RequestListSummaryOverlayNotification()
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend);
-
             return Result.Success;
         }
 
@@ -1559,9 +1921,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             LanguageCode language)
         {
             catalog = default;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { catalogId, language });
-
             return Result.Success;
         }
 
@@ -1572,8 +1931,27 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             Uid userId)
         {
             count = 0;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            Span<byte> raw = MemoryMarshal.AsBytes(invitationList);
+            foreach (OpenPakBaasInvitation invitation in OpenPakBaas.Invitations)
+            {
+                if (count >= invitationList.Length)
+                {
+                    break;
+                }
+
+                WriteInvitation(raw.Slice(count * RecordInvitationSize, RecordInvitationSize), invitation);
+                count++;
+            }
 
             return Result.Success;
         }
@@ -1585,9 +1963,24 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             FriendInvitationGroupId groupId)
         {
             invicationGroup = default;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, groupId });
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
 
+            OpenPakBaasInvitationGroup group = OpenPakBaas.CachedInvitationGroup(groupId.Id);
+            if (group == null)
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SyncInvitations());
+                return FriendResult.InvalidArgument;
+            }
+
+            WriteInvitationGroup(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref invicationGroup, 1)), group);
             return Result.Success;
         }
 
@@ -1595,8 +1988,15 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetReceivedFriendInvitationCountCache(out int count, Uid userId)
         {
             count = 0;
+            if (!HasPermission(FriendsServicePermissionLevel.ViewerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (AvailableFor(userId))
+            {
+                count = OpenPakBaas.Invitations.Count(invitation => !invitation.Read);
+            }
 
             return Result.Success;
         }
@@ -1604,15 +2004,43 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30100)]
         public Result DropFriendNewlyFlags(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                foreach (OpenPakBaasFriend friend in GetFriends())
+                {
+                    if (friend.IsNewly)
+                    {
+                        DropNewly(friend.Id);
+                    }
+                }
+            }
 
             return Result.Success;
+        }
+
+        private static void DropNewly(ulong friendId)
+        {
+            OpenPakBaas.UpdateFriend(friendId, friend => friend.IsNewly = false);
+            OpenPakBaas.RunInBackground(() => OpenPakBaas.PatchFriend(friendId, "add", "/extras/self/isConfirmed", true));
         }
 
         [CmifCommand(30101)]
         public Result DeleteFriend(Uid userId, NetworkServiceAccountId friendId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.DeleteFriend(friendId.Id));
+            }
 
             return Result.Success;
         }
@@ -1620,7 +2048,15 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30110)]
         public Result DropFriendNewlyFlag(Uid userId, NetworkServiceAccountId friendId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                DropNewly(friendId.Id);
+            }
 
             return Result.Success;
         }
@@ -1628,7 +2064,16 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30120)]
         public Result ChangeFriendFavoriteFlag(Uid userId, NetworkServiceAccountId friendId, bool favoriteFlag)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, favoriteFlag });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.UpdateFriend(friendId.Id, friend => friend.IsFavorite = favoriteFlag);
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.PatchFriend(friendId.Id, "replace", "/isFavorite", favoriteFlag));
+            }
 
             return Result.Success;
         }
@@ -1636,7 +2081,16 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30121)]
         public Result ChangeFriendOnlineNotificationFlag(Uid userId, NetworkServiceAccountId friendId, bool onlineNotificationFlag)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, onlineNotificationFlag });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.UpdateFriend(friendId.Id, friend => friend.IsOnlineNotification = onlineNotificationFlag);
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.PatchFriend(friendId.Id, "add", "/extras/self/isOnlineNotification", onlineNotificationFlag));
+            }
 
             return Result.Success;
         }
@@ -1644,7 +2098,21 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30200)]
         public Result SendFriendRequest(Uid userId, NetworkServiceAccountId friendId, int arg2)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, arg2 });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaasSendRequest send = new()
+                {
+                    TargetId = friendId.Id,
+                    Channel = RequestChannel(arg2),
+                };
+
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SendFriendRequest(send));
+            }
 
             return Result.Success;
         }
@@ -1658,7 +2126,42 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer, 0x48)] in InAppScreenName arg4,
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer, 0x48)] in InAppScreenName arg5)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, arg2, applicationInfo, arg4, arg5 });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaasSendRequest send = new()
+                {
+                    TargetId = friendId.Id,
+                    Channel = RequestChannel(arg2),
+                    ApplicationId = applicationInfo.ApplicationId.Id,
+                    PresenceGroupId = applicationInfo.PresenceGroupId,
+                    TargetName = ScreenNameName(arg4),
+                    TargetLanguage = ScreenNameLanguage(arg4),
+                    OwnName = ScreenNameName(arg5),
+                    OwnLanguage = ScreenNameLanguage(arg5),
+                };
+
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SendFriendRequest(send));
+            }
+
+            return Result.Success;
+        }
+
+        private Result AnswerFriendRequest(Uid userId, RequestId requestId, string state)
+        {
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.AnswerFriendRequest(requestId.Id, state));
+            }
 
             return Result.Success;
         }
@@ -1666,31 +2169,33 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30202)]
         public Result CancelFriendRequest(Uid userId, RequestId requestId)
         {
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] cancel friend request to {requestId.Id}: {(IsNextendoProfile(userId) && NextendoFriends.CancelRequest(requestId.Id) ? "done" : "failed")}");
-
-            return Result.Success;
+            return AnswerFriendRequest(userId, requestId, "CANCELED");
         }
 
         [CmifCommand(30203)]
         public Result AcceptFriendRequest(Uid userId, RequestId requestId)
         {
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] accept friend request from {requestId.Id}: {(IsNextendoProfile(userId) && NextendoFriends.Answer(requestId.Id, accept: true) ? "done" : "failed")}");
-
-            return Result.Success;
+            return AnswerFriendRequest(userId, requestId, "AUTHORIZED");
         }
 
         [CmifCommand(30204)]
         public Result RejectFriendRequest(Uid userId, RequestId requestId)
         {
-            Logger.Info?.Print(LogClass.ServiceFriend, $"[Nextendo] decline friend request from {requestId.Id}: {(IsNextendoProfile(userId) && NextendoFriends.Answer(requestId.Id, accept: false) ? "done" : "failed")}");
-
-            return Result.Success;
+            return AnswerFriendRequest(userId, requestId, "REJECTED");
         }
 
         [CmifCommand(30205)]
         public Result ReadFriendRequest(Uid userId, RequestId requestId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, requestId });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.ReadFriendRequest(requestId.Id));
+            }
 
             return Result.Success;
         }
@@ -1699,9 +2204,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetFacedFriendRequestRegistrationKey(out FacedFriendRequestRegistrationKey registrationKey, Uid userId)
         {
             registrationKey = default;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
             return Result.Success;
         }
 
@@ -1712,16 +2214,12 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             Nickname nickname,
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.MapAlias)] ReadOnlySpan<byte> arg3)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, registrationKey, nickname });
-
             return Result.Success;
         }
 
         [CmifCommand(30212)]
         public Result CancelFacedFriendRequest(Uid userId, NetworkServiceAccountId friendId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
-
             return Result.Success;
         }
 
@@ -1733,9 +2231,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             [Buffer(HipcBufferFlags.Out | HipcBufferFlags.MapAlias)] Span<byte> profileImage)
         {
             size = 0;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
-
             return Result.Success;
         }
 
@@ -1746,11 +2241,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             [Buffer(HipcBufferFlags.Out | HipcBufferFlags.MapAlias)] Span<byte> profileImage)
         {
             size = 0;
-
-            string pathString = Encoding.UTF8.GetString(path);
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { pathString });
-
             return Result.Success;
         }
 
@@ -1763,7 +2253,26 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer, 0x48)] in InAppScreenName arg4,
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer, 0x48)] in InAppScreenName arg5)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, arg2, catalogId, arg4, arg5 });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaasSendRequest send = new()
+                {
+                    TargetId = friendId.Id,
+                    Channel = RequestChannel(arg2),
+                    CatalogId = $"{catalogId.High:x16}{catalogId.Low:x16}",
+                    TargetName = ScreenNameName(arg4),
+                    TargetLanguage = ScreenNameLanguage(arg4),
+                    OwnName = ScreenNameName(arg5),
+                    OwnLanguage = ScreenNameLanguage(arg5),
+                };
+
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SendFriendRequest(send));
+            }
 
             return Result.Success;
         }
@@ -1771,8 +2280,6 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30216)]
         public Result ResendFacedFriendRequest(Uid userId, NetworkServiceAccountId friendId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
-
             return Result.Success;
         }
 
@@ -1786,7 +2293,25 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             MiiName arg5,
             MiiImageUrlParam arg6)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, arg2, arg3, arg4, arg5, arg6 });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                MiiName ownName = arg3;
+                MiiImageUrlParam ownImage = arg4;
+                OpenPakBaasSendRequest send = new()
+                {
+                    TargetId = friendId.Id,
+                    Channel = RequestChannel(arg2),
+                    MiiName = ReadCString(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref ownName, 1))),
+                    MiiImageUrlParam = ReadCString(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref ownImage, 1))),
+                };
+
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.SendFriendRequest(send));
+            }
 
             return Result.Success;
         }
@@ -1795,25 +2320,34 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         public Result GetSnsAccountLinkPageUrl([Buffer(HipcBufferFlags.Out | HipcBufferFlags.MapAlias, 0x1000)] out WebPageUrl url, Uid userId, int arg2)
         {
             url = default;
-
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, arg2 });
-
             return Result.Success;
         }
 
         [CmifCommand(30301)]
         public Result UnlinkSnsAccount(Uid userId, int arg1)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, arg1 });
-
             return Result.Success;
         }
 
         [CmifCommand(30400)]
         public Result BlockUser(Uid userId, NetworkServiceAccountId friendId, int arg2)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, arg2 });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
 
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            if (arg2 != 1 && arg2 != 2)
+            {
+                return FriendResult.InvalidArgument;
+            }
+
+            OpenPakBaas.RunInBackground(() => OpenPakBaas.BlockUser(friendId.Id, arg2));
             return Result.Success;
         }
 
@@ -1825,15 +2359,40 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             ApplicationInfo applicationInfo,
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer, 0x48)] in InAppScreenName arg4)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId, arg2, applicationInfo, arg4 });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
 
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            OpenPakRoute route = new()
+            {
+                ApplicationId = applicationInfo.ApplicationId.Id,
+                PresenceGroupId = applicationInfo.PresenceGroupId,
+                Name = ScreenNameName(arg4),
+                Language = ScreenNameLanguage(arg4),
+            };
+
+            OpenPakBaas.RunInBackground(() => OpenPakBaas.BlockUser(friendId.Id, 3, route));
             return Result.Success;
         }
 
         [CmifCommand(30402)]
         public Result UnblockUser(Uid userId, NetworkServiceAccountId friendId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendId });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.UnblockUser(friendId.Id));
+            }
 
             return Result.Success;
         }
@@ -1845,24 +2404,65 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             FriendCode friendCode)
         {
             profileExtra = default;
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendCode });
+            byte[] raw = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref friendCode, 1)).ToArray();
+            string code = ReadCString(raw);
+            if (string.IsNullOrEmpty(code))
+            {
+                return FriendResult.InvalidArgument;
+            }
 
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            (int error, OpenPakBaasUser user) = OpenPakBaas.UserByFriendCode(code);
+            if (error != OpenPakBaas.Ok || user == null)
+            {
+                return error == OpenPakBaas.Ok ? UserNotFound : FromBaas(error);
+            }
+
+            FillProfileExtra(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref profileExtra, 1)), user, v2: false);
             return Result.Success;
         }
 
         [CmifCommand(30700)]
         public Result DeletePlayHistory(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
             return Result.Success;
         }
 
         [CmifCommand(30810)]
         public Result ChangePresencePermission(Uid userId, int permission)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, permission });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            string value = permission switch
+            {
+                0 => "SELF",
+                1 => "FAVORITE_FRIENDS",
+                2 => "FRIENDS",
+                _ => null,
+            };
+
+            if (value == null)
+            {
+                return FriendResult.InvalidArgument;
+            }
+
+            if (AvailableFor(userId))
+            {
+                string body = OpenPakBaas.UserPatchBody("/permissions/presence", value);
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.PatchUser(body));
+            }
 
             return Result.Success;
         }
@@ -1870,7 +2470,16 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30811)]
         public Result ChangeFriendRequestReception(Uid userId, bool reception)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, reception });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                string body = OpenPakBaas.UserPatchBody("/permissions/friendRequestReception", reception);
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.PatchUser(body));
+            }
 
             return Result.Success;
         }
@@ -1878,7 +2487,23 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30812)]
         public Result ChangePlayLogPermission(Uid userId, int permission)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, permission });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (permission != 1 && permission != 2 && permission != 3 && permission != 5)
+            {
+                return FriendResult.InvalidArgument;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaasUserSetting setting = OpenPakBaas.OwnUserSetting;
+                string playLog = setting != null && !string.IsNullOrEmpty(setting.PlayLogText) ? setting.PlayLogText : "[]";
+                string body = OpenPakBaas.PlayLogPermissionBody(permission, playLog);
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.PatchUser(body));
+            }
 
             return Result.Success;
         }
@@ -1886,7 +2511,15 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30820)]
         public Result IssueFriendCode(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.IssueFriendCode());
+            }
 
             return Result.Success;
         }
@@ -1894,7 +2527,17 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30830)]
         public Result ClearPlayLog(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaasUserSetting setting = OpenPakBaas.OwnUserSetting;
+                string body = OpenPakBaas.PlayLogPermissionBody(setting?.PlayLogPermission ?? 0, "[]");
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.PatchUser(body));
+            }
 
             return Result.Success;
         }
@@ -1908,19 +2551,54 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
             [Buffer(HipcBufferFlags.In | HipcBufferFlags.MapAlias)] ReadOnlySpan<byte> arg4,
             bool arg5)
         {
-            string friendIdList = string.Join(", ", friendIds.ToArray());
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, friendIdList, description, applicationInfo, arg5 });
+            if (friendIds.Length == 0 || friendIds.Length > 16 || arg4.Length > 0x400)
+            {
+                return FriendResult.InvalidArgument;
+            }
 
+            if (!AvailableFor(userId))
+            {
+                return Result.Success;
+            }
+
+            List<string> receivers = friendIds.ToArray().Select(id => id.Id.ToString("x16")).ToList();
+            List<(string Language, string Text)> messages = [];
+            FriendInvitationGameModeDescription desc = description;
+            ReadOnlySpan<byte> descBytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref desc, 1));
+            for (int i = 0; i < 16; i++)
+            {
+                string text = ReadCString(descBytes.Slice(i * 0xC0, 0xC0));
+                if (!string.IsNullOrEmpty(text))
+                {
+                    messages.Add((OpenPakBaas.MessageLanguages[i], text));
+                }
+            }
+
+            byte[] data = arg4.ToArray();
+            ulong appId = applicationInfo.ApplicationId.Id;
+            ulong groupId = applicationInfo.PresenceGroupId;
+            OpenPakBaas.RunInBackground(() => OpenPakBaas.SendInvitation(receivers, appId, 0, groupId, data, messages, arg5));
             return Result.Success;
         }
 
         [CmifCommand(30910)]
         public Result ReadFriendInvitation(Uid userId, [Buffer(HipcBufferFlags.In | HipcBufferFlags.Pointer)] ReadOnlySpan<FriendInvitationId> invitationIds)
         {
-            string invitationIdList = string.Join(", ", invitationIds.ToArray());
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
 
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId, invitationIdList });
+            if (AvailableFor(userId))
+            {
+                List<ulong> ids = invitationIds.ToArray().Select(id => id.Id).ToList();
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.ReadInvitations(ids));
+            }
 
             return Result.Success;
         }
@@ -1928,7 +2606,15 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(30911)]
         public Result ReadAllFriendInvitations(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
+            if (!HasPermission(FriendsServicePermissionLevel.ManagerMask))
+            {
+                return PermissionDenied;
+            }
+
+            if (AvailableFor(userId))
+            {
+                OpenPakBaas.RunInBackground(() => OpenPakBaas.ReadInvitations([]));
+            }
 
             return Result.Success;
         }
@@ -1936,32 +2622,25 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         [CmifCommand(40100)]
         public Result DeleteFriendListCache(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
-            return Result.Success;
+            return HasPermission(FriendsServicePermissionLevel.SystemMask) ? Result.Success : PermissionDenied;
         }
 
         [CmifCommand(40400)]
         public Result DeleteBlockedUserListCache(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
-            return Result.Success;
+            return HasPermission(FriendsServicePermissionLevel.SystemMask) ? Result.Success : PermissionDenied;
         }
 
         [CmifCommand(49900)]
         public Result DeleteNetworkServiceAccountCache(Uid userId)
         {
-            Logger.Stub?.PrintStub(LogClass.ServiceFriend, new { userId });
-
-            return Result.Success;
+            return HasPermission(FriendsServicePermissionLevel.SystemMask) ? Result.Success : PermissionDenied;
         }
 
         protected virtual void Dispose(bool disposing)
         {
             if (disposing)
             {
-                // nnSdk closes an async session only after storing its result.
                 if (_isAsyncSession)
                 {
                     Os.SignalSystemEvent(ref _completionEvent);

@@ -7,9 +7,9 @@ using System.Diagnostics;
 namespace Ryujinx.HLE.HOS.Applets.Nso
 {
     /// <summary>
-    /// [Nextendo, HOME Menu work] The "Nintendo Switch Online" entry of the HOME Menu. On a
+    /// [OpenPak, HOME Menu work] The "Nintendo Switch Online" entry of the HOME Menu. On a
     /// console it is a web page (the place where the profile picture is chosen from the icon
-    /// collection); here it opens the Nextendo account page, where the same picture is
+    /// collection); here it opens the OpenPak account page, where the same picture is
     /// composed, in the computer's browser.
     /// </summary>
     internal class NsoApplet : IApplet
@@ -28,17 +28,17 @@ namespace Ryujinx.HLE.HOS.Applets.Nso
 
         public ResultCode Start(AppletSession normalSession, AppletSession interactiveSession)
         {
-            string url = NextendoEndpoint.Canonical + "/compte";
+            string url = OpenPakEndpoint.Canonical + "/login";
 
             try
             {
                 Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
 
-                Logger.Info?.Print(LogClass.ServiceAm, $"[Nextendo] Nintendo Switch Online entry: opened {url}");
+                Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak] Nintendo Switch Online entry: opened {url}");
             }
             catch (Exception e)
             {
-                Logger.Warning?.Print(LogClass.ServiceAm, $"[Nextendo] Nintendo Switch Online entry: could not open {url}: {e.Message}");
+                Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak] Nintendo Switch Online entry: could not open {url}: {e.Message}");
             }
 
             normalSession.Push(new byte[ReturnValueSize]);

@@ -313,6 +313,7 @@ namespace Ryujinx.Graphics.Gpu.Image
         /// <returns>True if all bound textures match the current shader specialiation state, false otherwise</returns>
         public bool CommitBindings(ShaderSpecializationState specState)
         {
+            long bindStart = System.Diagnostics.Stopwatch.GetTimestamp();
             (TexturePool texturePool, SamplerPool samplerPool) = GetPools();
 
             // Check if the texture pool has been modified since bindings were last committed.
@@ -368,6 +369,8 @@ namespace Ryujinx.Graphics.Gpu.Image
             }
 
             CommitRenderScale();
+
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotTexBindings, System.Diagnostics.Stopwatch.GetTimestamp() - bindStart);
 
             return specStateMatches;
         }

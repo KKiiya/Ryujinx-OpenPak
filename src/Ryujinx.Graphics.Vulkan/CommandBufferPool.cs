@@ -1,3 +1,4 @@
+using Ryujinx.Common.Diagnostics;
 using Silk.NET.Vulkan;
 using System;
 using System.Collections.Generic;
@@ -328,7 +329,9 @@ namespace Ryujinx.Graphics.Vulkan
 
             if (entry.InConsumption)
             {
+                long waitStart = Stopwatch.GetTimestamp();
                 entry.Fence.Wait();
+                RuntimeDiagnostics.RecordWaitTiming(0, Stopwatch.GetTimestamp() - waitStart);
                 entry.InConsumption = false;
             }
 

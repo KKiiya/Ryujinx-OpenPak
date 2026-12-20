@@ -48,7 +48,7 @@
             <settings:SettingsLoggingView Name="LoggingPage" />
             <settings:SettingsDebugView Name="DebugPage" />
             <settings:SettingsHacksView Name="HacksPage" />
-            <settings:SettingsNextendoView Name="NextendoPage" />
+            <settings:SettingsOpenPakView Name="OpenPakPage" />
         </Grid>
         <ui:NavigationView
             Grid.Row="2"
@@ -104,8 +104,8 @@
                     Tag="NetworkPage"
                     IconSource="Globe" />
                 <ui:NavigationViewItem
-                    Content="Nextendo Network"
-                    Tag="NextendoPage"
+                    Content="OpenPak"
+                    Tag="OpenPakPage"
                     IconSource="People" />
                 <ui:NavigationViewItem
                     Content="{ext:Locale SettingsTabLogging}"

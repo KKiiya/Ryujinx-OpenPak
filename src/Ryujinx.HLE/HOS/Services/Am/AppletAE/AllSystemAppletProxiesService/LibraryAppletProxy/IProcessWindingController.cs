@@ -3,7 +3,7 @@ using Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Library
 
 namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.LibraryAppletProxy
 {
-    // [Nextendo, HOME Menu work] "Winding": a library applet that starts another one in its place
+    // [OpenPak, HOME Menu work] "Winding": a library applet that starts another one in its place
     // (the user page starting the icon editor). It keeps its context, names the applet to start,
     // and ends; the system starts that applet, and when it is over starts the first one again,
     // which reads the result of the other through OpenCallingLibraryApplet.

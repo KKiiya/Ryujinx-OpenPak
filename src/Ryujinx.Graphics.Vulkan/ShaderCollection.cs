@@ -54,6 +54,8 @@ namespace Ryujinx.Graphics.Vulkan
         private HashTableSlim<PipelineUid, Auto<DisposablePipeline>> _graphicsPipelineCache;
         private HashTableSlim<SpecData, Auto<DisposablePipeline>> _computePipelineCache;
 
+        private readonly object _pipelineLock = new();
+
         private readonly VulkanRenderer _gd;
         private Device _device;
         private bool _initialized;
@@ -63,16 +65,23 @@ namespace Ryujinx.Graphics.Vulkan
         private readonly Task _compileTask;
         private bool _firstBackgroundUse;
 
+        public VulkanPipelineCache PipelineCache { get; }
+        public object PipelineLock => _pipelineLock;
+
         public ShaderCollection(
             VulkanRenderer gd,
             Device device,
             ShaderSource[] shaders,
             ResourceLayout resourceLayout,
             SpecDescription[] specDescription = null,
-            bool isMinimal = false)
+            bool isMinimal = false,
+            string pipelineCacheTag = null,
+            bool isGuestProgram = false)
         {
             _gd = gd;
             _device = device;
+
+            PipelineCache = gd.PipelineCacheManager.Get(pipelineCacheTag);
 
             if (specDescription != null && specDescription.Length != shaders.Length)
             {
@@ -149,7 +158,9 @@ namespace Ryujinx.Graphics.Vulkan
             ShaderSource[] sources,
             ResourceLayout resourceLayout,
             ProgramPipelineState state,
-            bool fromCache) : this(gd, device, sources, resourceLayout)
+            bool fromCache,
+            string pipelineCacheTag = null,
+            bool isGuestProgram = false) : this(gd, device, sources, resourceLayout, pipelineCacheTag: pipelineCacheTag, isGuestProgram: isGuestProgram)
         {
             _state = state;
 
@@ -545,7 +556,7 @@ namespace Ryujinx.Graphics.Vulkan
             pipeline.StagesCount = 1;
             pipeline.PipelineLayout = PipelineLayout;
 
-            pipeline.CreateComputePipeline(_gd, _device, this, (_gd.Pipeline as PipelineBase).PipelineCache);
+            pipeline.CreateComputePipeline(_gd, _device, this, PipelineCache);
             pipeline.Dispose();
         }
 
@@ -574,7 +585,7 @@ namespace Ryujinx.Graphics.Vulkan
             pipeline.StagesCount = (uint)_shaders.Length;
             pipeline.PipelineLayout = PipelineLayout;
 
-            pipeline.CreateGraphicsPipeline(_gd, _device, this, (_gd.Pipeline as PipelineBase).PipelineCache, renderPass.Value, throwOnError: true);
+            pipeline.CreateGraphicsPipeline(_gd, _device, this, PipelineCache, renderPass.Value, throwOnError: true);
             pipeline.Dispose();
         }
 
@@ -640,52 +651,64 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void AddComputePipeline(ref SpecData key, Auto<DisposablePipeline> pipeline)
         {
-            (_computePipelineCache ??= new()).Add(ref key, pipeline);
+            lock (_pipelineLock)
+            {
+                (_computePipelineCache ??= new()).Add(ref key, pipeline);
+            }
         }
 
         public void AddGraphicsPipeline(ref PipelineUid key, Auto<DisposablePipeline> pipeline)
         {
-            (_graphicsPipelineCache ??= new()).Add(ref key, pipeline);
+            lock (_pipelineLock)
+            {
+                (_graphicsPipelineCache ??= new()).Add(ref key, pipeline);
+            }
         }
 
         public bool TryGetComputePipeline(ref SpecData key, out Auto<DisposablePipeline> pipeline)
         {
-            if (_computePipelineCache == null)
+            lock (_pipelineLock)
             {
-                pipeline = default;
-                return false;
-            }
-
-            if (_computePipelineCache.TryGetValue(ref key, out pipeline))
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        public bool TryGetGraphicsPipeline(ref PipelineUid key, out Auto<DisposablePipeline> pipeline)
-        {
-            if (_graphicsPipelineCache == null)
-            {
-                pipeline = default;
-                return false;
-            }
-
-            if (!_graphicsPipelineCache.TryGetValue(ref key, out pipeline))
-            {
-                if (_firstBackgroundUse)
+                if (_computePipelineCache == null)
                 {
-                    Logger.Warning?.Print(LogClass.Gpu, "Background pipeline compile missed on draw - incorrect pipeline state?");
-                    _firstBackgroundUse = false;
+                    pipeline = default;
+                    return false;
+                }
+
+                if (_computePipelineCache.TryGetValue(ref key, out pipeline))
+                {
+                    return true;
                 }
 
                 return false;
             }
+        }
 
-            _firstBackgroundUse = false;
+        public bool TryGetGraphicsPipeline(ref PipelineUid key, out Auto<DisposablePipeline> pipeline)
+        {
+            lock (_pipelineLock)
+            {
+                if (_graphicsPipelineCache == null)
+                {
+                    pipeline = default;
+                    return false;
+                }
 
-            return true;
+                if (!_graphicsPipelineCache.TryGetValue(ref key, out pipeline))
+                {
+                    if (_firstBackgroundUse)
+                    {
+                        Logger.Warning?.Print(LogClass.Gpu, "Background pipeline compile missed on draw - incorrect pipeline state?");
+                        _firstBackgroundUse = false;
+                    }
+
+                    return false;
+                }
+
+                _firstBackgroundUse = false;
+
+                return true;
+            }
         }
 
         public void UpdateDescriptorCacheCommandBufferIndex(int commandBufferIndex)

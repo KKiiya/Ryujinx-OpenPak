@@ -1,3 +1,4 @@
+using Ryujinx.Common.Diagnostics;
 using Ryujinx.Common.Logging;
 using Silk.NET.Vulkan;
 using System;
@@ -132,6 +133,7 @@ namespace Ryujinx.Graphics.Vulkan
                 }
 
                 long beforeTicks = Stopwatch.GetTimestamp();
+                long interruptStart = beforeTicks;
 
                 if (result.NeedsFlush(_flushId))
                 {
@@ -144,6 +146,8 @@ namespace Ryujinx.Graphics.Vulkan
                     });
                 }
 
+                RuntimeDiagnostics.RecordWaitTiming(5, Stopwatch.GetTimestamp() - interruptStart);
+
                 lock (result)
                 {
                     if (result.Waitable == null)
@@ -151,7 +155,9 @@ namespace Ryujinx.Graphics.Vulkan
                         return;
                     }
 
+                    long fenceStart = Stopwatch.GetTimestamp();
                     bool signaled = result.Signalled || result.Waitable.WaitForFences(_gd.Api, _device, 1000000000);
+                    RuntimeDiagnostics.RecordWaitTiming(6, Stopwatch.GetTimestamp() - fenceStart);
 
                     if (!signaled)
                     {

@@ -1,6 +1,8 @@
+using Ryujinx.Common.Diagnostics;
 using Ryujinx.Graphics.GAL.Multithreading.Model;
 using Ryujinx.Graphics.GAL.Multithreading.Resources;
 using System;
+using System.Diagnostics;
 
 namespace Ryujinx.Graphics.GAL.Multithreading.Commands.Window
 {
@@ -41,7 +43,12 @@ namespace Ryujinx.Graphics.GAL.Multithreading.Commands.Window
 
             renderer.Window.SetOverlay(overlay?.Base);
             renderer.Window.SetNotification(notification?.Base, command._notificationX, command._notificationY, command._notificationWidth, command._notificationHeight);
+
+            long presentStart = Stopwatch.GetTimestamp();
+
             renderer.Window.Present(texture?.Base, command._crop, swapBuffersCallback);
+
+            RuntimeDiagnostics.RecordGalPresent(Stopwatch.GetTimestamp() - presentStart);
         }
     }
 }

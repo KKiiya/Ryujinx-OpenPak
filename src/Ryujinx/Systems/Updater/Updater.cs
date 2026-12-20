@@ -122,11 +122,10 @@ namespace Ryujinx.Ava.Systems
 
             Directory.CreateDirectory(_updateDir);
 
-            // [Nextendo] These rewrites are specific to the Ryujinx update server, which publishes
-            // both formats and serves the legacy url by default. Nextendo releases come straight
+            // [OpenPak] These rewrites are specific to the Ryujinx update server, which publishes
+            // both formats and serves the legacy url by default. OpenPak releases come straight
             // from GitHub and ship exactly what the release page lists, so rewriting the extension
-            // there points at an asset that does not exist (404) — hence the guard.
-            if (!NextendoIsOwnReleaseUrl(downloadUrl))
+            if (!OpenPakIsOwnReleaseUrl(downloadUrl))
             {
                 // If we get a .zip url switch it to the preferred .7z file instead
                 // The update server still returns the .zip url by default for legacy support
@@ -137,10 +136,10 @@ namespace Ryujinx.Ava.Systems
                 downloadUrl = downloadUrl.Replace(".tar.gz", ".tar.xz");
             }
 
-            // [Nextendo] The download is always saved as update.bin, so the extension is lost by
+            // [OpenPak] The download is always saved as update.bin, so the extension is lost by
             // the time InstallUpdate runs. Remember the real format now, from the url we actually
             // fetch, instead of guessing it back from the OS.
-            _archiveKind = NextendoArchiveKindFromUrl(downloadUrl);
+            _archiveKind = OpenPakArchiveKindFromUrl(downloadUrl);
 
             string updateFile = Path.Combine(_updateDir, "update.bin");
 
@@ -162,8 +161,7 @@ namespace Ryujinx.Ava.Systems
                 // Forgejo instance is located in Ukraine. Connection times will vary across the world.
                 buildSizeClient.Timeout = TimeSpan.FromSeconds(10);
 
-                // [Nextendo] Fetch the size of the url we are ACTUALLY downloading (downloadUrl),
-                // not _versionResponse.ArtifactUrl — the latter is null on the Nextendo update path
+                // [OpenPak] Fetch the size of the url we are ACTUALLY downloading (downloadUrl),
                 // (we bypass the Ryujinx update server), which threw here, left _buildSize = -1, and
                 // forced the single-threaded worker. That worker calls InstallUpdate off the UI
                 // thread and crashes on the first TaskDialog property set ("Call from invalid
@@ -199,8 +197,8 @@ namespace Ryujinx.Ava.Systems
             {
                 bool shouldRestart = true;
 
-                // [Nextendo, HOME Menu work] Asked from the HOME Menu: restart at once, into it.
-                if (!OperatingSystem.IsMacOS() && !_nextendoHomeMenuRestart)
+                // [OpenPak, HOME Menu work] Asked from the HOME Menu: restart at once, into it.
+                if (!OperatingSystem.IsMacOS() && !_openpakHomeMenuRestart)
                 {
                     shouldRestart = await ContentDialogHelper.CreateChoiceDialog(LocaleManager.Instance[LocaleKeys.RyujinxUpdater],
                         LocaleManager.Instance[LocaleKeys.DialogUpdaterCompleteMessage],
@@ -211,7 +209,7 @@ namespace Ryujinx.Ava.Systems
                 {
                     List<string> arguments = CommandLineState.Arguments.ToList();
 
-                    if (_nextendoHomeMenuRestart && !arguments.Contains("@home-menu"))
+                    if (_openpakHomeMenuRestart && !arguments.Contains("@home-menu"))
                     {
                         arguments.Add("@home-menu");
                     }
@@ -245,7 +243,7 @@ namespace Ryujinx.Ava.Systems
                             ryuName = OperatingSystem.IsWindows() ? "Ryujinx.exe" : "Ryujinx";
                         }
 
-                        // [Nextendo] On Windows, relaunching straight from here raced the update
+                        // [OpenPak] On Windows, relaunching straight from here raced the update
                         // and failed with 0xc0000142 (DLL init) on a freshly-written build: this
                         // process is still tearing down (Environment.Exit is the very next
                         // statement) while the new one is being created, and the 75 MB executable
@@ -288,7 +286,7 @@ namespace Ryujinx.Ava.Systems
                             catch (Exception ex)
                             {
                                 Logger.Warning?.Print(LogClass.Application,
-                                    $"[Nextendo] Delayed relaunch failed ({ex.Message}); starting directly.");
+                                    $"[OpenPak] Delayed relaunch failed ({ex.Message}); starting directly.");
                             }
                         }
 
@@ -464,8 +462,7 @@ namespace Ryujinx.Ava.Systems
                 updateFileStream.Write(buffer, 0, readSize);
             }
 
-            // [Nextendo] This runs on a raw worker Thread (no SynchronizationContext), but
-            // InstallUpdate sets TaskDialog properties directly — a UI-thread-only operation.
+            // [OpenPak] This runs on a raw worker Thread (no SynchronizationContext), but
             // The multi-threaded path calls InstallUpdate from a WebClient completion handler,
             // which fires on the UI thread; this fallback must marshal it the same way or it
             // crashes with "Call from invalid thread". Wait so the process is not restarted before
@@ -526,7 +523,7 @@ namespace Ryujinx.Ava.Systems
             taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterExtracting];
             taskDialog.SetProgressBarState(0, TaskDialogProgressState.Normal);
 
-            // [Nextendo] Driven by what was actually downloaded rather than by the OS: a Nextendo
+            // [OpenPak] Driven by what was actually downloaded rather than by the OS: an OpenPak
             // release ships .zip on Windows and .tar.gz on Linux, and picking the extractor from
             // the platform alone would hand a zip to the 7z reader.
             switch (_archiveKind)
@@ -683,18 +680,17 @@ namespace Ryujinx.Ava.Systems
             {
                 string dirName = Path.GetFileName(directory);
 
-                // [Nextendo] `portable` is the player's data — keys, firmware, account, saves and
                 // Config.json. Our download packs ship a populated one so a first install works out
                 // of the box, and this method moves files with overwrite:true, so updating from
                 // such a pack would silently reset settings and game paths on every update. The
                 // update only ever owns the emulator's own files; portable belongs to the player.
-                if (dirName.Equals(NextendoPortableDirName, StringComparison.OrdinalIgnoreCase))
+                if (dirName.Equals(OpenPakPortableDirName, StringComparison.OrdinalIgnoreCase))
                 {
                     // Still create it when missing: its presence is what selects portable mode.
                     Directory.CreateDirectory(Path.Combine(dest, dirName));
 
                     Logger.Info?.Print(LogClass.Application,
-                        "[Nextendo] Preserving the existing 'portable' folder; the update will not write into it.");
+                        "[OpenPak] Preserving the existing 'portable' folder; the update will not write into it.");
 
                     continue;
                 }

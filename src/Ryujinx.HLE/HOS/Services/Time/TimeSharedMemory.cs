@@ -1,4 +1,4 @@
-using Ryujinx.Cpu;
+﻿using Ryujinx.Cpu;
 using Ryujinx.HLE.HOS.Kernel.Memory;
 using Ryujinx.HLE.HOS.Services.Time.Clock;
 using Ryujinx.HLE.HOS.Services.Time.Clock.Types;
@@ -16,6 +16,7 @@ namespace Ryujinx.HLE.HOS.Services.Time
         private SharedMemoryStorage _timeSharedMemoryStorage;
 #pragma warning disable IDE0052 // Remove unread private member
         private int _timeSharedMemorySize;
+        private ulong _sharedSteadyBaseNs;
 #pragma warning restore IDE0052
 
         private const uint SteadyClockContextOffset = 0x00;
@@ -61,19 +62,21 @@ namespace Ryujinx.HLE.HOS.Services.Time
         private void UpdateSteadyClock(ITickSource tickSource, UInt128 clockSourceId, TimeSpanType currentTimePoint)
         {
             TimeSpanType ticksTimeSpan = TimeSpanType.FromTicks(tickSource.Counter, tickSource.Frequency);
+            long baseTimeNs = currentTimePoint.NanoSeconds - ticksTimeSpan.NanoSeconds;
+            _sharedSteadyBaseNs = (ulong)baseTimeNs;
 
             ContinuousAdjustmentTimePoint adjustmentTimePoint = new()
             {
                 ClockOffset = (ulong)ticksTimeSpan.NanoSeconds,
-                Multiplier = 1,
+                Multiplier = 0,
                 DivisorLog2 = 0,
                 Context = new SystemClockContext
                 {
-                    Offset = 0,
+                    Offset = baseTimeNs,
                     SteadyTimePoint = new SteadyClockTimePoint
                     {
                         ClockSourceId = clockSourceId,
-                        TimePoint = 0,
+                        TimePoint = baseTimeNs,
                     },
                 },
             };
@@ -82,7 +85,7 @@ namespace Ryujinx.HLE.HOS.Services.Time
 
             SteadyClockContext context = new()
             {
-                InternalOffset = (ulong)(currentTimePoint.NanoSeconds - ticksTimeSpan.NanoSeconds),
+                InternalOffset = _sharedSteadyBaseNs,
                 ClockSourceId = clockSourceId,
             };
 

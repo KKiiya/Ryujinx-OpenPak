@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
@@ -45,8 +45,10 @@ using Ryujinx.HLE.FileSystem;
 using Ryujinx.HLE.HOS;
 using Ryujinx.HLE.HOS.Services.Account.Acc;
 using Ryujinx.HLE.HOS.Services.Nfc.AmiiboDecryption;
+using Ryujinx.HLE.HOS.Services.Olsc;
 using Ryujinx.HLE.UI;
 using Ryujinx.Input.HLE;
+using Ryujinx.OpenPak.Olsc;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -112,7 +114,7 @@ namespace Ryujinx.Ava.UI.ViewModels
 #pragma warning disable MVVMTK0042 // Must stay a normal observable field declaration since this is used as an out parameter target
         [ObservableProperty] private ReadOnlyObservableCollection<ApplicationData> _appsObservableList;
 
-        // [Nextendo] Carousel-specific ordering: favorites, then Nextendo-compatible titles,
+        // [OpenPak] Carousel-specific ordering: favorites, then OpenPak-compatible titles,
         // then everything else, alphabetical within each group. Independent of the user's
         // global sort mode so list/grid views are not affected.
         [ObservableProperty] private ReadOnlyObservableCollection<ApplicationData> _carouselAppsObservableList;
@@ -174,10 +176,10 @@ namespace Ryujinx.Ava.UI.ViewModels
 
         public static AsyncRelayCommand UpdateCommand { get; } = Commands.Create(async () =>
         {
-            // [Nextendo] Our builds update from the Nextendo release page, not from the Ryujinx
+            // [OpenPak] Our builds update from the OpenPak release page, not from the Ryujinx
             // update server, which knows nothing about this fork.
             if (Updater.CanUpdate(true))
-                await Updater.BeginNextendoUpdateAsync(true);
+                await Updater.BeginOpenPakUpdateAsync(true);
         });
 
         private bool _isGameRunning;
@@ -188,8 +190,6 @@ namespace Ryujinx.Ava.UI.ViewModels
         private string _screenshotKey = "F8";
         private float _volume;
         private ApplicationData _currentApplicationData;
-        // [Nextendo] Periodic cloud-save push while a title runs (see LoadApplication).
-        private System.Threading.Timer _nextendoSaveTimer;
         private bool _pendingRestart;
         private readonly AutoResetEvent _rendererWaitEvent;
         private int _customVSyncInterval;
@@ -218,7 +218,7 @@ namespace Ryujinx.Ava.UI.ViewModels
 
         public MainWindow Window { get; init; }
 
-        // [Nextendo] Tile size (width/height) used by the Switch-style game carousel. Driven by
+        // [OpenPak] Tile size (width/height) used by the Switch-style game carousel. Driven by
         // the same "Grid size" slider as the list/grid views (1 = small .. 4 = huge) so both
         // library modes stay in sync. Bigger tiles than the old fixed 180, sized to leave room
         // for the selection scale-up without covers stacking on top of each other.
@@ -233,7 +233,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
         }
 
-        // [Nextendo] Carousel viewport width for exactly five tiles (tile + 32px of margins each,
+        // [OpenPak] Carousel viewport width for exactly five tiles (tile + 32px of margins each,
         // plus the ListBox padding) so the row never shows an arbitrary half-cut tile: you get a
         // clean 5 on screen, or 4-and-a-half with symmetric peeks when the list overflows.
         public double CarouselViewportWidth => CarouselItemSize * 5 + 180;
@@ -246,9 +246,9 @@ namespace Ryujinx.Ava.UI.ViewModels
         {
             Applications = [];
 
-            // [Nextendo, HOME Menu work] A program asks the console to restart or to turn off
+            // [OpenPak, HOME Menu work] A program asks the console to restart or to turn off
             // (a homebrew's reboot button, the power menu): the emulation restarts or stops.
-            // [Nextendo, HOME Menu work] The initial setup is over: the emulator starts again, on the
+            // [OpenPak, HOME Menu work] The initial setup is over: the emulator starts again, on the
             // HOME Menu, with the same command line (a new process: a restart inside this one does
             // not get through the end of the emulation).
             Ryujinx.HLE.HOS.HomeMenuStatus.RelaunchRequested += () => Dispatcher.UIThread.Post(() =>
@@ -291,31 +291,31 @@ namespace Ryujinx.Ava.UI.ViewModels
                 }
             });
 
-            // [Nextendo, HOME Menu work] The language chosen in the HOME Menu is the one of the emulator.
-            Ryujinx.Common.Configuration.NextendoSystemSettings.LanguageChanged += language => Dispatcher.UIThread.Post(() =>
+            // [OpenPak, HOME Menu work] The language chosen in the HOME Menu is the one of the emulator.
+            Ryujinx.Common.Configuration.OpenPakSystemSettings.LanguageChanged += language => Dispatcher.UIThread.Post(() =>
             {
                 ConfigurationState.Instance.System.Language.Value = (Ryujinx.Ava.Systems.Configuration.System.Language)language;
                 ConfigurationState.Instance.ToFileFormat().SaveConfig(Program.ConfigurationPath);
             });
 
-            // [Nextendo, HOME Menu work] The emulator's settings in the HOME Menu's settings.
-            Ryujinx.Ava.Common.NextendoHomeMenuSettings.Register();
+            // [OpenPak, HOME Menu work] The emulator's settings in the HOME Menu's settings.
+            Ryujinx.Ava.Common.OpenPakHomeMenuSettings.Register();
 
-            // [Nextendo, HOME Menu work] Region, date and time, time zone: the HOME Menu's are the emulator's.
-            Ryujinx.Common.Configuration.NextendoSystemSettings.RegionChanged += region => Dispatcher.UIThread.Post(() =>
+            // [OpenPak, HOME Menu work] Region, date and time, time zone: the HOME Menu's are the emulator's.
+            Ryujinx.Common.Configuration.OpenPakSystemSettings.RegionChanged += region => Dispatcher.UIThread.Post(() =>
             {
                 ConfigurationState.Instance.System.Region.Value = (Ryujinx.Ava.Systems.Configuration.System.Region)region;
                 ConfigurationState.Instance.ToFileFormat().SaveConfig(Program.ConfigurationPath);
             });
 
-            Ryujinx.Common.Configuration.NextendoSystemSettings.TimeOffsetChanged += offset => Dispatcher.UIThread.Post(() =>
+            Ryujinx.Common.Configuration.OpenPakSystemSettings.TimeOffsetChanged += offset => Dispatcher.UIThread.Post(() =>
             {
                 ConfigurationState.Instance.System.SystemTimeOffset.Value = offset;
                 ConfigurationState.Instance.System.MatchSystemTime.Value = false;
                 ConfigurationState.Instance.ToFileFormat().SaveConfig(Program.ConfigurationPath);
             });
 
-            Ryujinx.Common.Configuration.NextendoSystemSettings.AutomaticTimeChanged += enabled => Dispatcher.UIThread.Post(() =>
+            Ryujinx.Common.Configuration.OpenPakSystemSettings.AutomaticTimeChanged += enabled => Dispatcher.UIThread.Post(() =>
             {
                 ConfigurationState.Instance.System.MatchSystemTime.Value = enabled;
 
@@ -327,7 +327,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                 ConfigurationState.Instance.ToFileFormat().SaveConfig(Program.ConfigurationPath);
             });
 
-            Ryujinx.Common.Configuration.NextendoSystemSettings.TimeZoneChanged += location => Dispatcher.UIThread.Post(() =>
+            Ryujinx.Common.Configuration.OpenPakSystemSettings.TimeZoneChanged += location => Dispatcher.UIThread.Post(() =>
             {
                 ConfigurationState.Instance.System.TimeZone.Value = location;
                 ConfigurationState.Instance.ToFileFormat().SaveConfig(Program.ConfigurationPath);
@@ -341,7 +341,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                 .Bind(out _appsObservableList)
                 .Subscribe();
 
-            // [Nextendo] Second, fixed-order pipeline that only feeds the game carousel.
+            // [OpenPak] Second, fixed-order pipeline that only feeds the game carousel.
             Applications.ToObservableChangeSet()
                 .Filter(Filter)
                 .Sort(GetCarouselComparer())
@@ -424,19 +424,18 @@ namespace Ryujinx.Ava.UI.ViewModels
 
             Window.ApplicationLibrary.TotalTimePlayedRecalculated += TotalTimePlayed_Recalculated;
 
-            // [Nextendo] Start polling the live "N players online" counts now the library exists;
+            // [OpenPak] Start polling the live "N players online" counts now the library exists;
             // the badge next to each supported game reads them.
-            Ryujinx.Ava.Common.NextendoOnlineCounts.Start(applicationLibrary);
+            Ryujinx.Ava.Common.OpenPakOnlineCounts.Start(applicationLibrary);
 
             // Additional remote display metadata for titles absent from the built-in table.
-            Ryujinx.Ava.Common.NextendoServiceCatalog.Start(applicationLibrary, () => !IsGameRunning && WindowState != WindowState.Minimized);
+            Ryujinx.Ava.Common.OpenPakServiceCatalog.Start(applicationLibrary, () => !IsGameRunning && WindowState != WindowState.Minimized);
 
-            // [Nextendo] And the Discord-style avatars of friends currently playing each game,
+            // [OpenPak] And the Discord-style avatars of friends currently playing each game,
             // shown as overlapping round pictures on the right of the game row.
-            Ryujinx.Ava.Common.NextendoFriendActivity.Start(applicationLibrary);
+            Ryujinx.Ava.Common.OpenPakFriendActivity.Start(applicationLibrary);
 
-            // [Nextendo] Friend requests (and friends starting a game) now surface as in-game toasts
-            // ONLY — NextendoInGameNotifications, wired via NextendoNotificationOverlayWindow.Attach —
+            // [OpenPak] Friend requests (and friends starting a game) now surface as in-game toasts
             // and only for events after launch. The old emulator-wide bottom-right request popup is
             // intentionally not started, so notifications never appear outside a game.
         }
@@ -821,10 +820,6 @@ namespace Ryujinx.Ava.UI.ViewModels
 
         public bool IsList => Glyph == Glyph.List;
 
-        // [Nextendo] Le mode de vue est PERSISTE, comme la liste et la grille l'etaient deja :
-        // il se lit dans UI.GameListViewMode via Glyph. C'etait auparavant un champ fixe a
-        // `true`, si bien que le carrousel revenait a chaque demarrage meme apres avoir choisi
-        // la liste — le choix du joueur ne survivait pas a la fermeture.
         public bool IsCarousel => Glyph == Glyph.Home;
 
         internal void Sort(bool isAscending)
@@ -925,7 +920,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
         }
 
-        // [Nextendo] Carousel-only read of the "Mostrar Nombres" option. No GridSize gating: it
+        // [OpenPak] Carousel-only read of the "Mostrar Nombres" option. No GridSize gating: it
         // simply decides whether the selected game's name appears under the cover in the carousel.
         // Raised live via OnShowNamesChanged so a Settings toggle applies immediately.
         public bool CarouselShowNames => ConfigurationState.Instance.UI.ShowNames;
@@ -1125,8 +1120,7 @@ namespace Ryujinx.Ava.UI.ViewModels
 #pragma warning restore IDE0055
             };
 
-        // [Nextendo] Fixed carousel order: favorites first, then Nextendo-compatible games,
-        // then the rest — alphabetical (case-insensitive) inside each group.
+        // [OpenPak] Fixed carousel order: favorites first, then OpenPak-compatible games,
         private static IComparer<ApplicationData> GetCarouselComparer()
         {
             return Comparer<ApplicationData>.Create((a, b) =>
@@ -1137,10 +1131,10 @@ namespace Ryujinx.Ava.UI.ViewModels
                     return favorite;
                 }
 
-                int nextendo = b.IsNextendoCompatible.CompareTo(a.IsNextendoCompatible);
-                if (nextendo != 0)
+                int openpak = b.IsOpenPakCompatible.CompareTo(a.IsOpenPakCompatible);
+                if (openpak != 0)
                 {
-                    return nextendo;
+                    return openpak;
                 }
 
                 return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
@@ -1162,7 +1156,7 @@ namespace Ryujinx.Ava.UI.ViewModels
 
             AppsObservableList = apps;
 
-            // [Nextendo] Rebuild the carousel's fixed ordering too (its comparer ignores SortMode).
+            // [OpenPak] Rebuild the carousel's fixed ordering too (its comparer ignores SortMode).
             IObservableList<ApplicationData> carouselAppsList = Applications.ToObservableChangeSet()
                 .Filter(Filter)
                 .Sort(GetCarouselComparer())
@@ -1570,7 +1564,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             _rendererWaitEvent.WaitOne();
 
             // IsGameRunning is set by AppHost.Start below, on the UI thread, once the renderer
-            // exists: it gates the Nextendo overlay, the runtime-only dashboard categories and
+            // exists: it gates the OpenPak overlay, the runtime-only dashboard categories and
             // gamepad remapping.
 
             AppHost?.Start();
@@ -2128,122 +2122,93 @@ namespace Ryujinx.Ava.UI.ViewModels
                 return;
             }
 
-            // [Nextendo] Plusieurs comptes Nextendo : qui joue ? (un seul compte = pris d'office,
-            // et c'est son profil qui lance le jeu). Pas pour le menu HOME : l'utilisateur y est
-            // choisi dans le menu lui-meme, et son compte suit (IManagerForApplication).
-            if (application.Id != 0x0100000000001000 && !await NextendoAccountPicker.EnsureChosen())
+            if (application.Id != 0x0100000000001000 && !await OpenPakAccountPicker.EnsureChosen())
             {
                 return;
             }
 
-            // [Nextendo] Pseudo et photo du compte recopies sur le profil local AVANT que le jeu
-            // demarre. Les jeux lisent le pseudo du profil (nn::account::GetNickname) : Mario Kart
-            // 8 Deluxe le met dans son profil en ligne et l'annonce aux autres joueurs. Jusqu'ici
-            // cette recopie ne se faisait qu'au lancement du menu HOME, dans la vue carrousel, les
-            // reglages ou la fenetre d'amis : un joueur qui lancait le jeu depuis la liste gardait
-            // l'ancien pseudo apres l'avoir change sur le site. 3 s au plus, le jeu demarre quand
-            // meme (profil local tel quel) si le serveur ne repond pas.
-            if (application.Id != 0x0100000000001000 && Ryujinx.Common.Configuration.NextendoAccount.IsLinked
-                && !NextendoServerOverride.HorsNextendo)
+            if (application.Id != 0x0100000000001000 && Ryujinx.Common.Configuration.OpenPakAccount.IsLinked
+                && !OpenPakServerOverride.IsCustomServer)
             {
                 try
                 {
-                    await Task.WhenAny(Ryujinx.Ava.Common.NextendoApi.GetProfileSyncAsync(), Task.Delay(3000));
+                    await Task.WhenAny(Ryujinx.Ava.Common.OpenPakApi.GetProfileSyncAsync(), Task.Delay(3000));
                 }
                 catch
                 {
-                    // hors d'atteinte : le profil local tel qu'il est
                 }
             }
 
-            // [Nextendo] Splatoon 3 : prevenir AVANT le lancement que les mods installes seront
             // ignores.
             //
-            // Sans ce message, un joueur qui a pose un mod le verrait simplement ne rien faire et
-            // conclurait a un bug de l'emulateur. On le dit donc explicitement, on nomme les mods
-            // concernes, et on precise que le jeu demarre quand meme — l'interdiction ne bloque pas
-            // la partie, elle neutralise le mod. Voir ModLoader.ModsInterdits.
-            if (Ryujinx.HLE.HOS.ModLoader.ModsInterdits(application.Id))
+            if (Ryujinx.HLE.HOS.ModLoader.AreModsBlocked(application.Id))
             {
-                List<string> modsIgnores = Ryujinx.HLE.HOS.ModLoader.ModsInstallesPour(application.Id);
+                List<string> modsIgnores = Ryujinx.HLE.HOS.ModLoader.GetInstalledModsFor(application.Id);
 
                 if (modsIgnores.Count > 0)
                 {
-                    // On affiche le CHEMIN de chaque dossier, et on dit d'où il vient. Le nom seul
-                    // valait « exefs » quand le mod est posé à plat sous le dossier du titre : un
-                    // joueur qui n'a rien installé lisait une accusation sans savoir quoi regarder.
                     await ContentDialogHelper.CreateInfoDialog(
-                        LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ModsBlockedTitle],
+                        LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ModsBlockedTitle],
                         LocaleManager.GetFormatted(
-                            LocaleKeys.Dialog_Nextendo_ModsBlockedMessage,
+                            LocaleKeys.Dialog_OpenPak_ModsBlockedMessage,
                             string.Join("\n", modsIgnores.Select(m => "• " + m))
-                                + "\n\n" + LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ModsBlockedWhere]),
+                                + "\n\n" + LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ModsBlockedWhere]),
                         LocaleManager.Instance[LocaleKeys.InputDialogOk],
                         string.Empty,
-                        "Nextendo Network");
+                        "OpenPak");
                 }
             }
 
-            // [Nextendo] Pre-launch online gate. Online presents the anonymous NEX id
-            // (NetworkServiceAccountId => 0xcafe, which the gated server refuses) — i.e. online
-            // is BLOCKED, not just warned — when ANY of these hold:
+            // [OpenPak] Pre-launch online gate. Online presents the anonymous NEX id
             //   - the remote beta kill-switch is active / unreachable / this app version is too
-            //     old (D5, FAIL CLOSED — no answer = blocked);
             //   - this title is on a version the server doesn't support;
             //   - no online profile exists yet (a guest profile counts as linked).
             // Surface the reason(s) in a single dialog; offline play is never affected.
-            // [Nextendo] En mode « serveur personnalisé », toute cette porte saute : elle
-            // interroge NOTRE serveur (interrupteur d'arrêt, version supportée) et exige un
-            // compte chez NOUS. Quelqu'un qui joue sur son propre serveur n'a rien à voir avec
-            // ces conditions, et les lui appliquer reviendrait à l'empêcher de jouer au nom
-            // d'un service qu'il a justement désactivé.
             Ryujinx.Ava.Common.ServiceLaunchPolicy.ResetOnlineBlock();
-            Ryujinx.Ava.Common.NextendoSaveSync.Playing = null;
             Ryujinx.Ava.Common.ServiceLaunchDecision serviceLaunch = Ryujinx.Ava.Common.ServiceLaunchDecision.Unmanaged;
-            // [Nextendo, HOME Menu work] System titles (firmware applets, qlaunch) are not games:
+            // [OpenPak, HOME Menu work] System titles (firmware applets, qlaunch) are not games:
             // no service catalog entry can exist for them, so no online check applies.
             bool systemTitle = application.Id is >= 0x0100000000000000 and <= 0x0100000000001FFF;
             Logger.Notice.Print(LogClass.Application, $"[home-menu] LoadApplication reached the online gate, id={application.Id:x16} system={systemTitle}");
-            if (!application.IsNextendoCompatible && !NextendoServerOverride.HorsNextendo && !systemTitle)
+            if (!application.IsOpenPakCompatible && !OpenPakServerOverride.IsCustomServer && !systemTitle)
             {
-                serviceLaunch = await Ryujinx.Ava.Common.NextendoServiceCatalog.EvaluateLaunchAsync(application);
+                serviceLaunch = await Ryujinx.Ava.Common.OpenPakServiceCatalog.EvaluateLaunchAsync(application);
             }
-            if ((application.IsNextendoCompatible || serviceLaunch.Managed) && !NextendoServerOverride.HorsNextendo)
+            if ((application.IsOpenPakCompatible || serviceLaunch.Managed) && !OpenPakServerOverride.IsCustomServer)
             {
-                // Evaluate the gate FRESH every launch — OnlineBlocked is runtime-only, so reset
                 // it first or a stale "blocked" from a previous launch (or a since-created guest)
                 // would wrongly keep online off.
-                Ryujinx.Common.Configuration.NextendoAccount.OnlineBlocked = false;
+                Ryujinx.Common.Configuration.OpenPakAccount.OnlineBlocked = false;
 
                 // First online launch: await one poll so we don't FAIL CLOSED against an
                 // up-and-running server just because we hadn't asked it yet.
-                if (!Ryujinx.Ava.Common.NextendoBeta.HasPolled)
+                if (!Ryujinx.Ava.Common.OpenPakBeta.HasPolled)
                 {
-                    await Ryujinx.Ava.Common.NextendoBeta.RefreshAsync();
+                    await Ryujinx.Ava.Common.OpenPakBeta.RefreshAsync();
                 }
 
-                Ryujinx.Ava.Common.NextendoBeta.BlockReason remote = Ryujinx.Ava.Common.NextendoBeta.Evaluate();
-                bool versionBad = application.IsNextendoCompatible
-                    ? !application.IsNextendoVersionOk : serviceLaunch.VersionMismatch;
-                bool requirementsBad = !application.IsNextendoCompatible && !serviceLaunch.OnlineAllowed;
+                Ryujinx.Ava.Common.OpenPakBeta.BlockReason remote = Ryujinx.Ava.Common.OpenPakBeta.Evaluate();
+                bool versionBad = application.IsOpenPakCompatible
+                    ? !application.IsOpenPakVersionOk : serviceLaunch.VersionMismatch;
+                bool requirementsBad = !application.IsOpenPakCompatible && !serviceLaunch.OnlineAllowed;
 
                 Ryujinx.Ava.Common.ServiceLaunchPolicy.UpdateOnlineBlock(
-                    remote != Ryujinx.Ava.Common.NextendoBeta.BlockReason.None, versionBad, serviceLaunch);
+                    remote != Ryujinx.Ava.Common.OpenPakBeta.BlockReason.None, versionBad, serviceLaunch);
 
                 // Refresh the remote config for the NEXT launch (a flipped kill-switch applies then).
-                _ = Ryujinx.Ava.Common.NextendoBeta.RefreshAsync();
+                _ = Ryujinx.Ava.Common.OpenPakBeta.RefreshAsync();
 
-                if (remote != Ryujinx.Ava.Common.NextendoBeta.BlockReason.None)
+                if (remote != Ryujinx.Ava.Common.OpenPakBeta.BlockReason.None)
                 {
                     // Hard remote block (kill-switch / update required / servers unreachable):
                     // online can't work at all. State it plainly (Nintendo-style) and let the
                     // player continue offline.
                     await ContentDialogHelper.CreateInfoDialog(
-                        LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_OnlineUnavailableTitle],
-                        Ryujinx.Ava.Common.NextendoBeta.Message(remote),
+                        LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_OnlineUnavailableTitle],
+                        Ryujinx.Ava.Common.OpenPakBeta.Message(remote),
                         LocaleManager.Instance[LocaleKeys.InputDialogOk],
                         string.Empty,
-                        "Nextendo Network");
+                        "OpenPak");
                 }
                 else
                 {
@@ -2252,8 +2217,8 @@ namespace Ryujinx.Ava.UI.ViewModels
                     if (versionBad)
                     {
                         problems.Add("• " + LocaleManager.GetFormatted(
-                            LocaleKeys.Dialog_Nextendo_OnlineProblemVersion,
-                            application.Version, application.IsNextendoCompatible ? application.NextendoCompatibleVersion : serviceLaunch.RequiredVersions));
+                            LocaleKeys.Dialog_OpenPak_OnlineProblemVersion,
+                            application.Version, application.IsOpenPakCompatible ? application.OpenPakCompatibleVersion : serviceLaunch.RequiredVersions));
                     }
 
                     if (requirementsBad && !versionBad)
@@ -2261,20 +2226,20 @@ namespace Ryujinx.Ava.UI.ViewModels
                         problems.Add("• " + serviceLaunch.Message);
                     }
 
-                    if (!Ryujinx.Common.Configuration.NextendoAccount.IsLinked)
+                    if (!Ryujinx.Common.Configuration.OpenPakAccount.IsLinked)
                     {
-                        problems.Add("• " + LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_OnlineProblemNoProfile]);
+                        problems.Add("• " + LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_OnlineProblemNoProfile]);
                     }
 
                     if (problems.Count > 0)
                     {
                         UserResult onlineChoice = await ContentDialogHelper.CreateConfirmationDialog(
-                            LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_OnlineWontWorkTitle],
-                            LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_OnlineWontWorkBody] +
+                            LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_OnlineWontWorkTitle],
+                            LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_OnlineWontWorkBody] +
                             "\n\n" + string.Join("\n\n", problems),
-                            LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_OnlineLaunchAnyway],
-                            LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_OnlineCancel],
-                            "Nextendo Network");
+                            LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_OnlineLaunchAnyway],
+                            LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_OnlineCancel],
+                            "OpenPak");
 
                         // Cancel -> abort so the user can create a profile / install the right
                         // version first. Launch anyway -> proceed offline.
@@ -2286,86 +2251,52 @@ namespace Ryujinx.Ava.UI.ViewModels
                 }
             }
 
-            // [Nextendo] Force-sync the online schedule (BCAT byaml) with the server on every launch
+            // [OpenPak] Force-sync the online schedule (BCAT byaml) with the server on every launch
             // of a title that needs it (Splatoon 2). The old flow only offered a download when NO
             // schedule existed locally and never re-checked, so players kept an outdated rotation and
             // hit "communication errors" against players on the current one. Now we compare the local
             // schedule's hash to the server's and force a silent refresh when they differ.
-            if (application.RequiresNextendoByaml)
+            if (application.Id != 0 && !Ryujinx.Common.Configuration.OpenPakGames.IsSystemProgram(application.IdString))
             {
-                await Ryujinx.Ava.Common.NextendoByamlSync.EnsureUpToDateAsync(application);
+                await Ryujinx.Ava.Common.OpenPakByamlSync.EnsureUpToDateAsync(application);
             }
 
-            // [Nextendo] Download this title's cloud save and apply it BEFORE the game
-            // runs (compatible titles only; only meaningful because the user owns + is
-            // launching this game).
-            if (application.CanUseNextendoCloudSaves && Ryujinx.Common.Configuration.NextendoAccount.IsLinked)
-            {
-                // [Nextendo] If the local save folder is EMPTY but the account has a cloud save,
-                // ask the player (Switch-style) before starting: download it, or launch anyway with
-                // a warning that a fresh save will overwrite the cloud copy on the next sync. When the
-                // local save already has content we never touch it — the push keeps the cloud backed up.
-                if (!Ryujinx.Ava.Common.ApplicationHelper.LocalSaveHasContent(application.Id))
-                {
-                    byte[] cloudSave = await Ryujinx.Ava.Common.NextendoSaveSync.FetchCloudSaveAsync(application);
-                    if (cloudSave is { Length: > 0 })
-                    {
-                        // The overwrite warning is shown INSIDE the download prompt (not after), so the
-                        // player knows up-front that launching without downloading will overwrite the cloud copy.
-                        UserResult saveChoice = await ContentDialogHelper.CreateConfirmationDialog(
-                            LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_CloudSaveEmptyTitle],
-                            LocaleManager.GetFormatted(LocaleKeys.Dialog_Nextendo_CloudSaveEmptyFormat, application.Name)
-                                + "\n\n" + LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_CloudSaveOverwriteWarn],
-                            LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_CloudSaveDownloadBtn],
-                            LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_CloudSaveLaunchWithoutBtn],
-                            "Nextendo Network",
-                            iconSymbol: 0xE753); // Segoe cloud glyph instead of the "?" icon
-
-                        if (saveChoice == UserResult.Yes)
-                        {
-                            Ryujinx.Ava.Common.ApplicationHelper.ImportNextendoSave(application.Id, application.ControlHolder, cloudSave);
-                        }
-                    }
-                }
-            }
-
-            // [Nextendo] Offer the shared community shader cache — only when the user runs the
             // right version AND is linked (same gate as above), and hasn't said "don't ask
             // again". On accept, a progress dialog downloads + installs it into the title's
             // local cache folder so the game stutters far less from the first match.
-            if (application.IsNextendoVersionOk && Ryujinx.Common.Configuration.NextendoAccount.IsLinked
-                && !Ryujinx.Ava.Common.NextendoCacheSync.IsSkipped(application.IdString))
+            if (application.IsOpenPakVersionOk && Ryujinx.Common.Configuration.OpenPakAccount.IsLinked
+                && !Ryujinx.Ava.Common.OpenPakCacheSync.IsSkipped(application.IdString))
             {
-                long shaderSize = await Ryujinx.Ava.Common.NextendoCacheSync.ShaderAvailableAsync(application);
+                long shaderSize = await Ryujinx.Ava.Common.OpenPakCacheSync.ShaderAvailableAsync(application);
                 if (shaderSize > 0)
                 {
                     string sizeStr = $"{shaderSize / (1024.0 * 1024.0):0.#} Mo";
-                    string installPath = Ryujinx.Ava.Common.NextendoCacheSync.ShaderInstallPath(application);
+                    string installPath = Ryujinx.Ava.Common.OpenPakCacheSync.ShaderInstallPath(application);
 
                     UserResult choice = await ContentDialogHelper.CreateDeniableConfirmationDialog(
-                        LocaleManager.GetFormatted(LocaleKeys.Dialog_Nextendo_ShaderCacheAvailableFormat, application.Name, sizeStr),
-                        LocaleManager.GetFormatted(LocaleKeys.Dialog_Nextendo_ShaderCacheDescription, installPath),
-                        LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ByamlDownloadButtonYes],
-                        LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ByamlDownloadButtonNo],
-                        LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ByamlDownloadButtonDontAsk],
-                        "Nextendo Network");
+                        LocaleManager.GetFormatted(LocaleKeys.Dialog_OpenPak_ShaderCacheAvailableFormat, application.Name, sizeStr),
+                        LocaleManager.GetFormatted(LocaleKeys.Dialog_OpenPak_ShaderCacheDescription, installPath),
+                        LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ByamlDownloadButtonYes],
+                        LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ByamlDownloadButtonNo],
+                        LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ByamlDownloadButtonDontAsk],
+                        "OpenPak");
 
                     if (choice == UserResult.Yes)
                     {
-                        string installed = await Ryujinx.Ava.Common.NextendoCacheSync.DownloadAndInstallShaderAsync(application);
+                        string installed = await Ryujinx.Ava.Common.OpenPakCacheSync.DownloadAndInstallShaderAsync(application);
                         if (installed != null)
                         {
                             await ContentDialogHelper.CreateInfoDialog(
-                                LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ShaderCacheInstalledTitle],
-                                LocaleManager.GetFormatted(LocaleKeys.Dialog_Nextendo_ShaderCacheInstalledMessage, installed),
+                                LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ShaderCacheInstalledTitle],
+                                LocaleManager.GetFormatted(LocaleKeys.Dialog_OpenPak_ShaderCacheInstalledMessage, installed),
                                 LocaleManager.Instance[LocaleKeys.InputDialogOk],
                                 string.Empty,
-                                "Nextendo Network");
+                                "OpenPak");
                         }
                     }
-                    else if (choice == UserResult.Cancel) // "Ne plus demander"
+                    else if (choice == UserResult.Cancel) // "Don't ask again"
                     {
-                        Ryujinx.Ava.Common.NextendoCacheSync.MarkSkipped(application.IdString);
+                        Ryujinx.Ava.Common.OpenPakCacheSync.MarkSkipped(application.IdString);
                     }
                 }
             }
@@ -2404,13 +2335,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                 AppHost.DisposeContext();
                 AppHost = null;
 
-                // [Nextendo] Stop the periodic push + do a final save upload now the game
-                // closed. Routed through FlushNextendoSaveAsync so it logs (start / skip-reason)
-                // and shares logic with the periodic + window-close paths.
-                _nextendoSaveTimer?.Dispose();
-                _nextendoSaveTimer = null;
-                await FlushNextendoSaveAsync();
-                await Ryujinx.Ava.Common.NextendoHistorySync.PushAsync("load-cancel");
+                await Ryujinx.Ava.Common.OpenPakHistorySync.PushAsync("load-cancel");
                 return;
             }
             finally
@@ -2422,7 +2347,7 @@ namespace Ryujinx.Ava.UI.ViewModels
 
             application.Name ??= AppHost.Device.Processes.ActiveApplication.Name;
             
-            // [Nextendo] The HOME Menu keeps its own picture on the loading screen however it is
+            // [OpenPak] The HOME Menu keeps its own picture on the loading screen however it is
             // started (menu entry, command line, or a restart of the emulation).
             if (application.Id == 0x0100000000001000)
             {
@@ -2440,21 +2365,6 @@ namespace Ryujinx.Ava.UI.ViewModels
             SwitchToRenderer(startFullscreen);
 
             _currentApplicationData = application;
-
-            // [Nextendo] Periodically upload this title's save WHILE it runs, so progress syncs
-            // even when the game exits abnormally (online error, applet exit) — those paths skip
-            // AppHost_AppExit and the window-close handler, so an on-stop-only push gets lost.
-            // First push after 60s, then every 3 min. Disposed on exit.
-            _nextendoSaveTimer?.Dispose();
-            _nextendoSaveTimer = null;
-            if (application.CanUseNextendoCloudSaves && Ryujinx.Common.Configuration.NextendoAccount.IsLinked)
-            {
-                // Track the playing title so the crash handler can push its save best-effort.
-                Ryujinx.Ava.Common.NextendoSaveSync.Playing = application;
-                _nextendoSaveTimer = new System.Threading.Timer(
-                    _ => { if (IsGameRunning) { _ = FlushNextendoSaveAsync(); } },
-                    null, TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(3));
-            }
 
             Thread gameThread = new(InitializeGame) { Name = "GUI.WindowThread" };
             gameThread.Start();
@@ -2502,32 +2412,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             IsAppletMenuActive = hasApplet;
         }
 
-        /// <summary>[Nextendo] Vrai quand ce titre est en cours d'émulation.</summary>
         public bool IsRunningTitle(ulong titleId) => IsGameRunning && _currentApplicationData?.Id == titleId;
-
-        /// <summary>[Nextendo] Île ACNH : envoi d'après-partie si l'archivage est activé dans le jeu (rien sinon).</summary>
-        public Task UploadIslandAfterGameAsync()
-        {
-            return _currentApplicationData == null ? Task.CompletedTask : Ryujinx.Ava.Common.ApplicationHelper.UploadIslandAfterGame(_currentApplicationData.Id);
-        }
-
-        // [Nextendo] Push the running title's save to the account. Used by the window-close
-        // path (MainWindow.OnClosing), which swaps out AppHost_AppExit for a handler that
-        // would otherwise close WITHOUT uploading — so closing the window lost SSBU/MK8 saves.
-        // Awaited so the upload finishes before the app exits.
-        public async Task FlushNextendoSaveAsync()
-        {
-            ApplicationData app = _currentApplicationData;
-            if (app != null && app.CanUseNextendoCloudSaves && Ryujinx.Common.Configuration.NextendoAccount.IsLinked)
-            {
-                await Ryujinx.Ava.Common.NextendoSaveSync.PushAsync(app);
-            }
-            else
-            {
-                Logger.Info?.Print(LogClass.Application,
-                    $"[Nextendo] close-flush skipped (app={app?.Name ?? "null"} cloudEligible={app?.CanUseNextendoCloudSaves} linked={Ryujinx.Common.Configuration.NextendoAccount.IsLinked})");
-            }
-        }
 
         public void AppHost_AppExit(object sender, EventArgs e)
         {
@@ -2538,11 +2423,11 @@ namespace Ryujinx.Ava.UI.ViewModels
 
             IsGameRunning = false;
 
-            // [Nextendo] Push play history now the game has ended (the Stop action or a caught crash).
+            // [OpenPak] Push play history now the game has ended (the Stop action or a caught crash).
             // AppHost.Dispose already wrote this session's play time to the title's metadata, so the
             // push includes it. Fire-and-forget: the UI returns to the game list either way. The
             // window-close path (Alt+F4) is handled separately in MainWindow.OnClosing, which awaits it.
-            _ = Ryujinx.Ava.Common.NextendoHistorySync.PushAsync("game-exit");
+            _ = Ryujinx.Ava.Common.OpenPakHistorySync.PushAsync("game-exit");
 
             Dispatcher.UIThread.InvokeAsync(async () =>
             {
@@ -2558,17 +2443,6 @@ namespace Ryujinx.Ava.UI.ViewModels
                 SetMainContent(null);
 
                 AppHost = null;
-
-                // [Nextendo] Push the save on a normal Stop / Restart before the UI returns or the
-                // game reloads. Without this, Stop/Restart relied only on the periodic 3-min timer,
-                // so the last few minutes of progress could be lost. Alt+F4 is handled separately in
-                // MainWindow.OnClosing; abnormal exits are still covered by the periodic push.
-                _nextendoSaveTimer?.Dispose();
-                _nextendoSaveTimer = null;
-                await FlushNextendoSaveAsync();
-                _ = UploadIslandAfterGameAsync();
-
-                Ryujinx.Ava.Common.NextendoSaveSync.Playing = null; // normal exit: no crash-flush needed
 
                 await HandleRelaunch();
             });
@@ -2586,21 +2460,21 @@ namespace Ryujinx.Ava.UI.ViewModels
         }
 
         /// <summary>
-        /// [Nextendo] Ctrl+F, and the Nextendo > Friends menu entry. Non-modal on purpose so it can
+        /// [OpenPak] Ctrl+F, and the OpenPak > Friends menu entry. Non-modal on purpose so it can
         /// be opened, read and left open while a game keeps running.
         /// </summary>
-        public async void OpenNextendoFriends()
+        public async void OpenOpenPakFriends()
         {
-            if (await NextendoAccountPicker.EnsureChosen())
+            if (await OpenPakAccountPicker.EnsureChosen())
             {
-                NextendoFriendsWindow.Open();
+                OpenPakFriendsWindow.Open();
             }
         }
 
         /// <summary>
-        /// [Nextendo] Ctrl+F toggles the in-window dashboard over the game renderer.
+        /// [OpenPak] Ctrl+F toggles the in-window dashboard over the game renderer.
         /// </summary>
-        public void OpenNextendoProfile() => Window?.ToggleNextendoDashboard();
+        public void OpenOpenPakProfile() => Window?.ToggleOpenPakDashboard();
 
         public async Task OpenAmiiboWindow()
         {
@@ -3136,28 +3010,194 @@ namespace Ryujinx.Ava.UI.ViewModels
                     )
                 ));
 
-        // [Nextendo] (Re)download the online schedule (BCAT byaml) for a compatible title.
-        public static AsyncRelayCommand<MainWindowViewModel> DownloadNextendoByaml { get; } =
+        // [OpenPak] Explicit cloud save transfer through the console OLSC protocol.
+        public static AsyncRelayCommand<MainWindowViewModel> DownloadCloudSave { get; } =
             Commands.CreateConditional<MainWindowViewModel>(
-                vm => vm?.SelectedApplication != null && vm.SelectedApplication.IsNextendoCompatible,
+                vm => vm?.SelectedApplication != null,
+                async viewModel => await TransferCloudSaveAsync(viewModel, download: true));
+
+        public static AsyncRelayCommand<MainWindowViewModel> UploadCloudSave { get; } =
+            Commands.CreateConditional<MainWindowViewModel>(
+                vm => vm?.SelectedApplication != null,
+                async viewModel => await TransferCloudSaveAsync(viewModel, download: false));
+
+        private static async Task TransferCloudSaveAsync(MainWindowViewModel viewModel, bool download)
+        {
+            ApplicationData app = viewModel.SelectedApplication;
+            if (app == null)
+            {
+                return;
+            }
+
+            string title = "OpenPak cloud saves";
+            if (viewModel.IsGameRunning || viewModel.AppHost != null)
+            {
+                await ContentDialogHelper.CreateInfoDialog(
+                    title,
+                    "Stop the running game before managing cloud saves.",
+                    LocaleManager.Instance[LocaleKeys.InputDialogOk], string.Empty, title);
+                return;
+            }
+
+            if (!Ryujinx.Common.Configuration.OpenPakAccount.IsLinked ||
+                Ryujinx.Common.Configuration.OpenPakServerOverride.IsCustomServer)
+            {
+                await ContentDialogHelper.CreateInfoDialog(
+                    title,
+                    "Sign in to your OpenPak account on a standard OpenPak connection to manage cloud saves.",
+                    LocaleManager.Instance[LocaleKeys.InputDialogOk], string.Empty, title);
+                return;
+            }
+
+            string uid = Ryujinx.Common.Configuration.OpenPakAccount.ProfileUserId;
+            if (string.IsNullOrEmpty(uid))
+            {
+                uid = viewModel.AccountManager?.LastOpenedUser?.UserId.ToString() ?? string.Empty;
+            }
+
+            if (download)
+            {
+                UserResult choice = await ContentDialogHelper.CreateConfirmationDialog(
+                    title,
+                    $"Replace the local save of {app.Name} with the latest cloud save from your OpenPak account?",
+                    LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_CloudSaveDownloadBtn],
+                    LocaleManager.Instance[LocaleKeys.Cancel],
+                    title);
+                if (choice != UserResult.Yes)
+                {
+                    return;
+                }
+            }
+
+            TransferProgress progress = new();
+            Avalonia.Controls.ProgressBar progressBar = new()
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = 0,
+                IsIndeterminate = true,
+                Width = 380,
+                Height = 10,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            };
+            TextBlock statusText = new()
+            {
+                Text = download
+                    ? $"Downloading cloud save for {app.Name}..."
+                    : $"Uploading local save for {app.Name}...",
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 450,
+            };
+            TextBlock bytesText = new()
+            {
+                Text = string.Empty,
+                FontSize = 12,
+                MaxWidth = 450,
+            };
+
+            StackPanel progressContent = new()
+            {
+                Spacing = 12,
+                Children = { statusText, progressBar, bytesText },
+            };
+            ContentDialog progressDialog = new()
+            {
+                Title = title,
+                Content = progressContent,
+            };
+
+            void UpdateProgress()
+            {
+                (ulong total, ulong done) = progress.Snapshot();
+                if (total > 0)
+                {
+                    progressBar.IsIndeterminate = false;
+                    progressBar.Value = Math.Clamp(done * 100.0 / total, 0, 100);
+                    bytesText.Text = $"{done / (1024.0 * 1024.0):0.0} / {total / (1024.0 * 1024.0):0.0} MB";
+                }
+                else
+                {
+                    progressBar.IsIndeterminate = true;
+                    bytesText.Text = done > 0 ? $"{done / (1024.0 * 1024.0):0.0} MB" : string.Empty;
+                }
+            }
+
+            TaskCompletionSource<bool> dialogOpened = new();
+            progressDialog.Opened += (_, _) => dialogOpened.TrySetResult(true);
+            Task dialogTask = ContentDialogHelper.ShowAsync(progressDialog);
+            await dialogOpened.Task;
+
+            DispatcherTimer progressTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+            progressTimer.Tick += (_, _) => UpdateProgress();
+            progressTimer.Start();
+
+            OlscManualSyncOutcome outcome = await Task.Run(() => download
+                ? OlscManualSync.Download(
+                    uid,
+                    app.Id,
+                    viewModel.LibHacHorizonManager?.RyujinxClient,
+                    viewModel.VirtualFileSystem,
+                    viewModel.ContentManager,
+                    progress)
+                : OlscManualSync.Upload(
+                    uid,
+                    app.Id,
+                    viewModel.LibHacHorizonManager?.RyujinxClient,
+                    viewModel.VirtualFileSystem,
+                    viewModel.ContentManager,
+                    progress));
+
+            progressTimer.Stop();
+            UpdateProgress();
+            progressDialog.Hide();
+            await dialogTask;
+
+            string message;
+            if (outcome.Success)
+            {
+                message = download
+                    ? $"Cloud save downloaded for {app.Name}."
+                    : $"Local save uploaded to the cloud for {app.Name}.";
+            }
+            else
+            {
+                message = outcome.Result switch
+                {
+                    OlscManualSyncResult.NoCloudSave => $"No cloud save is available for {app.Name}.",
+                    OlscManualSyncResult.NoLocalSave => $"No local save exists for {app.Name}.",
+                    OlscManualSyncResult.NotLinked => "Sign in to your OpenPak account to manage cloud saves.",
+                    OlscManualSyncResult.Unavailable => "OpenPak servers are unavailable right now.",
+                    _ => $"Cloud save transfer failed for {app.Name} ({outcome.Error}).",
+                };
+            }
+
+            await ContentDialogHelper.CreateInfoDialog(
+                title,
+                message,
+                LocaleManager.Instance[LocaleKeys.InputDialogOk], string.Empty, title);
+        }
+
+        // [OpenPak] (Re)download the online schedule (BCAT byaml) for a compatible title.
+        public static AsyncRelayCommand<MainWindowViewModel> DownloadOpenPakByaml { get; } =
+            Commands.CreateConditional<MainWindowViewModel>(
+                vm => vm?.SelectedApplication != null && vm.SelectedApplication.IsOpenPakCompatible,
                 async viewModel =>
                 {
                     ApplicationData app = viewModel.SelectedApplication;
-                    bool ok = await Ryujinx.Ava.Common.NextendoByamlSync.DownloadAndInstallAsync(app);
+                    bool ok = await Ryujinx.Ava.Common.OpenPakByamlSync.DownloadAndInstallAsync(app);
                     await ContentDialogHelper.CreateInfoDialog(
                         LocaleManager.Instance[ok
-                            ? LocaleKeys.Dialog_Nextendo_ByamlScheduleInstalledTitle
-                            : LocaleKeys.Dialog_Nextendo_ByamlScheduleDownloadFailedTitle],
+                            ? LocaleKeys.Dialog_OpenPak_ByamlScheduleInstalledTitle
+                            : LocaleKeys.Dialog_OpenPak_ByamlScheduleDownloadFailedTitle],
                         ok
                             ? LocaleManager.Instance.UpdateAndGetDynamicValue(
-                                LocaleKeys.Dialog_Nextendo_ByamlScheduleReinstalledFormat, app.Name)
-                            : LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_ByamlScheduleDownloadFailedMessage],
-                        LocaleManager.Instance[LocaleKeys.InputDialogOk], string.Empty, "Nextendo Network");
+                                LocaleKeys.Dialog_OpenPak_ByamlScheduleReinstalledFormat, app.Name)
+                            : LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ByamlScheduleDownloadFailedMessage],
+                        LocaleManager.Instance[LocaleKeys.InputDialogOk], string.Empty, "OpenPak");
                 });
 
 
-        // [Nextendo] Open the GameBanana-backed Mod Store for the selected title (any game — the
-        // store lists client-side cosmetic mods for every title, not only Nextendo-compatible ones).
+        // store lists client-side cosmetic mods for every title, not only OpenPak-compatible ones).
         public static AsyncRelayCommand<MainWindowViewModel> OpenModStore { get; } =
             Commands.CreateConditional<MainWindowViewModel>(
                 vm => vm?.SelectedApplication != null,
@@ -3321,6 +3361,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                             oldCacheDirectories.AddRange(shaderCacheDir.EnumerateDirectories("*"));
                             newCacheFiles.AddRange(shaderCacheDir.GetFiles("*.toc"));
                             newCacheFiles.AddRange(shaderCacheDir.GetFiles("*.data"));
+                            newCacheFiles.AddRange(shaderCacheDir.GetFiles("pipeline.cache*"));
                         }
 
                         if ((oldCacheDirectories.Count > 0 || newCacheFiles.Count > 0))

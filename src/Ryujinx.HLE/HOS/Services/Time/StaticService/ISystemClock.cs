@@ -1,4 +1,4 @@
-using Ryujinx.Common;
+﻿using Ryujinx.Common;
 using Ryujinx.Cpu;
 using Ryujinx.HLE.HOS.Ipc;
 using Ryujinx.HLE.HOS.Kernel.Threading;
@@ -64,11 +64,11 @@ namespace Ryujinx.HLE.HOS.Services.Time.StaticService
 
             ResultCode result = _clockCore.SetCurrentTime(tickSource, posixTime);
 
-            // [Nextendo, HOME Menu work] The date and time set by hand in the HOME Menu: the
+            // [OpenPak, HOME Menu work] The date and time set by hand in the HOME Menu: the
             // emulator keeps the distance to the computer's clock.
             if (result == ResultCode.Success && _clockCore is StandardLocalSystemClockCore or StandardUserSystemClockCore)
             {
-                Ryujinx.Common.Configuration.NextendoSystemSettings.SetTimeOffset(posixTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                Ryujinx.Common.Configuration.OpenPakSystemSettings.SetTimeOffset(posixTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             }
 
             return result;

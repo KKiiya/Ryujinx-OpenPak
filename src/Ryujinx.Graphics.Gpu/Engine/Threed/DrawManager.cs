@@ -76,7 +76,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="argument">Method call argument</param>
         public void VbElementU8(int argument)
         {
-            _drawState.IbStreamer.VbElementU8(_context.Renderer, argument);
+            _drawState.IbStreamer.VbElementU8(argument);
         }
 
         /// <summary>
@@ -85,7 +85,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="argument">Method call argument</param>
         public void VbElementU16(int argument)
         {
-            _drawState.IbStreamer.VbElementU16(_context.Renderer, argument);
+            _drawState.IbStreamer.VbElementU16(argument);
         }
 
         /// <summary>
@@ -94,7 +94,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="argument">Method call argument</param>
         public void VbElementU32(int argument)
         {
-            _drawState.IbStreamer.VbElementU32(_context.Renderer, argument);
+            _drawState.IbStreamer.VbElementU32(argument);
         }
 
         /// <summary>
@@ -125,6 +125,13 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="drawFirstVertex">Index of the first vertex used on the draw</param>
         /// <param name="drawVertexCount">Number of vertices used on the draw</param>
         private void DrawEnd(ThreedClass engine, int firstIndex, int indexCount, int drawFirstVertex, int drawVertexCount)
+        {
+            long drawStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            DrawEndImpl(engine, firstIndex, indexCount, drawFirstVertex, drawVertexCount);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotDraw, System.Diagnostics.Stopwatch.GetTimestamp() - drawStart);
+        }
+
+        private void DrawEndImpl(ThreedClass engine, int firstIndex, int indexCount, int drawFirstVertex, int drawVertexCount)
         {
             ConditionalRenderEnabled renderEnable = ConditionalRendering.GetRenderEnable(
                 _context,
@@ -195,7 +202,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
             {
                 int firstVertex = (int)_state.State.FirstVertex;
 
-                BufferRange br = new(_drawState.IbStreamer.GetInlineIndexBuffer(), 0, inlineIndexCount * 4);
+                BufferRange br = new(_drawState.IbStreamer.GetInlineIndexBuffer(), _drawState.IbStreamer.InlineIndexOffset, inlineIndexCount * 4);
 
                 _channel.BufferManager.SetIndexBuffer(br, IndexType.UInt);
 
@@ -487,6 +494,8 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
             dstX1 *= dstScale;
             dstY1 *= dstScale;
 
+            _channel.TextureManager.NotifyRenderTargetsModified();
+
             _context.Renderer.Pipeline.DrawTexture(
                 texture?.HostTexture,
                 sampler?.GetHostSampler(texture),
@@ -506,6 +515,21 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="firstInstance">First instance</param>
         /// <param name="indexed">True if the draw is indexed, false otherwise</param>
         public void Draw(
+            ThreedClass engine,
+            PrimitiveTopology topology,
+            int count,
+            int instanceCount,
+            int firstIndex,
+            int firstVertex,
+            int firstInstance,
+            bool indexed)
+        {
+            long drawStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            DrawImplPublic(engine, topology, count, instanceCount, firstIndex, firstVertex, firstInstance, indexed);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotDraw, System.Diagnostics.Stopwatch.GetTimestamp() - drawStart);
+        }
+
+        private void DrawImplPublic(
             ThreedClass engine,
             PrimitiveTopology topology,
             int count,
@@ -587,6 +611,8 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
             int firstInstance,
             bool indexed)
         {
+            _channel.TextureManager.NotifyRenderTargetsModified();
+
             if (instanceCount > 1)
             {
                 _channel.BufferManager.SetInstancedDrawVertexCount(count);
@@ -741,6 +767,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
             _currentSpecState.SetHasConstantBufferDrawParameters(true);
 
             engine.UpdateState();
+            _channel.TextureManager.NotifyRenderTargetsModified();
 
             if (hasCount)
             {
@@ -805,7 +832,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
                     if (indexedInline)
                     {
                         int inlineIndexCount = _drawState.IbStreamer.GetAndResetInlineIndexCount(_context.Renderer);
-                        BufferRange br = new(_drawState.IbStreamer.GetInlineIndexBuffer(), 0, inlineIndexCount * 4);
+                        BufferRange br = new(_drawState.IbStreamer.GetInlineIndexBuffer(), _drawState.IbStreamer.InlineIndexOffset, inlineIndexCount * 4);
 
                         _channel.BufferManager.SetIndexBuffer(br, IndexType.UInt);
                         indexCount = inlineIndexCount;
@@ -845,6 +872,13 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="argument">Method call argument</param>
         /// <param name="layerCount">For array and 3D textures, indicates how many layers should be cleared</param>
         public void Clear(ThreedClass engine, int argument, int layerCount)
+        {
+            long clearStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            ClearImpl(engine, argument, layerCount);
+            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotClear, System.Diagnostics.Stopwatch.GetTimestamp() - clearStart);
+        }
+
+        private void ClearImpl(ThreedClass engine, int argument, int layerCount)
         {
             ConditionalRenderEnabled renderEnable = ConditionalRendering.GetRenderEnable(
                 _context,
@@ -982,6 +1016,7 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
             }
 
             _channel.TextureManager.UpdateRenderTargets();
+            _channel.TextureManager.NotifyRenderTargetsModified();
 
             if (componentMask != 0)
             {

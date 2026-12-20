@@ -93,26 +93,25 @@ namespace Ryujinx.Common
             "0100f4c009322000", // Pikmin 3 Deluxe
             "0100b7c00933a000", // Pikmin 4
 
-                          //The Pokémon Franchise
-            "0100f4300bf2c000", // New Pokémon Snap
-            "0100000011d90000", // Pokémon Brilliant Diamond
-            "010008c01e742000", // Pokémon Friends
-            "01001f5010dfa000", // Pokémon Legends: Arceus
-            "01003d200baa2000", // Pokémon Mystery Dungeon - Rescue Team DX
-            "0100a3d008c5c000", // Pokémon Scarlet
-            "01008db008c2c000", // Pokémon Shield
-            "010018e011d92000", // Pokémon Shining Pearl
-            "0100abf008968000", // Pokémon Sword
-            "01008f6008c5e000", // Pokémon Violet
-            "0100b3f000be2000", // Pokkén Tournament DX
-            "0100187003a36000", // Pokémon: Let's Go Eevee!
-            "010003f003a34000", // Pokémon: Let's Go Pikachu!
-            "0100f43008c44000", // Pokémon Legends: Z-A
-            "0100554023408000", // Pokémon FireRed Version (EN)
-            "01006fa0233f8000", // Pokémon FireRed Version (JP)
-            "0100fd6023430000", // Pokémon LeafGreen Version (DE)
-            "0100f1e0233fa000", // Pokémon LeafGreen Version (JP)
-            "01005b7008c52000", // Pokémon Champions
+            "0100f4300bf2c000",
+            "0100000011d90000",
+            "010008c01e742000",
+            "01001f5010dfa000",
+            "01003d200baa2000",
+            "0100a3d008c5c000",
+            "01008db008c2c000",
+            "010018e011d92000",
+            "0100abf008968000",
+            "01008f6008c5e000",
+            "0100b3f000be2000",
+            "0100187003a36000",
+            "010003f003a34000",
+            "0100f43008c44000",
+            "0100554023408000",
+            "01006fa0233f8000",
+            "0100fd6023430000",
+            "0100f1e0233fa000",
+            "01005b7008c52000",
 
                           //Splatoon Franchise
             "0100f8f0000a2000", // Splatoon 2 (EU)
@@ -150,7 +149,7 @@ namespace Ryujinx.Common
             "010049900F546002", // Super Mario Sunshine
             "0100704000B3A000", // Snipperclips
             "01006a800016e000", // Super Smash Bros. Ultimate
-            "0100a9400c9c2000", // Tokyo Mirage Sessions #FE Encore
+            "0100a9400c9c2000",
             "0100ca502552a000", // Tomodachi Life: Living the Dream - Welcome Edition
             "010051f0207b2000", // Tomodachi Life: Living the Dream
 

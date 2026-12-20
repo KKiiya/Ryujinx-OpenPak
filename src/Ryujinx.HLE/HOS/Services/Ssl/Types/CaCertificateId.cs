@@ -63,6 +63,8 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.Types
         GTSRootR4,
         SecurityCommunicationRootCA,
 
+        OpenPak = 2000,
+
         All = uint.MaxValue,
     }
 }

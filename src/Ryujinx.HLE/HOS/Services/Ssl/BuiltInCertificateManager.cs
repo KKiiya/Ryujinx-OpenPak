@@ -11,6 +11,7 @@ using Ryujinx.Common.Logging;
 using Ryujinx.HLE.Exceptions;
 using Ryujinx.HLE.FileSystem;
 using Ryujinx.HLE.HOS.Services.Ssl.Types;
+using Ryujinx.OpenPak;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -121,6 +122,17 @@ namespace Ryujinx.HLE.HOS.Services.Ssl
                 _virtualFileSystem = device.FileSystem;
                 _fsIntegrityCheckLevel = device.System.FsIntegrityCheckLevel;
 
+                byte[] openPakCa = OpenPakNetwork.CaDer;
+                if (openPakCa != null && openPakCa.Length > 0)
+                {
+                    _certificates[CaCertificateId.OpenPak] = new CertStoreEntry
+                    {
+                        Id = CaCertificateId.OpenPak,
+                        Status = TrustedCertStatus.EnabledTrusted,
+                        Data = openPakCa,
+                    };
+                }
+
                 if (HasCertStoreTitle())
                 {
                     using LocalStorage ncaFile = new(VirtualFileSystem.SwitchPathToSystemPath(GetCertStoreTitleContentPath()), FileAccess.Read, FileMode.Open);
@@ -145,6 +157,7 @@ namespace Ryujinx.HLE.HOS.Services.Ssl
                         {
                             Logger.Error?.Print(LogClass.ServiceSsl, CertStoreTitleMissingErrorMessage);
 
+                            _initialized = _certificates.Count > 0;
                             return;
                         }
                     }
@@ -171,7 +184,7 @@ namespace Ryujinx.HLE.HOS.Services.Ssl
 
                     foreach (CertStoreFileEntry entry in trustedCertsEntries)
                     {
-                        _certificates.Add(entry.Id, ReadCertStoreEntry(trustedCertsData, entry));
+                        _certificates[entry.Id] = ReadCertStoreEntry(trustedCertsData, entry);
                     }
 
                     _initialized = true;
@@ -197,7 +210,7 @@ namespace Ryujinx.HLE.HOS.Services.Ssl
 
                 foreach (CaCertificateId id in ids)
                 {
-                    if (id == CaCertificateId.All)
+                    if (id == CaCertificateId.All || (uint)id == 0xFFFFFFFEu)
                     {
                         hasAllCertificates = true;
 
@@ -242,3 +255,4 @@ namespace Ryujinx.HLE.HOS.Services.Ssl
         }
     }
 }
+

@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 
 namespace Ryujinx.Ava.UI.ViewModels
 {
-    // [Nextendo] In-app detail panel for a GameBanana mod: screenshots + description, fetched from
+    // [OpenPak] In-app detail panel for a GameBanana mod: screenshots + description, fetched from
     // the mod's ProfilePage. Install / favorite delegate back to the owning ModStoreViewModel so the
     // grid card stays in sync (same ModStoreItem instance).
     public partial class ModDetailViewModel : BaseModel
@@ -44,16 +44,13 @@ namespace Ryujinx.Ava.UI.ViewModels
         private static HttpClient CreateHttp()
         {
             HttpClient http = new() { Timeout = TimeSpan.FromSeconds(25) };
-            http.DefaultRequestHeaders.Add("User-Agent", "Ryujinx-Nextendo-ModStore");
+            http.DefaultRequestHeaders.Add("User-Agent", "Ryujinx-OpenPak-ModStore");
             http.DefaultRequestHeaders.Add("Accept", "application/json");
             return http;
         }
 
         private async Task LoadAsync()
         {
-            // Affichage INSTANTANÉ : la carte de la grille a déjà décodé une vignette en mémoire.
-            // On la montre tout de suite pour que le panneau ne soit jamais vide, puis on charge les
-            // captures pleine résolution derrière (la première remplace la vignette).
             bool seededHero = Item?.Thumbnail != null;
             if (seededHero)
             {
@@ -88,8 +85,6 @@ namespace Ryujinx.Ava.UI.ViewModels
                     }
                 }
 
-                // Séquentiel = ordre d'affichage garanti. La vignette (seededHero) sert d'aperçu
-                // immédiat ; la 1re image pleine résolution la remplace en place, les suivantes s'ajoutent.
                 for (int i = 0; i < urls.Count; i++)
                 {
                     Bitmap bmp = await LoadBitmapAsync(urls[i]);

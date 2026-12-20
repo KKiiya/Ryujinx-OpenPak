@@ -15,7 +15,7 @@ namespace Ryujinx.Ava.UI.Controls
         // The border gets reduced to colored pixels in the 4 corners.
         public static readonly Bitmap Bitmap =
             new(Assembly.GetAssembly(typeof(MainWindowViewModel))!
-                .GetManifestResourceStream("Ryujinx.Assets.UIImages.Logo_Nextendo.png")!);
+                .GetManifestResourceStream("Ryujinx.Assets.UIImages.Logo_OpenPak.png")!);
 
         public RyujinxLogo()
         {
@@ -24,7 +24,7 @@ namespace Ryujinx.Ava.UI.Controls
             Width = 25;
             Source = Bitmap;
             Stretch = Stretch.Uniform;
-            // [Nextendo] The source is a 1600x1600 PNG: without this the tiny 25x25 display
+            // [OpenPak] The source is a 512x512 PNG: without this the tiny 25x25 display
             // falls back to nearest-neighbour and the logo looks crunchy at the edges.
             RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.HighQuality);
             IsVisible = !ConfigurationState.Instance.ShowOldUI;

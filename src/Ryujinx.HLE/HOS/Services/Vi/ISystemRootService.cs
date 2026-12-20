@@ -10,17 +10,34 @@ namespace Ryujinx.HLE.HOS.Services.Vi
         public ISystemRootService(ServiceCtx context) : base(context.Device.System.ViServerS) { }
 
         [CommandCmif(1)]
-        // GetDisplayService(u32) -> object<nn::visrv::sf::IApplicationDisplayService>
+        // GetDisplayService(u32 policy) -> object<nn::visrv::sf::IApplicationDisplayService>
         public ResultCode GetDisplayService(ServiceCtx context)
         {
-            ViServiceType serviceType = (ViServiceType)context.RequestData.ReadInt32();
+            uint policy = (uint)context.RequestData.ReadInt32();
 
-            if (serviceType != ViServiceType.System)
+            if (policy > 1)
             {
                 return ResultCode.PermissionDenied;
             }
 
-            MakeObject(context, new IApplicationDisplayService(serviceType));
+            MakeObject(context, new IApplicationDisplayService(ViServiceType.System));
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(3)]
+        // GetDisplayServiceWithProxyNameExchange(u32 policy, u64 proxy_name)
+        public ResultCode GetDisplayServiceWithProxyNameExchange(ServiceCtx context)
+        {
+            uint policy = (uint)context.RequestData.ReadInt32();
+            context.RequestData.ReadUInt64();
+
+            if (policy > 1)
+            {
+                return ResultCode.PermissionDenied;
+            }
+
+            MakeObject(context, new IApplicationDisplayService(ViServiceType.System));
 
             return ResultCode.Success;
         }

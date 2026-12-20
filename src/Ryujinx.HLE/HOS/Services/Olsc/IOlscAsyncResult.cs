@@ -2,57 +2,146 @@ using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Ipc;
 using Ryujinx.HLE.HOS.Kernel.Threading;
 using Ryujinx.Horizon.Common;
+using Ryujinx.OpenPak.Olsc;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Ryujinx.HLE.HOS.Services.Olsc
 {
-    /// <summary>
-    /// [Nextendo] Objet asynchrone d'olsc, commandes lues dans le client d'ACNH 3.0.3 (vtables
-    /// 0x47f9208, 0x47f9328, 0x47f9470) : 0 Get (le résultat de l'opération), 1 Cancel,
-    /// 2 HasDone -> b8, 3 GetSystemEvent -> handle&lt;copy&gt;. Le jeu attend l'événement, appelle
-    /// HasDone puis Get (0x5bb398).
-    /// </summary>
-    class IOlscAsyncResult : IpcService
+    class IOlscAsyncResult : IpcService, IDisposable
     {
         private readonly KEvent _event;
-        private volatile bool _done;
-        private ResultCode _result = ResultCode.NextendoNotDone;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly object _lock = new();
+        protected readonly Func<byte[]> _progress;
+        private bool _done;
+        private bool _detached;
+        private ResultCode _result = OlscRuntime.CodeDesc(OlscResultDescription.Success);
+        protected byte[] _value = [];
 
-        public IOlscAsyncResult(ServiceCtx context, Func<Task<ResultCode>> work)
+        public IOlscAsyncResult(ServiceCtx context, Func<CancellationToken, Task<ResultCode>> work)
+            : this(context, work, null)
+        {
+        }
+
+        protected IOlscAsyncResult(
+            ServiceCtx context,
+            Func<CancellationToken, Task<ResultCode>> work,
+            Func<byte[]> progress)
+            : this(context, async token =>
+            {
+                ResultCode result = await work(token);
+                return (result, Array.Empty<byte>());
+            }, progress)
+        {
+        }
+
+        public IOlscAsyncResult(
+            ServiceCtx context,
+            Func<CancellationToken, Task<(ResultCode Result, byte[] Value)>> work,
+            Func<byte[]> progress)
         {
             _event = new KEvent(context.Device.System.KernelContext);
+            _progress = progress;
 
-            Task.Run(async () =>
+            _ = Task.Run(async () =>
             {
                 ResultCode result;
+                byte[] value = [];
                 try
                 {
-                    result = await work();
+                    (result, value) = await work(_cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    result = OlscRuntime.Code(0);
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warning?.Print(LogClass.ServiceOlsc, $"[Nextendo] olsc: {ex.Message}");
-                    result = ResultCode.NextendoNetworkError;
+                    Logger.Warning?.Print(LogClass.ServiceOlsc, $"olsc: async work failed ({ex.Message})");
+                    result = OlscRuntime.Code(9000);
                 }
 
-                _result = result;
-                _done = true;
-                _event.ReadableEvent.Signal();
+                lock (_lock)
+                {
+                    if (_done)
+                    {
+                        return;
+                    }
+
+                    _result = result;
+                    _value = value ?? [];
+                    _done = true;
+                }
+
+                if (!_detached)
+                {
+                    _event.ReadableEvent.Signal();
+                }
             });
+        }
+
+        protected bool IsDone
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _done;
+                }
+            }
+        }
+
+        protected ResultCode TaskResult
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _result;
+                }
+            }
         }
 
         [CommandCmif(0)]
         // Get()
         public ResultCode Get(ServiceCtx context)
         {
-            return _done ? _result : ResultCode.NextendoNotDone;
+            lock (_lock)
+            {
+                return _done ? _result : OlscRuntime.Code(101);
+            }
         }
 
         [CommandCmif(1)]
         // Cancel()
         public ResultCode Cancel(ServiceCtx context)
         {
+            try
+            {
+                _cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            bool signal = false;
+            lock (_lock)
+            {
+                if (!_done)
+                {
+                    _done = true;
+                    _result = OlscRuntime.Code(0);
+                    signal = true;
+                }
+            }
+
+            if (signal && !_detached)
+            {
+                _event.ReadableEvent.Signal();
+            }
+
             return ResultCode.Success;
         }
 
@@ -60,7 +149,7 @@ namespace Ryujinx.HLE.HOS.Services.Olsc
         // HasDone() -> b8
         public ResultCode HasDone(ServiceCtx context)
         {
-            context.ResponseData.Write(_done);
+            context.ResponseData.Write(IsDone);
 
             return ResultCode.Success;
         }
@@ -78,69 +167,94 @@ namespace Ryujinx.HLE.HOS.Services.Olsc
 
             return ResultCode.Success;
         }
+
+        public virtual void Dispose()
+        {
+            _detached = true;
+            try
+            {
+                _cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            _cts.Dispose();
+        }
     }
 
-    /// <summary>
-    /// [Nextendo] Résultat de ListDownloadableSaveDataBackupInfoAsync (cmd 25). Lu dans ACNH 3.0.3
-    /// (0x5bacd8, 0x5bae14, appelant 0x25cce10) : 100 -> u32 nombre d'éléments ; 101 (u32 indice de
-    /// départ, tampon de sortie d'éléments de 0x410 octets) -> u32 nombre écrit. Le jeu lit au plus 5
-    /// éléments, un par un.
-    /// </summary>
     class IAsyncListDownloadableSaveDataBackupInfo : IOlscAsyncResult
     {
-        private readonly Func<byte[][]> _entries;
+        private const int BackupInfoSize = OlscModels.BackupInfoSize;
 
-        public IAsyncListDownloadableSaveDataBackupInfo(ServiceCtx context, Func<Task<ResultCode>> work, Func<byte[][]> entries) : base(context, work)
+        public IAsyncListDownloadableSaveDataBackupInfo(
+            ServiceCtx context,
+            Func<CancellationToken, Task<(ResultCode Result, byte[] Value)>> work)
+            : base(context, work, null)
         {
-            _entries = entries;
         }
 
         [CommandCmif(100)]
-        // GetCount() -> u32
-        public ResultCode GetCount(ServiceCtx context)
+        // GetListSize() -> u32
+        public ResultCode GetListSize(ServiceCtx context)
         {
-            context.ResponseData.Write((uint)(_entries()?.Length ?? 0));
+            if (!IsDone || TaskResult != ResultCode.Success)
+            {
+                return OlscRuntime.Code(101);
+            }
+
+            context.ResponseData.Write((uint)(_value.Length / BackupInfoSize));
 
             return ResultCode.Success;
         }
 
         [CommandCmif(101)]
-        // GetList(u32 offset, buffer<SaveDataBackupInfo, 6>) -> u32 count
-        public ResultCode GetList(ServiceCtx context)
+        // GetListData(s32 offset, buffer<bytes, 6>) -> u32 count
+        public ResultCode GetListData(ServiceCtx context)
         {
-            uint offset = context.RequestData.ReadUInt32();
-            byte[][] entries = _entries() ?? [];
-
-            ulong position = context.Request.ReceiveBuff.Count > 0 ? context.Request.ReceiveBuff[0].Position : 0;
-            ulong size = context.Request.ReceiveBuff.Count > 0 ? context.Request.ReceiveBuff[0].Size : 0;
-
-            uint written = 0;
-            for (ulong i = offset; i < (ulong)entries.Length && (written + 1) * (ulong)Ryujinx.Common.Configuration.NextendoIslandSync.BackupInfoSize <= size; i++)
+            if (!IsDone || TaskResult != ResultCode.Success)
             {
-                context.Memory.Write(position + written * (ulong)Ryujinx.Common.Configuration.NextendoIslandSync.BackupInfoSize, entries[i]);
-                written++;
+                return OlscRuntime.Code(101);
             }
 
-            context.ResponseData.Write(written);
+            int offset = context.RequestData.ReadInt32();
+            if (offset < 0)
+            {
+                return OlscRuntime.CodeDesc(OlscResultDescription.NullArgument);
+            }
+
+            int count = _value.Length / BackupInfoSize;
+            int start = Math.Min(offset, count);
+            ulong position = context.Request.ReceiveBuff.Count > 0 ? context.Request.ReceiveBuff[0].Position : 0;
+            ulong size = context.Request.ReceiveBuff.Count > 0 ? context.Request.ReceiveBuff[0].Size : 0;
+            int copied = (int)Math.Min(count - start, (long)(size / BackupInfoSize));
+            if (copied > 0)
+            {
+                byte[] slice = new byte[copied * BackupInfoSize];
+                Buffer.BlockCopy(_value, start * BackupInfoSize, slice, 0, slice.Length);
+                context.Memory.Write(position, slice);
+            }
+
+            context.ResponseData.Write((uint)copied);
 
             return ResultCode.Success;
         }
     }
 
-    /// <summary>
-    /// [Nextendo] Résultat de DownloadSaveDataBackupAsync (cmd 26) et UploadSaveDataBackupAsync
-    /// (cmd 27) : la commande 100 rend 0x30 octets (0x5bb180). ACNH ne l'appelle pas ; l'opération
-    /// est rendue terminée d'un bloc, donc une progression nulle.
-    /// </summary>
     class IAsyncTransferSaveDataBackup : IOlscAsyncResult
     {
-        public IAsyncTransferSaveDataBackup(ServiceCtx context, Func<Task<ResultCode>> work) : base(context, work) { }
+        public IAsyncTransferSaveDataBackup(
+            ServiceCtx context,
+            Func<CancellationToken, Task<ResultCode>> work,
+            Func<byte[]> progress) : base(context, work, progress)
+        {
+        }
 
         [CommandCmif(100)]
         // GetProgress() -> bytes<0x30>
         public ResultCode GetProgress(ServiceCtx context)
         {
-            context.ResponseData.Write(new byte[0x30]);
+            context.ResponseData.Write(_progress?.Invoke() ?? new byte[0x30]);
 
             return ResultCode.Success;
         }

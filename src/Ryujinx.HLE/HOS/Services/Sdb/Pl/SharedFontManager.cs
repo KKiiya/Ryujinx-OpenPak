@@ -20,7 +20,7 @@ namespace Ryujinx.HLE.HOS.Services.Sdb.Pl
 {
     class SharedFontManager
     {
-        /// <summary>[Nextendo] The standard font of the console (TTF), once read; null before.</summary>
+        /// <summary>[OpenPak] The standard font of the console (TTF), once read; null before.</summary>
         public static byte[] StandardFont { get; private set; }
 
         private const uint FontKey = 0x06186249;
@@ -51,7 +51,7 @@ namespace Ryujinx.HLE.HOS.Services.Sdb.Pl
 
         public void Initialize()
         {
-            // [Nextendo, HOME Menu work] Called again whenever a process starts (the HOME Menu's
+            // [OpenPak, HOME Menu work] Called again whenever a process starts (the HOME Menu's
             // applets): the fonts in the shared memory were then wiped and written again while
             // the HOME Menu drew text with them, and it stopped on a glyph read as zeros. They do
             // not change while the emulation runs (a new one has a new manager): kept once loaded.
@@ -92,7 +92,7 @@ namespace Ryujinx.HLE.HOS.Services.Sdb.Pl
                                     data = ControllerButtonFont.Apply(data);
                                 }
 
-                                // [Nextendo] The console's own letters, for the texts the emulator
+                                // [OpenPak] The console's own letters, for the texts the emulator
                                 // paints into the HOME Menu (the detail of a friend's game).
                                 if (name == "FontStandard")
                                 {
@@ -115,7 +115,7 @@ namespace Ryujinx.HLE.HOS.Services.Sdb.Pl
 
                             if (name == "FontNintendoExtended")
                             {
-                                // [Nextendo] The font of another kind of controller, written over this one
+                                // [OpenPak] The font of another kind of controller, written over this one
                                 // while the console runs (same size, see ControllerButtonFont).
                                 int length = data.Length;
 

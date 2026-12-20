@@ -36,5 +36,12 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         {
             return _profileServer.LoadImage(context);
         }
+
+        [CommandCmif(30)]
+        // GetImageId() -> bytes<0x10>
+        public ResultCode GetImageId(ServiceCtx context)
+        {
+            return _profileServer.GetImageId(context);
+        }
     }
 }

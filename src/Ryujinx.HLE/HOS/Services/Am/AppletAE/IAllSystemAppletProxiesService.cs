@@ -9,7 +9,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
         public IAllSystemAppletProxiesService(ServiceCtx context) { }
 
         [CommandCmif(100)]
-        [CommandCmif(110)] // [Nextendo] 19.0.0+ refactor: qlaunch (Home Menu) opens its system applet proxy via 110
+        [CommandCmif(110)] // [OpenPak] 19.0.0+ refactor: qlaunch (Home Menu) opens its system applet proxy via 110
         // OpenSystemAppletProxy(u64, pid, handle<copy>) -> object<nn::am::service::ISystemAppletProxy>
         public ResultCode OpenSystemAppletProxy(ServiceCtx context)
         {
@@ -34,7 +34,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
         // OpenOverlayAppletProxy(u64, pid, handle<copy>) -> object<nn::am::service::IOverlayAppletProxy>
         public ResultCode OpenOverlayAppletProxy(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] The overlay applet (overlayDisp): a system applet of its own.
+            // [OpenPak, HOME Menu work] The overlay applet (overlayDisp): a system applet of its own.
             RealAppletManager.RegisterOverlayApplet(context.Device.System, context.Request.HandleDesc.PId);
 
             MakeObject(context, new IOverlayAppletProxy(context.Request.HandleDesc.PId));

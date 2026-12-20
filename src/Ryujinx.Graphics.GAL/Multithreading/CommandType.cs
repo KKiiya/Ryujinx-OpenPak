@@ -112,5 +112,6 @@ namespace Ryujinx.Graphics.GAL.Multithreading
         TextureBarrierTiled,
         TryHostConditionalRendering,
         TryHostConditionalRenderingFlush,
+        TextureCopyToSliceBatch,
     }
 }

@@ -171,10 +171,10 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                 CloseFileDescriptor(fd);
             }
 
-            // [Nextendo] The keeper holds udp sockets past their close so Pia can reclaim the
+            // [OpenPak] The keeper holds udp sockets past their close so Pia can reclaim the
             // same NAT mapping. The game is gone now, so nobody will: release them rather than
             // sit on the ports until they time out.
-            Proxy.NextendoUdpPortKeeper.Clear();
+            Proxy.OpenPakUdpPortKeeper.Clear();
         }
 
         public static BsdContext GetOrRegister(ulong processId)

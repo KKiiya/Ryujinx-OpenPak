@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RuntimeIdentifiers>win-x64;osx-x64;linux-x64;win-arm64;osx-arm64;linux-arm64;</RuntimeIdentifiers>
     <OutputType>Exe</OutputType>
@@ -18,14 +18,14 @@
     </MSBuild>
   </Target>
 
-  <Target Name="EnsureNextendoAppSecrets" BeforeTargets="BeforeBuild" Condition="!Exists('$(MSBuildProjectDirectory)\Common\NextendoAppSecrets.cs')">
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\Common\NextendoAppSecrets.template.cs" DestinationFiles="$(MSBuildProjectDirectory)\Common\NextendoAppSecrets.cs" />
+  <Target Name="EnsureOpenPakAppSecrets" BeforeTargets="BeforeBuild" Condition="!Exists('$(MSBuildProjectDirectory)\Common\OpenPakAppSecrets.cs')">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\Common\OpenPakAppSecrets.template.cs" DestinationFiles="$(MSBuildProjectDirectory)\Common\OpenPakAppSecrets.cs" />
   </Target>
 
   <ItemGroup>
-    <Compile Remove="Common\NextendoAppSecrets.template.cs" />
-    <Compile Remove="Common\NextendoAppSecrets.cs" />
-    <Compile Include="Common\NextendoAppSecrets.cs" />
+    <Compile Remove="Common\OpenPakAppSecrets.template.cs" />
+    <Compile Remove="Common\OpenPakAppSecrets.cs" />
+    <Compile Include="Common\OpenPakAppSecrets.cs" />
   </ItemGroup>
 
   <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
@@ -39,15 +39,15 @@
     <TrimMode>partial</TrimMode>
 
     <!--
-      [Nextendo] Le trimmer REEMET les assemblages qu'il retaille (HarfBuzzSharp, SkiaSharp...) en
-      recopiant dans leur repertoire de debogage le chemin du .pdb de l'obj qui les a produits. Ce
-      chemin est celui de la machine de build, en clair dans le binaire publie : jusqu'a la 1.7.6,
-      chaque release Windows et Linux portait le nom d'utilisateur et l'arborescence de travail de
-      celui qui l'avait compilee. Rien n'exploite cela, mais rien ne justifie non plus de le livrer.
-      Ce reglage supprime ces repertoires de debogage a la reemission.
+      [OpenPak] The trimmer re-emits the assemblies it trims (HarfBuzzSharp, SkiaSharp...) by
+      copying the path of the .pdb of the obj that produced them into their debug directory.
+      That path is the build machine's, in clear text in the published binary: up to 1.7.6,
+      every Windows and Linux release carried the user name and working tree of the person who
+      built it. Nothing exploits that, but nothing justifies shipping it either.
+      This setting removes those debug directories on re-emission.
 
-      Restent deux chemins que nous ne produisons pas : ceux de Gommon et d'OpenTK, deja presents
-      dans les paquets NuGet tels que leurs auteurs les publient.
+      Two paths remain that we do not produce: those of Gommon and OpenTK, already present in
+      the NuGet packages as their authors publish them.
     -->
     <TrimmerRemoveSymbols>true</TrimmerRemoveSymbols>
   </PropertyGroup>
@@ -196,15 +196,12 @@
     <EmbeddedResource Include="Assets\UIImages\Icon_NSP.png" />
     <EmbeddedResource Include="Assets\UIImages\Icon_XCI.png" />
     <EmbeddedResource Include="Assets\UIImages\Logo_Amiibo.png" />
-    <EmbeddedResource Include="Assets\UIImages\Logo_Discord_Dark.png" />
-    <EmbeddedResource Include="Assets\UIImages\Logo_Discord_Light.png" />
     <EmbeddedResource Include="Assets\UIImages\Logo_Ryujinx.png" />
-    <EmbeddedResource Include="Assets\UIImages\Logo_Forgejo.png" />
-    <EmbeddedResource Include="Assets\UIImages\Logo_Nextendo.png" />
-    <EmbeddedResource Include="Assets\UIImages\Logo_Discord_Nextendo.png" />
-    <EmbeddedResource Include="Assets\UIImages\Logo_Web_Nextendo.png" />
-    <EmbeddedResource Include="Assets\UIImages\Logo_NextendoNetwork.png" />
-    <EmbeddedResource Include="Assets\UIImages\Logo_Nextendo_Window.png" />
+    <EmbeddedResource Include="Assets\UIImages\Logo_OpenPak.png" />
+    <EmbeddedResource Include="Assets\UIImages\Logo_Discord_OpenPak.png" />
+    <EmbeddedResource Include="Assets\UIImages\Logo_Web_OpenPak.png" />
+    <EmbeddedResource Include="Assets\UIImages\Logo_OpenPak_About.png" />
+    <EmbeddedResource Include="Assets\UIImages\Logo_OpenPak_Window.png" />
     <EmbeddedResource Include="Assets\UIImages\Logo_Ryujinx_AntiAlias.png" />
     <EmbeddedResource Include="Assets\PlayReports\*.json" />
     <EmbeddedResource Include="Assets\Splashes.json" />

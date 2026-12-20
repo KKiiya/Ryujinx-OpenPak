@@ -546,66 +546,9 @@ namespace Ryujinx.Ava.Common
             return Result.Success;
         }
 
-        // ---- [Nextendo] cloud-save sync ---------------------------------------
-        // Saves are stored PLAINTEXT on the host (DirectorySaveDataFileSystem), with
-        // the committed snapshot in "<save>/0". We zip/unzip that directory directly;
-        // EnsureApplicationSaveData registers the save in LibHac's index when missing.
-
-        private static bool TryGetUserSaveDataId(ulong titleId, BlitStruct<ApplicationControlProperty> controlHolder, bool create, out ulong saveDataId)
-        {
-            saveDataId = default;
-
-            if (_horizonClient == null || _accountManager?.LastOpenedUser == null)
-            {
-                return false;
-            }
-
-            Ryujinx.HLE.HOS.Services.Account.Acc.UserId ryuUser = _accountManager.LastOpenedUser.UserId;
-            LibHac.Fs.UserId fsUser = new((ulong)ryuUser.High, (ulong)ryuUser.Low);
-            SaveDataFilter filter = SaveDataFilter.Make(titleId, default, fsUser, default, default);
-
-            Result rc = _horizonClient.Fs.FindSaveDataWithFilter(out SaveDataInfo info, SaveDataSpaceId.User, in filter);
-            if (rc.IsSuccess())
-            {
-                saveDataId = info.SaveDataId;
-                return true;
-            }
-
-            if (!create || !ResultFs.TargetNotFound.Includes(rc))
-            {
-                return false;
-            }
-
-            ref ApplicationControlProperty control = ref controlHolder.Value;
-            if (controlHolder.ByteSpan.IsZeros())
-            {
-                control = ref new BlitStruct<ApplicationControlProperty>(1).Value;
-                control.UserAccountSaveDataSize = 0x4000;
-                control.UserAccountSaveDataJournalSize = 0x4000;
-            }
-
-            LibHac.Account.Uid uid = ryuUser.ToLibHacUid();
-            rc = _horizonClient.Fs.EnsureApplicationSaveData(out _, new ApplicationId(titleId), in control, in uid);
-            if (rc.IsFailure())
-            {
-                return false;
-            }
-
-            rc = _horizonClient.Fs.FindSaveDataWithFilter(out info, SaveDataSpaceId.User, in filter);
-            if (rc.IsSuccess())
-            {
-                saveDataId = info.SaveDataId;
-                return true;
-            }
-
-            return false;
-        }
-
-        // [Nextendo] True only when the CURRENTLY-SELECTED Switch profile is the one bound to the
-        // Nextendo account. Online + cloud-save-sync must run ONLY on that profile — otherwise a
-        // local/other profile (with its own empty save) drives the sync and an empty save gets
-        // pushed/pulled, wiping progress. If no profile is bound yet, don't gate (backward compat).
-        public static bool IsNextendoProfileActive()
+        // [OpenPak] True only when the currently selected Switch profile is the one bound to the
+        // OpenPak account. If no profile is bound yet, don't gate.
+        public static bool IsOpenPakProfileActive()
         {
             try
             {
@@ -614,7 +557,7 @@ namespace Ryujinx.Ava.Common
                     return false;
                 }
 
-                string bound = Ryujinx.Common.Configuration.NextendoAccount.ProfileUserId;
+                string bound = Ryujinx.Common.Configuration.OpenPakAccount.ProfileUserId;
                 if (string.IsNullOrEmpty(bound))
                 {
                     return true;
@@ -625,168 +568,6 @@ namespace Ryujinx.Ava.Common
             catch
             {
                 return true;
-            }
-        }
-
-        // True if the current user already has a non-empty local save for titleId. Used by the
-        // cloud PULL to avoid overwriting real local progress with a (possibly older) cloud copy
-        // every launch — the cloud is only restored onto a machine that has no local save yet.
-        public static bool LocalSaveHasContent(ulong titleId)
-        {
-            try
-            {
-                if (!TryGetUserSaveDataId(titleId, new BlitStruct<ApplicationControlProperty>(1), create: false, out ulong saveDataId))
-                {
-                    return false;
-                }
-
-                string root = Path.Combine(VirtualFileSystem.GetNandPath(), $"user/save/{saveDataId:x16}");
-                foreach (string sub in new[] { "0", "1" })
-                {
-                    string dir = Path.Combine(root, sub);
-                    if (Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length > 0)
-                    {
-                        return true;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] local save check failed: {ex.Message}");
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// [Nextendo] Île d'Animal Crossing: New Horizons : comme le service système de la Switch
-        /// (« l'archivage se fait quand vous ne jouez pas »), l'île est envoyée une fois la partie
-        /// finie si le joueur a activé l'archivage dans le jeu (olsc, réglage du profil = 1). Une
-        /// île inchangée n'est pas renvoyée. Aucune fenêtre : tout se règle dans le menu du jeu.
-        /// </summary>
-        public static Task UploadIslandAfterGame(ulong titleId)
-        {
-            try
-            {
-                if (!Ryujinx.Common.Configuration.NextendoIslandSync.IsStrict(titleId) || _horizonClient == null || _accountManager?.LastOpenedUser == null)
-                {
-                    return Task.CompletedTask;
-                }
-
-                string key = Ryujinx.Common.Configuration.NextendoIslandSync.Key(titleId, _accountManager.LastOpenedUser.UserId.ToString());
-                if (Ryujinx.Common.Configuration.NextendoIslandSync.Get(key).Setting != 1)
-                {
-                    return Task.CompletedTask;
-                }
-
-                SaveDataFilter filter = SaveDataFilter.Make(titleId, SaveDataType.Device, default, default, default);
-                if (_horizonClient.Fs.FindSaveDataWithFilter(out SaveDataInfo info, SaveDataSpaceId.User, in filter).IsFailure())
-                {
-                    return Task.CompletedTask;
-                }
-
-                string root = Path.Combine(VirtualFileSystem.GetNandPath(), "user", "save", info.SaveDataId.ToString("x16"));
-                // Marqué « en attente » AVANT l'envoi : une fermeture de l'émulateur le relancera au prochain démarrage.
-                Ryujinx.Common.Configuration.NextendoIslandCloud.MarkPending(key, root);
-                return Task.Run(async () =>
-                {
-                    Ryujinx.Common.Configuration.NextendoIslandCloud.Outcome outcome =
-                        await Ryujinx.Common.Configuration.NextendoIslandCloud.UploadPendingAsync(titleId, root, key);
-                    Logger.Info?.Print(LogClass.Application, $"[Nextendo] island backup after the game: {outcome}");
-                });
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] island backup after the game failed: {ex.Message}");
-            }
-
-            return Task.CompletedTask;
-        }
-
-        // Export the current user's save for titleId as ZIP bytes, or null if none exists.
-        public static byte[] ExportNextendoSave(ulong titleId)
-        {
-            try
-            {
-                if (!TryGetUserSaveDataId(titleId, new BlitStruct<ApplicationControlProperty>(1), create: false, out ulong saveDataId))
-                {
-                    Logger.Info?.Print(LogClass.Application, $"[Nextendo] export {titleId:x16}: NO save data found for the current user");
-                    return null;
-                }
-
-                string root = Path.Combine(VirtualFileSystem.GetNandPath(), $"user/save/{saveDataId:x16}");
-                string src = Path.Combine(root, "0");
-
-                if (!Directory.Exists(src) || Directory.GetFileSystemEntries(src).Length == 0)
-                {
-                    string work = Path.Combine(root, "1");
-                    if (Directory.Exists(work) && Directory.GetFileSystemEntries(work).Length > 0)
-                    {
-                        src = work;
-                    }
-                    else
-                    {
-                        Logger.Info?.Print(LogClass.Application, $"[Nextendo] export {titleId:x16}: save {saveDataId:x16} committed folder EMPTY ({root})");
-                        return null; // nothing saved yet
-                    }
-                }
-
-                string tmpZip = Path.Combine(Path.GetTempPath(), $"nxsave_{saveDataId:x16}_{Environment.TickCount}.zip");
-                if (File.Exists(tmpZip))
-                {
-                    File.Delete(tmpZip);
-                }
-
-                System.IO.Compression.ZipFile.CreateFromDirectory(src, tmpZip);
-                byte[] bytes = File.ReadAllBytes(tmpZip);
-                File.Delete(tmpZip);
-
-                Logger.Info?.Print(LogClass.Application, $"[Nextendo] export {titleId:x16}: save {saveDataId:x16} -> {bytes.Length} B (from {src})");
-                return bytes;
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] save export failed: {ex.Message}");
-                return null;
-            }
-        }
-
-        // Import ZIP bytes into the current user's save for titleId (overwrites the
-        // committed snapshot). Creates the save data first if it doesn't exist.
-        public static bool ImportNextendoSave(ulong titleId, BlitStruct<ApplicationControlProperty> controlHolder, byte[] zipBytes)
-        {
-            if (zipBytes == null || zipBytes.Length == 0)
-            {
-                return false;
-            }
-
-            try
-            {
-                if (!TryGetUserSaveDataId(titleId, controlHolder, create: true, out ulong saveDataId))
-                {
-                    return false;
-                }
-
-                string root = Path.Combine(VirtualFileSystem.GetNandPath(), $"user/save/{saveDataId:x16}");
-                string target = Path.Combine(root, "0");
-
-                if (Directory.Exists(target))
-                {
-                    Directory.Delete(target, recursive: true);
-                }
-                Directory.CreateDirectory(target);
-
-                string tmpZip = Path.Combine(Path.GetTempPath(), $"nxsave_in_{saveDataId:x16}_{Environment.TickCount}.zip");
-                File.WriteAllBytes(tmpZip, zipBytes);
-                System.IO.Compression.ZipFile.ExtractToDirectory(tmpZip, target, overwriteFiles: true);
-                File.Delete(tmpZip);
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning?.Print(LogClass.Application, $"[Nextendo] save import failed: {ex.Message}");
-                return false;
             }
         }
     }

@@ -41,7 +41,7 @@
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0 10 0 0">
             <StackPanel.Styles>
-                <!-- Boutons du pied tous à la même hauteur (le glyph coeur rendait le sien plus haut). -->
+                
                 <Style Selector="Button">
                     <Setter Property="Height" Value="34" />
                     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -49,19 +49,19 @@
                 </Style>
             </StackPanel.Styles>
             <Button IsVisible="{Binding !Item.Installed}" Click="OnInstall">
-                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreInstall}" />
+                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreInstall}" />
             </Button>
             <Button IsVisible="{Binding Item.UpdateAvailable}" Background="{DynamicResource SystemAccentColor}" Click="OnInstall">
-                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreUpdate}" />
+                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreUpdate}" />
             </Button>
             <Button IsVisible="{Binding Item.Installed}" Click="OnDelete">
-                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreRemove}" />
+                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreRemove}" />
             </Button>
-            <Button Width="42" Click="OnFavorite" ToolTip.Tip="{ext:Locale Dialog_Nextendo_ModStoreFavoriteHint}">
+            <Button Width="42" Click="OnFavorite" ToolTip.Tip="{ext:Locale Dialog_OpenPak_ModStoreFavoriteHint}">
                 <TextBlock Text="{Binding Item.FavoriteGlyph}" FontSize="14" Foreground="#FF7DA8" VerticalAlignment="Center" />
             </Button>
             <Button Click="OnOpenGb">
-                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreOpenGb}" />
+                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreOpenGb}" />
             </Button>
         </StackPanel>
     </Grid>

@@ -4,7 +4,7 @@ using System.Threading;
 namespace Ryujinx.Horizon.Ovln
 {
     /// <summary>
-    /// [Nextendo, HOME Menu notifications] One notification on screen at a time, as on the console:
+    /// [OpenPak, HOME Menu notifications] One notification on screen at a time, as on the console:
     /// those of the overlay applet and the emulator's own cards wait for each other's turn.
     /// </summary>
     public static class NotificationTurn

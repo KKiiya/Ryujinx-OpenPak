@@ -63,7 +63,7 @@ namespace ARMeilleure.Instructions
                     break;
 
                 case 0b11_011_0010_0101_001:
-                    // [Nextendo] GCSPR_EL0 (guarded control stack pointer): no guarded control stack
+                    // [OpenPak] GCSPR_EL0 (guarded control stack pointer): no guarded control stack
                     // here, it reads as zero. Recent homebrew toolchains (NXThemes Installer) read it.
                     SetIntOrZR(context, op.Rt, Const(0UL));
                     return;

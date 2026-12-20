@@ -184,7 +184,6 @@ namespace Ryujinx.Horizon.Sdk.Ngc.Detail
             StringBuilder sb = new();
             Span<byte> storage = new byte[1024];
 
-            // Traverse trie from the root.
             GetWord(sb, storage, 0, 0, includeMultiWord);
 
             return sb.ToString();

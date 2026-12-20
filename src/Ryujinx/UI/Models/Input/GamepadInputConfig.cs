@@ -76,7 +76,7 @@ namespace Ryujinx.Ava.UI.Models.Input
         [ObservableProperty]
         public partial GamepadInputId ButtonPlus { get; set; }
 
-        // [Nextendo, HOME Menu work] The console's HOME and Capture buttons.
+        // [OpenPak, HOME Menu work] The console's HOME and Capture buttons.
         [ObservableProperty]
         public partial GamepadInputId ButtonHome { get; set; }
 

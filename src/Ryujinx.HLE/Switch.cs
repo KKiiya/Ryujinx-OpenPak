@@ -4,6 +4,7 @@ using Ryujinx.Audio.Backends.CompatLayer;
 using Ryujinx.Audio.Integration;
 using Ryujinx.Common;
 using Ryujinx.Common.Configuration;
+using Ryujinx.Common.Logging;
 using Ryujinx.Cpu;
 using Ryujinx.Graphics.Gpu;
 using Ryujinx.HLE.FileSystem;
@@ -93,7 +94,7 @@ namespace Ryujinx.HLE
             TamperMachine     = new TamperMachine();
 
             System.InitializeServices();
-            HOS.NextendoFriendProfile.Attach(this);
+            HOS.OpenPakFriendProfile.Attach(this);
             System.State.SetLanguage(Configuration.SystemLanguage);
             System.State.SetRegion(Configuration.Region);
 
@@ -108,6 +109,11 @@ namespace Ryujinx.HLE
             
             UpdateVSyncInterval();
 #pragma warning restore IDE0055
+
+            /* [OpenPak] Temporary performance logging, disabled to keep logs quiet.
+            Logger.Info?.Print(LogClass.Emulation,
+                $"[OpenPak][perf] timing: vsync={VSyncMode} interval={TargetVSyncInterval} tickScalar={TickScalar} docked={System.State.DockedMode}");
+            */
 
             Shared = this;
         }
@@ -175,11 +181,11 @@ namespace Ryujinx.HLE
         public void DisposeGpu() => Gpu.Dispose();
 
         /// <summary>
-        /// [Nextendo, diagnostics] Writes to the log where every guest thread of every program is
-        /// (Nextendo menu): to see what a frozen HOME Menu waits for.
+        /// [OpenPak, diagnostics] Writes to the log where every guest thread of every program is
+        /// (OpenPak menu): to see what a frozen HOME Menu waits for.
         /// </summary>
         /// <summary>
-        /// [Nextendo, HOME Menu work] Bytes of the memory of a running program (study): at an
+        /// [OpenPak, HOME Menu work] Bytes of the memory of a running program (study): at an
         /// address, or at an offset from the pointer found there.
         /// </summary>
         public byte[] PeekGuest(ulong titleId, ulong address, int size, long through = -1, byte[] write = null)

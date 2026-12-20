@@ -1,6 +1,6 @@
 namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.SystemAppletProxy
 {
-    // [Nextendo, HOME Menu work] The dock firmware updater the HOME Menu opens when the console
+    // [OpenPak, HOME Menu work] The dock firmware updater the HOME Menu opens when the console
     // is docked: the emulated dock is always up to date.
     class ICradleFirmwareUpdater : IpcService
     {

@@ -42,13 +42,11 @@ namespace Ryujinx.Horizon.Sdk.Friends.Detail.Ipc
         {
             eventHandle = Os.GetReadableHandleOfSystemEvent(ref _notificationEvent);
 
-            // [Nextendo] Splatoon 2's in-game friend screen opens this notification service and then
+            // [OpenPak] Splatoon 2's in-game friend screen opens this notification service and then
             // WAITS for a FriendListUpdate signal before it ever calls GetFriendList. The stock
             // emulator never fired that signal (NotificationEventHandler.SignalFriendListUpdate was a
-            // TODO), so S2's friend screen froze forever — no list, no back button. Signal it right
-            // as the game starts listening so it proceeds to query the (Nextendo) friend list.
+            // as the game starts listening so it proceeds to query the (OpenPak) friend list.
             // This runs on the Horizon IPC thread (the game called us), so Os.SignalSystemEvent has
-            // its thread context — a background Timer would NOT (NRE), so we hook GetEvent instead.
             // MK8 calls GetFriendList directly. Smash Ultimate calls it at launch (0x22b7d00) and again
             // whenever its notification queue gives a FriendListUpdate (0x22dc484): this signal is
             // what makes its second GetFriendList, 0.6 s after the first (Ryujinx log of 17/10).

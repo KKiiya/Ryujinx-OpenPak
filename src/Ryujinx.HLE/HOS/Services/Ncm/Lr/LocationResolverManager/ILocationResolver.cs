@@ -232,7 +232,7 @@ namespace Ryujinx.HLE.HOS.Services.Ncm.Lr.LocationResolverManager
                 ulong size = context.Request.RecvListBuff[0].Size;
 #pragma warning restore IDE0059
 
-                // [Nextendo] The path in the form a console gives it ("@SystemContent://registered/
+                // [OpenPak] The path in the form a console gives it ("@SystemContent://registered/
                 // <id>.nca"): homebrew cuts the mount name off by its length and opens the rest.
                 string guestPath = contentPath;
 

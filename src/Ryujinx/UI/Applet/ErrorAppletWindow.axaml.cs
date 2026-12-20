@@ -22,7 +22,7 @@ namespace Ryujinx.Ava.UI.Applet
             Message = message;
             DataContext = this;
             InitializeComponent();
-            SetNextendoWindowIcon();
+            SetOpenPakWindowIcon();
 
             int responseId = 0;
 
@@ -44,20 +44,18 @@ namespace Ryujinx.Ava.UI.Applet
         {
             DataContext = this;
             InitializeComponent();
-            SetNextendoWindowIcon();
+            SetOpenPakWindowIcon();
         }
 
-        private void SetNextendoWindowIcon()
+        private void SetOpenPakWindowIcon()
         {
-            // [Nextendo] Une icône manquante ne doit jamais empêcher d'afficher l'erreur du jeu.
             try
             {
-                using Stream iconStream = AssetLoader.Open(new Uri("resm:Ryujinx.Assets.UIImages.Logo_Nextendo_Window.png?assembly=Ryujinx"));
+                using Stream iconStream = AssetLoader.Open(new Uri("resm:Ryujinx.Assets.UIImages.Logo_OpenPak_Window.png?assembly=Ryujinx"));
                 Icon = new Bitmap(iconStream);
             }
             catch (Exception)
             {
-                // icône par défaut
             }
         }
 

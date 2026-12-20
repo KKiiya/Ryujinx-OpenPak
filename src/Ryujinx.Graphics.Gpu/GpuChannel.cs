@@ -73,6 +73,8 @@ namespace Ryujinx.Graphics.Gpu
 
             // Since the memory manager changed, make sure we will get pools from addresses of the new memory manager.
             TextureManager.ReloadPools();
+            BufferManager.InvalidateCaches();
+            BufferManager.Rebind();
             memoryManager.Physical.BufferCache.QueuePrune();
         }
 
@@ -84,6 +86,8 @@ namespace Ryujinx.Graphics.Gpu
         private void MemoryUnmappedHandler(object sender, UnmapEventArgs e)
         {
             TextureManager.ReloadPools();
+            BufferManager.InvalidateCaches();
+            BufferManager.Rebind();
 
             MemoryManager memoryManager = Volatile.Read(ref _memoryManager);
             memoryManager?.Physical.BufferCache.QueuePrune();

@@ -98,46 +98,10 @@
                     Text="{ext:Locale AboutDisclaimerMessage}"
                     TextAlignment="Center"
                     TextWrapping="Wrap" />
-                <TextBlock
-                    Name="AmiiboLabel"
-                    Width="200"
-                    HorizontalAlignment="Center"
-                    FontSize="10"
-                    LineHeight="12"
-                    PointerPressed="AmiiboLabel_OnPointerPressed"
-                    Text="{ext:Locale AboutAmiiboDisclaimerMessage}"
-                    TextAlignment="Center"
-                    TextWrapping="Wrap" />
                 <StackPanel
                     HorizontalAlignment="Center"
                     Orientation="Horizontal"
                     Spacing="10">
-                    <Button Name="GitRepoButton"
-                        MinWidth="30"
-                        MinHeight="30"
-                        MaxWidth="30"
-                        MaxHeight="30"
-                        Padding="8"
-                        Background="Transparent"
-                        Click="Button_OnClick"
-                        CornerRadius="15"
-                        Tag="https://src.ryujinx.app"
-                        ToolTip.Tip="{ext:Locale AboutForgejoUrlTooltipMessage}">
-                        <Image Source="{Binding ForgejoLogo}" />
-                    </Button>
-                    <Button
-                        MinWidth="30"
-                        MinHeight="30"
-                        MaxWidth="30"
-                        MaxHeight="30"
-                        Padding="8"
-                        Background="Transparent"
-                        Click="Button_OnClick"
-                        CornerRadius="15"
-                        Tag="https://discord.gg/PEuzjrFXUA"
-                        ToolTip.Tip="{ext:Locale AboutDiscordUrlTooltipMessage}">
-                        <Image Source="{Binding DiscordLogo}" />
-                    </Button>
                     <Button
                         MinWidth="30"
                         MinHeight="30"
@@ -147,9 +111,9 @@
                         Background="Transparent"
                         Click="Button_OnClick"
                         CornerRadius="15"
-                        Tag="https://nextendo.network"
-                        ToolTip.Tip="{ext:Locale Dialog_Nextendo_AboutNextendoUrlTooltipMessage}">
-                        <Image Source="resm:Ryujinx.Assets.UIImages.Logo_NextendoNetwork.png?assembly=Ryujinx" />
+                        Tag="https://openpak.org"
+                        ToolTip.Tip="{ext:Locale Dialog_OpenPak_AboutOpenPakUrlTooltipMessage}">
+                        <Image Source="resm:Ryujinx.Assets.UIImages.Logo_OpenPak_About.png?assembly=Ryujinx" />
                     </Button>
                 </StackPanel>
             </StackPanel>
@@ -161,73 +125,29 @@
             VerticalAlignment="Stretch"
             BorderBrush="{DynamicResource ThemeControlBorderColor}"
             BorderThickness="1,0,0,0" />
-        <Grid
+        <StackPanel
             Grid.Column="2"
             HorizontalAlignment="Stretch"
-            VerticalAlignment="Stretch" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+            VerticalAlignment="Stretch"
+            Spacing="8">
             <StackPanel
-                Grid.Row="0"
-                Spacing="2">
+                Orientation="Horizontal"
+                Spacing="8">
+                <Image
+                    Height="32"
+                    Width="32"
+                    VerticalAlignment="Center"
+                    Source="resm:Ryujinx.Assets.UIImages.Logo_OpenPak_About.png?assembly=Ryujinx" />
                 <TextBlock
                     Classes="h1"
                     FontWeight="Bold"
-                    Text="{ext:Locale AboutRyujinxAboutTitle}" />
-                <TextBlock
-                    Text="{ext:Locale AboutRyujinxAboutContent}"
-                    TextWrapping="Wrap" />
+                    VerticalAlignment="Center"
+                    Text="OpenPak" />
             </StackPanel>
-            <Separator Grid.Row="1" Margin="0,20" />
-            <StackPanel
-                Grid.Row="2"
-                Spacing="2">
-                <TextBlock
-                    Classes="h1"
-                    FontWeight="Bold"
-                    Text="{ext:Locale AboutRyujinxMaintainersTitle}" />
-                <TextBlock
-                    Margin="0, 0, 0, 5"
-                    TextWrapping="Wrap"
-                    Text="{Binding Developers}"/>
-                <TextBlock
-                    Classes="h1"
-                    FontWeight="Bold"
-                    Text="{ext:Locale AboutRyujinxFormerMaintainersTitle}" />
-                <TextBlock
-                    FontSize="11"
-                    Text="{Binding FormerDevelopers}"
-                    TextWrapping="Wrap" />
-            </StackPanel>
-            <Separator Grid.Row="3" Margin="0,20" />
-            <StackPanel
-                Grid.Row="4"
-                Spacing="2">
-                <StackPanel
-                    Orientation="Horizontal"
-                    Spacing="8">
-                    <Image
-                        Height="32"
-                        Width="32"
-                        VerticalAlignment="Center"
-                        Source="resm:Ryujinx.Assets.UIImages.Logo_NextendoNetwork.png?assembly=Ryujinx" />
-                    <TextBlock
-                        Classes="h1"
-                        FontWeight="Bold"
-                        VerticalAlignment="Center"
-                        Text="Nextendo Network" />
-                </StackPanel>
-                <TextBlock
-                    Margin="0, 4, 0, 5"
-                    Text="{ext:Locale Dialog_Nextendo_AboutNextendoContent}"
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Classes="h1"
-                    FontWeight="Bold"
-                    Text="{ext:Locale Dialog_Nextendo_AboutNextendoTeamTitle}" />
-                <TextBlock
-                    FontSize="11"
-                    Text="{ext:Locale Dialog_Nextendo_AboutNextendoTeamList}"
-                    TextWrapping="Wrap" />
-            </StackPanel>
-        </Grid>
+            <TextBlock
+                Margin="0, 4, 0, 5"
+                Text="{ext:Locale Dialog_OpenPak_AboutOpenPakContent}"
+                TextWrapping="Wrap" />
+        </StackPanel>
     </Grid>
 </UserControl>

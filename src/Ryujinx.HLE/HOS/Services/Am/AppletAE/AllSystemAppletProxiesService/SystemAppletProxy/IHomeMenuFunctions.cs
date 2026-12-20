@@ -8,7 +8,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
 {
     class IHomeMenuFunctions : IpcService
     {
-        // [Nextendo, HOME Menu work]
+        // [OpenPak, HOME Menu work]
         [CommandCmif(11)]
         // LockForeground()
         public ResultCode LockForeground(ServiceCtx context)
@@ -104,7 +104,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
         // IsRebootEnabled() -> bool
         public ResultCode IsRebootEnabled(ServiceCtx context)
         {
-            // [Nextendo, HOME Menu work] Without it the HOME Menu turns the console off where it
+            // [OpenPak, HOME Menu work] Without it the HOME Menu turns the console off where it
             // means to restart it (after a change of language).
             context.ResponseData.Write(true);
 

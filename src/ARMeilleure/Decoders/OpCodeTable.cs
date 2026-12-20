@@ -902,7 +902,6 @@ namespace ARMeilleure.Decoders
             SetAsimd("111100110x01xxx0xxx01100x1x0xxx0", InstName.Sha256h2_V,  InstEmit32.Sha256h2_V,   OpCode32SimdReg.Create,         OpCode32SimdReg.CreateT32);
             SetAsimd("111100111x111010xxx0001111x0xxx0", InstName.Sha256su0_V, InstEmit32.Sha256su0_V,  OpCode32Simd.Create,            OpCode32Simd.CreateT32);
             SetAsimd("111100110x10xxx0xxx01100x1x0xxx0", InstName.Sha256su1_V, InstEmit32.Sha256su1_V,  OpCode32SimdReg.Create,         OpCode32SimdReg.CreateT32);
-            // [Nextendo] SHA1 crypto extension in AArch32 (was A64-only) — needed by 32-bit titles
             // like CTGP-DX that use the hardware SHA1 path. 0xF274EC6C = SHA1SU0.32 was "undefined".
             SetAsimd("111100100x00xxx0xxx01100x1x0xxx0", InstName.Sha1c_V,     InstEmit32.Sha1c_V,      OpCode32SimdReg.Create,         OpCode32SimdReg.CreateT32);
             SetAsimd("111100100x01xxx0xxx01100x1x0xxx0", InstName.Sha1p_V,     InstEmit32.Sha1p_V,      OpCode32SimdReg.Create,         OpCode32SimdReg.CreateT32);

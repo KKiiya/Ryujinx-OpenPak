@@ -6,7 +6,7 @@ using SDL;
 namespace Ryujinx.Input.SDL3
 {
     /// <summary>
-    /// [Nextendo, HOME Menu work] The colours of a Joy-Con, as it keeps them in its memory (body
+    /// [OpenPak, HOME Menu work] The colours of a Joy-Con, as it keeps them in its memory (body
     /// at 0x6050, buttons at 0x6053): read once when it connects, for the console's "Joy-Con
     /// attached" effect to be in its colour.
     /// </summary>

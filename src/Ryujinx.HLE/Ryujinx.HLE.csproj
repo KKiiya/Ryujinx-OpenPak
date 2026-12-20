@@ -65,10 +65,10 @@
     <EmbeddedResource Include="HOS\Applets\SoftwareKeyboard\Resources\Icon_BtnB.png" />
     <EmbeddedResource Include="HOS\Applets\SoftwareKeyboard\Resources\Icon_KeyF6.png" />
     <EmbeddedResource Include="HOS\Services\Account\Acc\DefaultUserImage.jpg" />
-    <EmbeddedResource Include="HOS\NextendoAssets\EntIcoLHUB.bc4" />
-    <EmbeddedResource Include="HOS\NextendoAssets\ControllerIcon_*.bc4" />
-    <EmbeddedResource Include="HOS\NextendoAssets\ControllerPage_*.bin" />
-    <EmbeddedResource Include="HOS\NextendoAssets\RdtIcoLR_00.bc4" />
+    <EmbeddedResource Include="HOS\OpenPakAssets\EntIcoLHUB.bc4" />
+    <EmbeddedResource Include="HOS\OpenPakAssets\ControllerIcon_*.bc4" />
+    <EmbeddedResource Include="HOS\OpenPakAssets\ControllerPage_*.bin" />
+    <EmbeddedResource Include="HOS\OpenPakAssets\RdtIcoLR_00.bc4" />
     <EmbeddedResource Include="HOS\Themes\Qlaunch\theme_page.bin" />
     <EmbeddedResource Include="HOS\Themes\Qlaunch\theme_page.patches" />
     <EmbeddedResource Include="HOS\Services\Account\Acc\GuestUserImage.jpg" />

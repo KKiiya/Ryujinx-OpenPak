@@ -70,7 +70,7 @@ namespace Ryujinx.HLE.HOS
                 Applet = applet;
 
                 // Another screen: what was looked at inside the previous one no longer holds.
-                Ryujinx.Common.Configuration.NextendoActivity.Set("");
+                Ryujinx.Common.Configuration.OpenPakActivity.Set("");
 
                 try
                 {

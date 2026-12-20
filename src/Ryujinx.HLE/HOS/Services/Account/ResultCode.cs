@@ -16,9 +16,13 @@ namespace Ryujinx.HLE.HOS.Services.Account
         Unknown41 = (41 << ErrorCodeShift) | ModuleId,
         InternetRequestDenied = (59 << ErrorCodeShift) | ModuleId,
         UserNotFound = (100 << ErrorCodeShift) | ModuleId,
+        NintendoAccountAlreadyLinked = (140 << ErrorCodeShift) | ModuleId,
+        NetworkServiceAccountUnavailable = (200 << ErrorCodeShift) | ModuleId,
+        NintendoAccountIdUnavailable = (220 << ErrorCodeShift) | ModuleId,
         NullObject = (302 << ErrorCodeShift) | ModuleId,
         Unknown341 = (341 << ErrorCodeShift) | ModuleId,
         MissingNetworkServiceLicenseKind = (400 << ErrorCodeShift) | ModuleId,
+        NintendoAccountUserResourceCacheNotFound = (400 << ErrorCodeShift) | ModuleId,
         InvalidIdTokenCacheBufferSize = (451 << ErrorCodeShift) | ModuleId,
     }
 }

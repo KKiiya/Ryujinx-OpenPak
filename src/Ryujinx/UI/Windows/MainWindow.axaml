@@ -40,7 +40,7 @@
         <KeyBinding Gesture="F9" Command="{Binding ToggleDockMode}" />
         <KeyBinding Gesture="Escape" Command="{Binding ExitCurrentState}" />
         <KeyBinding Gesture="Ctrl+A" Command="{Binding OpenAmiiboWindow}" />
-        <KeyBinding Gesture="Ctrl+F" Command="{Binding OpenNextendoProfile}" />
+        <KeyBinding Gesture="Ctrl+F" Command="{Binding OpenOpenPakProfile}" />
         <KeyBinding Gesture="Ctrl+B" Command="{Binding ScanAmiiboFromBin}" />
         <KeyBinding Gesture="Ctrl+R" Command="{Binding RestartEmulation}" />
         <KeyBinding Gesture="Ctrl+Shift+R" Command="{Binding ReloadRenderDocApi}" />
@@ -206,19 +206,19 @@
                 Name="StatusBarView"
                 Grid.Row="2" />
         </Grid>
-        <!-- [Nextendo] In-window overlay: keeping it in the main top-level avoids focus-loss
+        <!-- [OpenPak] In-window overlay: keeping it in the main top-level avoids focus-loss
              actions and lets the emulation continue behind the dashboard. -->
         <Border
-            Name="NextendoDashboardOverlay"
+            Name="OpenPakDashboardOverlay"
             Grid.Row="0"
             IsVisible="False"
-            SizeChanged="NextendoDashboardOverlay_SizeChanged"
+            SizeChanged="OpenPakDashboardOverlay_SizeChanged"
             Background="#B8000000"
             HorizontalAlignment="Stretch"
             VerticalAlignment="Stretch"
             ZIndex="2000">
             <Border
-                Name="NextendoDashboardFrame"
+                Name="OpenPakDashboardFrame"
                 Margin="24"
                 MinWidth="700"
                 MinHeight="400"
@@ -232,19 +232,19 @@
                 CornerRadius="14"
                 BoxShadow="0 12 40 0 #80000000">
                 <Grid ClipToBounds="True">
-                    <ContentControl Name="NextendoDashboardContent" />
+                    <ContentControl Name="OpenPakDashboardContent" />
                     <Border Width="16" Height="16" Background="Transparent" HorizontalAlignment="Left" VerticalAlignment="Top" Tag="TopLeft"
-                            PointerPressed="NextendoDashboardResize_PointerPressed"
-                            PointerMoved="NextendoDashboardResize_PointerMoved" PointerReleased="NextendoDashboardResize_PointerReleased" />
+                            PointerPressed="OpenPakDashboardResize_PointerPressed"
+                            PointerMoved="OpenPakDashboardResize_PointerMoved" PointerReleased="OpenPakDashboardResize_PointerReleased" />
                     <Border Width="16" Height="16" Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Top" Tag="TopRight"
-                            PointerPressed="NextendoDashboardResize_PointerPressed"
-                            PointerMoved="NextendoDashboardResize_PointerMoved" PointerReleased="NextendoDashboardResize_PointerReleased" />
+                            PointerPressed="OpenPakDashboardResize_PointerPressed"
+                            PointerMoved="OpenPakDashboardResize_PointerMoved" PointerReleased="OpenPakDashboardResize_PointerReleased" />
                     <Border Width="16" Height="16" Background="Transparent" HorizontalAlignment="Left" VerticalAlignment="Bottom" Tag="BottomLeft"
-                            PointerPressed="NextendoDashboardResize_PointerPressed"
-                            PointerMoved="NextendoDashboardResize_PointerMoved" PointerReleased="NextendoDashboardResize_PointerReleased" />
+                            PointerPressed="OpenPakDashboardResize_PointerPressed"
+                            PointerMoved="OpenPakDashboardResize_PointerMoved" PointerReleased="OpenPakDashboardResize_PointerReleased" />
                     <Border Width="16" Height="16" Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Bottom" Tag="BottomRight"
-                            PointerPressed="NextendoDashboardResize_PointerPressed"
-                            PointerMoved="NextendoDashboardResize_PointerMoved" PointerReleased="NextendoDashboardResize_PointerReleased" />
+                            PointerPressed="OpenPakDashboardResize_PointerPressed"
+                            PointerMoved="OpenPakDashboardResize_PointerMoved" PointerReleased="OpenPakDashboardResize_PointerReleased" />
                 </Grid>
             </Border>
         </Border>

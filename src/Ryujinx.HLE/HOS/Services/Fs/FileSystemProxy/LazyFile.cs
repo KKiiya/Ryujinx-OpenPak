@@ -28,7 +28,7 @@ namespace Ryujinx.HLE.HOS.Services.Fs.FileSystemProxy
             }
         }
 
-        // [Nextendo, HOME Menu work] A mod file is read whole into memory, and its handle closed:
+        // [OpenPak, HOME Menu work] A mod file is read whole into memory, and its handle closed:
         // kept open, the file could not be removed while the program runs (NXThemes Installer
         // failed to uninstall the theme of the running HOME Menu: "cannot remove: I/O error").
         private byte[] _content;

@@ -4,7 +4,7 @@
         x:Class="Ryujinx.Ava.Shell.ShellWindow"
         x:CompileBindings="False"
         Width="1320" Height="820" MinWidth="1024" MinHeight="640"
-        Title="Nextendo"
+        Title="OpenPak"
         Background="{DynamicResource HarborCanvas}"
         FontFamily="{DynamicResource HarborFontSans}"
         ExtendClientAreaToDecorationsHint="True"
@@ -158,7 +158,7 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource HarborCanvas}" />
                     </Border>
-                    <TextBlock Classes="exp" Text="Nextendo" VerticalAlignment="Center"
+                    <TextBlock Classes="exp" Text="OpenPak" VerticalAlignment="Center"
                                FontFamily="{DynamicResource HarborFontDisplay}"
                                FontSize="24" FontWeight="Medium"
                                Foreground="{DynamicResource HarborInk}" />
@@ -168,16 +168,16 @@
                     <Button Classes="railbtn" Click="OnToggleCollapse">
                         <StackPanel Orientation="Horizontal" Spacing="14">
                             <i:Icon x:Name="CollapseIcon" Value="fa-solid fa-angles-left" FontSize="15" />
-                            <TextBlock Classes="exp" Text="Réduire" VerticalAlignment="Center" />
+                            <TextBlock Classes="exp" Text="Collapse" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Border Height="1" Background="{DynamicResource HarborEdgeSoft}" Margin="6,6,6,8" />
                     <StackPanel Orientation="Horizontal" Spacing="11" Margin="6,0,0,0">
                         <Ellipse Width="38" Height="38" Fill="{DynamicResource HarborRaised}" />
                         <StackPanel Classes="exp" VerticalAlignment="Center" Spacing="2">
-                            <TextBlock Text="Joueur" FontSize="14" FontWeight="SemiBold"
+                            <TextBlock Text="Player" FontSize="14" FontWeight="SemiBold"
                                        Foreground="{DynamicResource HarborInk}" />
-                            <TextBlock Text="Connecté à Nextendo" FontSize="11.5"
+                            <TextBlock Text="Connected to OpenPak" FontSize="11.5"
                                        Foreground="{DynamicResource HarborInkSubtle}" />
                         </StackPanel>
                     </StackPanel>
@@ -187,25 +187,25 @@
                     <Button Classes="nav active">
                         <StackPanel Orientation="Horizontal" Spacing="16">
                             <i:Icon Value="fa-solid fa-house" FontSize="19" />
-                            <TextBlock Classes="exp" Text="Accueil" VerticalAlignment="Center" />
+                            <TextBlock Classes="exp" Text="Home" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button Classes="nav">
                         <StackPanel Orientation="Horizontal" Spacing="16">
                             <i:Icon Value="fa-solid fa-gamepad" FontSize="19" />
-                            <TextBlock Classes="exp" Text="Bibliothèque" VerticalAlignment="Center" />
+                            <TextBlock Classes="exp" Text="Library" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button Classes="nav">
                         <StackPanel Orientation="Horizontal" Spacing="16">
                             <i:Icon Value="fa-solid fa-globe" FontSize="19" />
-                            <TextBlock Classes="exp" Text="En ligne" VerticalAlignment="Center" />
+                            <TextBlock Classes="exp" Text="Online" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button Classes="nav">
                         <StackPanel Orientation="Horizontal" Spacing="16">
                             <i:Icon Value="fa-solid fa-users" FontSize="19" />
-                            <TextBlock Classes="exp" Text="Amis" VerticalAlignment="Center" />
+                            <TextBlock Classes="exp" Text="Friends" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button Classes="nav">
@@ -217,7 +217,7 @@
                     <Button Classes="nav">
                         <StackPanel Orientation="Horizontal" Spacing="16">
                             <i:Icon Value="fa-solid fa-gear" FontSize="19" />
-                            <TextBlock Classes="exp" Text="Réglages" VerticalAlignment="Center" />
+                            <TextBlock Classes="exp" Text="Settings" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -236,7 +236,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto">
                         <i:Icon Grid.Column="0" Value="fa-solid fa-magnifying-glass" FontSize="14"
                                 VerticalAlignment="Center" Foreground="{DynamicResource HarborInkSubtle}" />
-                        <TextBlock Grid.Column="1" Text="Rechercher un jeu…" Margin="12,0,0,0"
+                        <TextBlock Grid.Column="1" Text="Search for a game." Margin="12,0,0,0"
                                    VerticalAlignment="Center" FontSize="14"
                                    Foreground="{DynamicResource HarborInkSubtle}" />
                         <Border Grid.Column="2" CornerRadius="6" Padding="7,2" VerticalAlignment="Center"
@@ -292,7 +292,7 @@
                                     <StackPanel Orientation="Horizontal" Spacing="7">
                                         <i:Icon Value="fa-solid fa-arrow-trend-up" FontSize="11"
                                                 VerticalAlignment="Center" Foreground="{DynamicResource HarborAccent}" />
-                                        <TextBlock Text="Tendance · le plus joué" FontSize="12"
+                                        <TextBlock Text="Trending - most played" FontSize="12"
                                                    VerticalAlignment="Center" Foreground="{DynamicResource HarborInk}" />
                                     </StackPanel>
                                 </Border>
@@ -314,13 +314,13 @@
                                     <Button Classes="pill-primary">
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <i:Icon Value="fa-solid fa-play" FontSize="13" VerticalAlignment="Center" />
-                                            <TextBlock Text="Jouer" VerticalAlignment="Center" />
+                                            <TextBlock Text="Play" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                     <Button Classes="pill-outline">
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <i:Icon Value="fa-solid fa-layer-group" FontSize="13" VerticalAlignment="Center" />
-                                            <TextBlock Text="Ma bibliothèque" VerticalAlignment="Center" />
+                                            <TextBlock Text="My Library" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
@@ -330,7 +330,7 @@
 
                     <!-- ===== RAIL: Reprendre ===== -->
                     <StackPanel>
-                        <TextBlock Classes="section" Text="Reprendre" />
+                            <TextBlock Classes="section" Text="Continue" />
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                             <ItemsControl ItemsSource="{Binding Recents}">
                                 <ItemsControl.ItemsPanel>
@@ -366,9 +366,9 @@
                         </ScrollViewer>
                     </StackPanel>
 
-                    <!-- ===== RAIL: Ma bibliothèque ===== -->
+                    
                     <StackPanel>
-                        <TextBlock Classes="section" Text="Ma bibliothèque" />
+                        <TextBlock Classes="section" Text="My Library" />
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                             <ItemsControl ItemsSource="{Binding Library}">
                                 <ItemsControl.ItemsPanel>

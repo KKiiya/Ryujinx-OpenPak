@@ -3,12 +3,11 @@ using System.Text;
 
 namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
 {
-    // [Nextendo] Splices a Server Name Indication (SNI) extension into a TLS
+    // [OpenPak] Splices a Server Name Indication (SNI) extension into a TLS
     // ClientHello that lacks one. Some games' bundled TLS client opens its connection by IP
     // WITHOUT an SNI under emulation, so our reverse-proxy (which routes by
     // SNI) can't reach the right backend and drops the connection. We recover the original
     // hostname (from the DNS redirect) and inject it so the connection routes cleanly via TLS
-    // passthrough — exactly like a real Switch.
     static class TlsSniInjector
     {
         public static bool TryInject(ReadOnlySpan<byte> input, string hostName, out byte[] output)
@@ -24,7 +23,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
             int recordLen = (input[3] << 8) | input[4];
             if (5 + recordLen > input.Length)
             {
-                return false; // ClientHello spans more than this buffer — don't touch it
+                return false;
             }
 
             // Handshake header: msg_type=0x01 (ClientHello), length(3).

@@ -125,6 +125,7 @@ namespace Ryujinx.Ava.Systems
         private readonly bool _isFirmwareTitle;
 
         private readonly Lock _lockObject = new();
+        private ulong _olscTitleId;
 
         public event EventHandler AppExit;
         public event EventHandler<StatusUpdatedEventArgs> StatusUpdatedEvent;
@@ -445,17 +446,17 @@ namespace Ryujinx.Ava.Systems
 
                         Logger.Notice.Print(LogClass.Application, $"Screenshot saved to '{path}'.", "Screenshot");
 
-                        // [Nextendo] Told with a small copy of the picture.
+                        // [OpenPak] Told with a small copy of the picture.
                         try
                         {
                             using SKBitmap small = bitmapToSave.Resize(new SKImageInfo(256, 144), SKFilterQuality.Medium);
                             using SKData png = small.Encode(SKEncodedImageFormat.Png, 90);
 
-                            Ryujinx.Ava.Common.NextendoEventNotifications.ScreenshotSaved(png.ToArray());
+                            Ryujinx.Ava.Common.OpenPakEventNotifications.ScreenshotSaved(png.ToArray());
                         }
                         catch (Exception ex)
                         {
-                            Logger.Warning?.Print(LogClass.Application, $"[Nextendo] screenshot notification: {ex.Message}");
+                            Logger.Warning?.Print(LogClass.Application, $"[OpenPak] screenshot notification: {ex.Message}");
                         }
                     }
                 });
@@ -494,7 +495,7 @@ namespace Ryujinx.Ava.Systems
 
             TouchScreenManager.Initialize(Device);
 
-            // [Nextendo, HOME Menu work] A mapping changed in the HOME Menu is the input setting of
+            // [OpenPak, HOME Menu work] A mapping changed in the HOME Menu is the input setting of
             // the emulator: kept in its configuration file.
             NpadManager.ButtonConfigChanged -= SaveInputConfiguration;
             NpadManager.ButtonConfigChanged += SaveInputConfiguration;
@@ -664,6 +665,11 @@ namespace Ryujinx.Ava.Systems
 
             NpadManager.Dispose();
             TouchScreenManager.Dispose();
+            if (_olscTitleId != 0 && Device != null)
+            {
+                Ryujinx.HLE.HOS.Services.Olsc.OlscHost.OnApplicationExited(Device, _olscTitleId);
+                _olscTitleId = 0;
+            }
             Device.Dispose();
             
             // NOTE: The render loop is allowed to stay alive until the renderer itself is disposed, as it may handle resource dispose.
@@ -765,6 +771,7 @@ namespace Ryujinx.Ava.Systems
         public async Task LoadGuestApplication(CancellationTokenSource cts, BlitStruct<ApplicationControlProperty>? customNacpData = null)
         {
             DiscordIntegrationModule.GuestAppStartedAt = Timestamps.Now;
+            Ryujinx.OpenPak.OpenPakSession.BeginApplication();
 
             InitEmulatedSwitch();
             MainWindow.UpdateGraphicsConfig();
@@ -832,6 +839,12 @@ namespace Ryujinx.Ava.Systems
             }
 
             Logger.Notice.Print(LogClass.Application, $"Using Firmware Version: {firmwareVersion?.VersionString}");
+
+            if (!_isFirmwareTitle && ApplicationId >= 0x0100000000010000)
+            {
+                await Task.Run(() =>
+                    Ryujinx.HLE.HOS.Services.Olsc.OlscHost.RestoreBeforeLaunch(Device, ApplicationId));
+            }
 
             if (_isFirmwareTitle)
             {
@@ -968,6 +981,13 @@ namespace Ryujinx.Ava.Systems
                 throw new OperationCanceledException(cts.Token);
             }
 
+            ulong olscTitleId = Device.Processes.ActiveApplication?.ProgramId ?? ApplicationId;
+            if (olscTitleId >= 0x0100000000010000)
+            {
+                _olscTitleId = olscTitleId;
+                Ryujinx.HLE.HOS.Services.Olsc.OlscHost.OnApplicationStarted(Device, olscTitleId);
+            }
+
             ApplicationLibrary.LoadAndSaveMetaData(Device.Processes.ActiveApplication.ProgramIdText,
                 appMetadata => appMetadata.UpdatePreGame()
             );
@@ -981,7 +1001,7 @@ namespace Ryujinx.Ava.Systems
             }
         }
 
-        // [Nextendo, HOME Menu work] Sleep mode: the emulation paused, the screen dark; a button
+        // [OpenPak, HOME Menu work] Sleep mode: the emulation paused, the screen dark; a button
         // wakes it.
         private volatile bool _sleeping;
         private bool _wakeArmed;
@@ -993,7 +1013,7 @@ namespace Ryujinx.Ava.Systems
                 return;
             }
 
-            Logger.Info?.Print(LogClass.Emulation, "[Nextendo] sleep mode");
+            Logger.Info?.Print(LogClass.Emulation, "[OpenPak] sleep mode");
 
             _wakeArmed = false;
             _sleeping = true;
@@ -1007,7 +1027,7 @@ namespace Ryujinx.Ava.Systems
         {
             _sleeping = false;
 
-            Logger.Info?.Print(LogClass.Emulation, "[Nextendo] woken up");
+            Logger.Info?.Print(LogClass.Emulation, "[OpenPak] woken up");
 
             // The HOME Menu cannot come back from its own sleep without the console's power
             // services: the emulator starts again, on the lock screen, as a console waking up.
@@ -1063,7 +1083,7 @@ namespace Ryujinx.Ava.Systems
                 _ => new OpenGLRenderer()
             };
 
-            // [Nextendo] The controller of player 1: its symbols in the HOME Menu (PlayStation,
+            // [OpenPak] The controller of player 1: its symbols in the HOME Menu (PlayStation,
             // Xbox).
             Ryujinx.HLE.HOS.Services.Sdb.Pl.ControllerButtonFont.Style =
                 ConfigurationState.Instance.Hid.InputConfig.Value?.Find(c => c?.PlayerIndex == Ryujinx.Common.Configuration.Hid.PlayerIndex.Player1) is { Backend: Ryujinx.Common.Configuration.Hid.InputBackendType.GamepadSDL3 } first
@@ -1223,7 +1243,11 @@ namespace Ryujinx.Ava.Systems
 
                         _chrono.Restart();
 
-                        if (Device.WaitFifo())
+                        long waitFifoStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        bool hasCommands = Device.WaitFifo();
+                        Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordWaitTiming(2, System.Diagnostics.Stopwatch.GetTimestamp() - waitFifoStart);
+
+                        if (hasCommands)
                         {
                             Device.Statistics.RecordFifoStart();
                             Device.ProcessFrame();
@@ -1238,7 +1262,7 @@ namespace Ryujinx.Ava.Systems
                                 _viewModel.SwitchToRenderer(false);
                                 InitStatus();
 
-                                // [Nextendo] The window hidden while the HOME Menu loaded shows
+                                // [OpenPak] The window hidden while the HOME Menu loaded shows
                                 // with the first frame, not with the loading screen.
                                 _viewModel.Window?.RevealAfterBackgroundLoad();
                             }
@@ -1390,7 +1414,6 @@ namespace Ryujinx.Ava.Systems
                 return false;
             }
 
-            // [Nextendo] The guest's foreground process has ended on its own — e.g. the Mii
             // editor applet when the player closes it with B, or a game that quits to home.
             // Without this, the host loop keeps spinning on a 0 FPS "home" screen forever;
             // ending the frame loop makes Start() unwind into DisposeContext -> AppExit, and
@@ -1398,7 +1421,7 @@ namespace Ryujinx.Ava.Systems
             if (Device.Processes.ActiveApplication is null)
             {
                 Logger.Info?.Print(LogClass.Application,
-                    "[Nextendo] guest main process exited; stopping emulation");
+                    "[OpenPak] guest main process exited; stopping emulation");
 
                 _isActive = false;
 
@@ -1412,7 +1435,6 @@ namespace Ryujinx.Ava.Systems
 
             NpadManager.Update(ConfigurationState.Instance.Graphics.AspectRatio.Value.ToFloat());
 
-            // [Nextendo, HOME Menu work] Asleep: a button pressed (after the one that chose sleep
             // is let go) wakes the console.
             if (_sleeping)
             {
@@ -1474,7 +1496,7 @@ namespace Ryujinx.Ava.Systems
                         Device.ToggleTurbo();
                     }
 
-                    // [Nextendo, HOME Menu work] The console's HOME and Capture buttons of a keyboard
+                    // [OpenPak, HOME Menu work] The console's HOME and Capture buttons of a keyboard
                     // configuration (input settings), in a HOME Menu session.
                     if (Ryujinx.HLE.HOS.HomeMenuStatus.Running &&
                         NpadManager?.GetPlayerInputConfigByIndex(0) is Ryujinx.Common.Configuration.Hid.Keyboard.StandardKeyboardInputConfig keys)

@@ -16,41 +16,19 @@ namespace Ryujinx.Horizon.Bcat.Ipc
         // on macOS the .app bundle (AppContext.BaseDirectory) is read-only, so the download that
         // populates it failed there; same under Program Files on Windows.
         //
-        // [Nextendo] The legacy next-to-exe fallback was REMOVED: shipping a static seed there let a
+        // [OpenPak] The legacy next-to-exe fallback was REMOVED: shipping a static seed there let a
         // STALE copy be served whenever the writable one was absent, and users copied that stale
-        // folder to other emulators (wrong Splatoon 2 rotation). The on-launch sync (NextendoByamlSync)
+        // folder to other emulators (wrong Splatoon 2 rotation). The on-launch sync (OpenPakByamlSync)
         // keeps this single writable location current from the server, so it is the only source read.
         public static string Root => System.IO.Path.Combine(AppDataManager.BaseDirPath, "bcat-seed");
 
-        public static string RootForTitle(ulong titleId) => titleId switch
-        {
-            0x0100C2500FC20000 => System.IO.Path.Combine(Root, "0100c2500fc20000"),
-            0x01008F6008C5E000 => System.IO.Path.Combine(Root, "01008f6008c5e000"),
-            0x0100A3D008C5C000 => System.IO.Path.Combine(Root, "0100a3d008c5c000"),
-            0x0100F43008C44000 => System.IO.Path.Combine(Root, "0100f43008c44000"),
-            0x0100D2F00D5C0000 => System.IO.Path.Combine(Root, "0100d2f00d5c0000"),
-            0x0100ABF008968000 => System.IO.Path.Combine(Root, "0100abf008968000"),
-            0x01008DB008C2C000 => System.IO.Path.Combine(Root, "01008db008c2c000"),
-            // [Nextendo] Super Smash Bros. Ultimate : le bandeau du menu principal (dossier
-            // line_news) vient de son cache de livraison. Dossier a lui, sinon il verrait les
-            // dossiers de Splatoon 2 poses a la racine commune.
-            0x01006A800016E000 => System.IO.Path.Combine(Root, "01006a800016e000"),
-            _ => Root,
-        };
+        public static string RootForTitle(ulong titleId) => System.IO.Path.Combine(Root, titleId.ToString("x16"));
 
         public static bool IsTitleRoot(string name) =>
-            name.Equals("0100c2500fc20000", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("01008f6008c5e000", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("0100a3d008c5c000", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("0100f43008c44000", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("0100d2f00d5c0000", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("0100abf008968000", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("01008db008c2c000", StringComparison.OrdinalIgnoreCase) ||
-            name.Equals("01006a800016e000", StringComparison.OrdinalIgnoreCase);
+            name.Length == 16 && ulong.TryParse(name, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out ulong id) &&
+            id >= 0x0100000000000000UL;
 
-        public static bool PreferServerSeed(string root) =>
-            root == System.IO.Path.Combine(Root, Ryujinx.Common.NextendoSplatoon3Bcat.TitleId) &&
-            Ryujinx.Common.NextendoSplatoon3Bcat.IsInstalled(root);
+        public static bool PreferServerSeed(string root) => System.IO.Directory.Exists(root);
 
         public static string DirPath(string dir) => System.IO.Path.Combine(Root, dir);
 

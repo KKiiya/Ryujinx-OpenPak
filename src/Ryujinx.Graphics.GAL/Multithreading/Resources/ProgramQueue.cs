@@ -85,6 +85,23 @@ namespace Ryujinx.Graphics.GAL.Multithreading.Resources
         }
 
         /// <summary>
+        /// Advances the program compilation queue and reports whether the given program is ready.
+        /// Does not wait for background compilation to finish.
+        /// </summary>
+        /// <param name="program">The program to check</param>
+        public bool TryWaitForProgram(ThreadedProgram program)
+        {
+            if (program.Compiled)
+            {
+                return true;
+            }
+
+            ProcessQueue();
+
+            return program.Compiled;
+        }
+
+        /// <summary>
         /// Process the queue until the given program has finished compiling.
         /// This will begin compilation of other programs on the queue as well.
         /// </summary>

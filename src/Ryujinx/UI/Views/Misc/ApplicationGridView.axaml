@@ -102,11 +102,11 @@
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="5,1"
-                            IsVisible="{Binding IsNextendoCompatible}">
+                            IsVisible="{Binding IsOpenPakCompatible}">
                             <ToolTip.Tip>
-                                <TextBlock Text="{Binding NextendoTooltip}" />
+                                <TextBlock Text="{Binding OpenPakTooltip}" />
                             </ToolTip.Tip>
-                            <TextBlock Text="Nextendo" FontSize="10" Foreground="#3EE8C8" />
+                            <TextBlock Text="OpenPak" FontSize="10" Foreground="#3EE8C8" />
                         </Border>
                         <!-- Additional catalog display; existing built-in badges stay unchanged. -->
                         <Border
@@ -122,9 +122,9 @@
                             <ToolTip.Tip>
                                 <TextBlock Text="{Binding ServiceTooltip}" />
                             </ToolTip.Tip>
-                            <TextBlock Text="Nextendo" FontSize="10" Foreground="#3EE8C8" />
+                            <TextBlock Text="OpenPak" FontSize="10" Foreground="#3EE8C8" />
                         </Border>
-                        <!-- [Nextendo] Live player count, top-left; hidden at zero. -->
+                        <!-- [OpenPak] Live player count, top-left; hidden at zero. -->
                         <Border
                             Margin="4,4,0,0"
                             HorizontalAlignment="Left"
@@ -134,13 +134,13 @@
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="5,1"
-                            IsVisible="{Binding IsNextendoCompatible}">
+                            IsVisible="{Binding IsOpenPakCompatible}">
                             <ToolTip.Tip>
-                                <TextBlock Text="{Binding NextendoPlayersText}" />
+                                <TextBlock Text="{Binding OpenPakPlayersText}" />
                             </ToolTip.Tip>
                             <StackPanel Orientation="Horizontal" Spacing="3">
                                 <Ellipse Width="5" Height="5" Fill="#33E86B" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding NextendoPlayersOnline}" FontSize="10" FontWeight="SemiBold" Foreground="#33E86B" />
+                                <TextBlock Text="{Binding OpenPakPlayersOnline}" FontSize="10" FontWeight="SemiBold" Foreground="#33E86B" />
                             </StackPanel>
                         </Border>
                         <!-- Additional catalog display; existing built-in badges stay unchanged. -->
@@ -162,7 +162,7 @@
                                 <TextBlock Text="{Binding ServicePlayersOnline}" FontSize="10" FontWeight="SemiBold" Foreground="#33E86B" />
                             </StackPanel>
                         </Border>
-                        <!-- [Nextendo] Friends playing THIS game — round overlapping avatars, bottom-right. -->
+                        
                         <ItemsControl
                             Margin="0,0,4,4"
                             Padding="6,0,0,0"
@@ -177,7 +177,7 @@
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="models:NextendoFriendModel">
+                                <DataTemplate DataType="models:OpenPakFriendModel">
                                     <Panel Width="24" Height="24" Margin="-6,0,0,0"
                                            ClipToBounds="False" ToolTip.Tip="{Binding StatusText}">
                                         <Image Width="24" Height="24" Stretch="UniformToFill"

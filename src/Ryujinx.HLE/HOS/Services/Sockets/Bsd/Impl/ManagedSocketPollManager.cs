@@ -1,4 +1,4 @@
-using Ryujinx.Common.Logging;
+﻿using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy;
 using Ryujinx.HLE.HOS.Services.Sockets.Bsd.Types;
 using System.Collections.Generic;
@@ -87,13 +87,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                 {
                     ISocketImpl socket = ms.Socket;
 
-                    // [Nextendo] revents se recalcule A NEUF a chaque appel, comme le fait poll().
-                    // L'ancien `evnt.Data.OutputEvents & ~evnt.Data.InputEvents` recopiait le revents que
-                    // l'invite avait laisse dans son tableau pollfd (il est relu de la memoire invitee a
-                    // chaque appel, IClient.cs) : sans consequence tant que le compte venait de la taille
-                    // des listes, mais avec le comptage POSIX ci-dessous un seul bit perime suffirait a
-                    // rendre « pret » en boucle serree. On ne conserve que POLLNVAL, pose par IClient pour
-                    // un descripteur mort.
+                    // A dead descriptor.
                     PollEventTypeMask outputEvents = evnt.Data.OutputEvents & PollEventTypeMask.Invalid;
 
                     if (errorEvents.Contains(ms.Socket))
@@ -111,19 +105,8 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                         }
                     }
 
-                    // [Nextendo] Le bloc ci-dessus est du code mort sur Windows : errorEvents ne survit au
-                    // Socket.Select que si l'hote a signale le socket dans exceptfds, et select() Windows ne
-                    // le fait QUE pour des donnees OOB et pour un connect() rate -- JAMAIS pour un FIN/RST sur
-                    // une connexion etablie. POLLHUP n'etait donc jamais emis : un socket dont le pair a
-                    // raccroche etait sonde indefiniment avec revents = 0 (mesure : 142 sondages consecutifs,
-                    // 38,8 s, sur le socket gRPC d'un jeu en ligne, pendant que le jeu croyait encore ecrire
-                    // dessus). POSIX rapporte POLLERR/POLLHUP independamment des events demandes -- c'est deja
-                    // ce que fait IClient.cs pour POLLNVAL. On interroge donc le socket directement.
                     if (IsPeerHungUp(socket, out bool hardError))
                     {
-                        // Notification A FRONT : une seule fois par socket. Voir ManagedSocket.HangupReported —
-                        // un POLLHUP a niveau sur un descripteur mort que l'invite garde sans interet en
-                        // lecture ferait rendre chaque sondage instantanement, donc une boucle folle.
                         if (!ms.HangupReported)
                         {
                             ms.HangupReported = true;
@@ -136,7 +119,7 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                             }
 
                             Logger.Debug?.Print(LogClass.ServiceBsd,
-                                $"[Nextendo] POLLHUP synthetise fd={evnt.Data.SocketFd} req={evnt.Data.InputEvents} hardError={hardError}");
+                                $"[OpenPak] synthesized POLLHUP fd={evnt.Data.SocketFd} req={evnt.Data.InputEvents} hardError={hardError}");
                         }
                     }
                     else
@@ -161,12 +144,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                 }
             }
 
-            // [Nextendo] poll() rend le NOMBRE D'ENTREES dont revents est non nul. L'ancien calcul
-            // (readEvents.Count + writeEvents.Count + errorEvents.Count) comptait deux fois un socket a la
-            // fois lisible et inscriptible, comptait un socket demande en POLLPRI seul alors que revents
-            // reste 0 pour lui (poll rendait « pret » sans rien a lire), et surtout ne comptait PAS une
-            // entree qui ne porte qu'un POLLHUP synthetise -- ce qui aurait renvoye 0, donc ETIMEDOUT, donc
-            // un revents que le client ignore.
             updatedCount = 0;
 
             foreach (PollEvent evnt in events)
@@ -180,19 +157,6 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
             return LinuxError.SUCCESS;
         }
 
-        // [Nextendo] « Le pair a-t-il raccroche ? », repondu sans dependre de exceptfds.
-        // Garde-fous, car un faux positif ferait abandonner une connexion saine :
-        //  - sockets STREAM uniquement (un socket UDP repond aussi lisible/Available=0 sur un datagramme vide) ;
-        //  - RemoteEndPoint non nul, donc un socket en ECOUTE est exclu (il repond lisible/Available=0 des
-        //    qu'une connexion est en attente, ce qui n'est pas un raccrochage) ;
-        //  - Connected == false : c'est le discriminant REELLEMENT MESURE. Sur les trois journaux du
-        //    2026-08-12, la signature « lisible + Available=0 + Connected=false » apparait 142 fois dans la
-        //    session qui decroche et 0 fois dans les deux saines, et la signature « lisible + Available=0 +
-        //    Connected=true » n'apparait JAMAIS. L'exiger ne coute donc aucun cas reel et ecarte la
-        //    demi-fermeture (le pair envoie FIN, la connexion reste utilisable en ecriture), pour laquelle
-        //    le materiel reel ne signale pas non plus POLLHUP mais POLLIN avec un recv() a zero — ce que la
-        //    branche readEvents ci-dessus fait deja quand le jeu demande POLLIN ;
-        //  - une SocketException (Available leve WSAECONNRESET apres un RST) est un raccrochage dur.
         private static bool IsPeerHungUp(ISocketImpl socket, out bool hardError)
         {
             hardError = false;

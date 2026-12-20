@@ -30,14 +30,13 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
                 _context.CriticalSection.Leave();
             }
 
-            // [Nextendo] Some titles issue svcCallSecureMonitor (svc 0x7F) — a secure-monitor
             // call the emulator does not implement, which would otherwise fault with a
             // NotImplementedException. Return a benign result instead of crashing so the
             // title can continue.
             if (id == 0x7F)
             {
                 Logger.Warning?.Print(LogClass.KernelSvc,
-                    $"[Nextendo] svcCallSecureMonitor stub: x0={context.GetX(0):x16} x1={context.GetX(1):x16} " +
+                    $"[OpenPak] svcCallSecureMonitor stub: x0={context.GetX(0):x16} x1={context.GetX(1):x16} " +
                     $"x2={context.GetX(2):x16} x3={context.GetX(3):x16} x4={context.GetX(4):x16}");
                 // Benign SMC result: x0=0 (SMCCC_SUCCESS), everything else unchanged.
                 context.SetX(0, 0);

@@ -1,5 +1,4 @@
-using System;
-using System.Net.NetworkInformation;
+using System.Net;
 using System.Runtime.InteropServices;
 
 namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService.Types
@@ -12,20 +11,11 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService.Types
         public IpV4Address PrimaryDns;
         public IpV4Address SecondaryDns;
 
-        public DnsSetting(IPInterfaceProperties interfaceProperties)
+        public DnsSetting()
         {
-            IsDynamicDnsEnabled = OperatingSystem.IsWindows() && interfaceProperties.IsDynamicDnsEnabled;
-
-            if (interfaceProperties.DnsAddresses.Count == 0)
-            {
-                PrimaryDns = new IpV4Address();
-                SecondaryDns = new IpV4Address();
-            }
-            else
-            {
-                PrimaryDns = new IpV4Address(interfaceProperties.DnsAddresses[0]);
-                SecondaryDns = new IpV4Address(interfaceProperties.DnsAddresses[interfaceProperties.DnsAddresses.Count > 1 ? 1 : 0]);
-            }
+            IsDynamicDnsEnabled = true;
+            PrimaryDns = new IpV4Address(IPAddress.Parse("1.1.1.1"));
+            SecondaryDns = new IpV4Address(IPAddress.Parse("1.0.0.1"));
         }
     }
 }

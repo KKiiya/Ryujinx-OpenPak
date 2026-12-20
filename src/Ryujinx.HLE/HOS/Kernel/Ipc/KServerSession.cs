@@ -175,6 +175,8 @@ namespace Ryujinx.HLE.HOS.Kernel.Ipc
 
         private KSessionRequest _activeRequest;
 
+        public KProcess ClientProcess { get; private set; }
+
         public KServerSession(KernelContext context, KSession parent) : base(context)
         {
             _parent = parent;
@@ -240,7 +242,7 @@ namespace Ryujinx.HLE.HOS.Kernel.Ipc
             KThread clientThread = request.ClientThread;
             KProcess clientProcess = clientThread.Owner;
 
-            // [Nextendo, HOME Menu work] When the program last asked a service something, and how
+            // [OpenPak, HOME Menu work] When the program last asked a service something, and how
             // many times: an applet that stopped asking has finished setting itself up.
             clientProcess.LastRequestAt = System.Diagnostics.Stopwatch.GetTimestamp();
             clientProcess.Requests++;
@@ -248,6 +250,8 @@ namespace Ryujinx.HLE.HOS.Kernel.Ipc
             KernelContext.CriticalSection.Leave();
 
             _activeRequest = request;
+
+            ClientProcess = clientProcess;
 
             request.ServerProcess = serverProcess;
 
@@ -621,6 +625,8 @@ namespace Ryujinx.HLE.HOS.Kernel.Ipc
 
             KThread clientThread = request.ClientThread;
             KProcess clientProcess = clientThread.Owner;
+
+            ClientProcess = clientProcess;
 
             Message clientMsg = new(request);
             Message serverMsg = new(serverThread, customCmdBuffAddr, customCmdBuffSize);
@@ -1099,6 +1105,8 @@ namespace Ryujinx.HLE.HOS.Kernel.Ipc
 
         protected override void Destroy()
         {
+            ClientProcess = null;
+
             _parent.DisconnectServer();
 
             CancelAllRequestsServerDisconnected();

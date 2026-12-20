@@ -40,25 +40,25 @@
                 TextWrapping="Wrap"
                 FontSize="12"
                 Foreground="#F0C060"
-                Text="{ext:Locale Dialog_Nextendo_ModStoreWarning}" />
+                Text="{ext:Locale Dialog_OpenPak_ModStoreWarning}" />
         </Border>
 
         <!-- Search + cosmetic toggle -->
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="0 0 0 6">
             <TextBox
                 Grid.Column="0"
-                Watermark="{ext:Locale Dialog_Nextendo_ModStoreSearchPlaceholder}"
+                Watermark="{ext:Locale Dialog_OpenPak_ModStoreSearchPlaceholder}"
                 Text="{Binding SearchText}"
                 KeyDown="OnSearchKeyDown" />
             <Button Grid.Column="1" Margin="6 0 0 0" Click="OnSearchClick">
-                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreSearchButton}" />
+                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreSearchButton}" />
             </Button>
             <CheckBox
                 Grid.Column="2"
                 Margin="12 0 0 0"
                 VerticalAlignment="Center"
                 IsChecked="{Binding CosmeticOnly}"
-                Content="{ext:Locale Dialog_Nextendo_ModStoreCosmeticOnly}" />
+                Content="{ext:Locale Dialog_OpenPak_ModStoreCosmeticOnly}" />
         </Grid>
 
         <!-- Category chips: wrap onto multiple lines (no ugly horizontal scrollbar over the chips);
@@ -128,7 +128,7 @@
                                         Background="#99000000"
                                         CornerRadius="12"
                                         Click="OnFavoriteClick"
-                                        ToolTip.Tip="{ext:Locale Dialog_Nextendo_ModStoreFavoriteHint}">
+                                        ToolTip.Tip="{ext:Locale Dialog_OpenPak_ModStoreFavoriteHint}">
                                         <TextBlock Text="{Binding FavoriteGlyph}" FontSize="15" Foreground="#FF7DA8" />
                                     </Button>
                                     <Border
@@ -140,7 +140,7 @@
                                         Background="#CCB03030"
                                         CornerRadius="10"
                                         IsVisible="{Binding HasConflict}"
-                                        ToolTip.Tip="{ext:Locale Dialog_Nextendo_ModStoreConflictHint}">
+                                        ToolTip.Tip="{ext:Locale Dialog_OpenPak_ModStoreConflictHint}">
                                         <TextBlock Text="⚠" FontSize="13" Foreground="White" />
                                     </Border>
                                     <StackPanel Grid.Row="1" Margin="8 6" Spacing="2">
@@ -153,7 +153,7 @@
                                                 IsEnabled="{Binding !Busy}"
                                                 IsVisible="{Binding !Installed}"
                                                 Click="Download">
-                                                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreInstall}" />
+                                                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreInstall}" />
                                             </Button>
                                             <Button
                                                 Padding="14 5"
@@ -161,14 +161,14 @@
                                                 IsVisible="{Binding UpdateAvailable}"
                                                 Background="{DynamicResource SystemAccentColor}"
                                                 Click="Download">
-                                                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreUpdate}" />
+                                                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreUpdate}" />
                                             </Button>
                                             <Button
                                                 Padding="14 5"
                                                 IsEnabled="{Binding !Busy}"
                                                 IsVisible="{Binding Installed}"
                                                 Click="Delete">
-                                                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreRemove}" />
+                                                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreRemove}" />
                                             </Button>
                                         </StackPanel>
                                         <CheckBox
@@ -176,7 +176,7 @@
                                             IsChecked="{Binding Enabled}"
                                             Click="OnToggleEnabled"
                                             Margin="0 3 0 0">
-                                            <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreEnabled}" FontSize="11" />
+                                            <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreEnabled}" FontSize="11" />
                                         </CheckBox>
                                     </StackPanel>
                                 </Grid>
@@ -191,7 +191,7 @@
         <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0 8 0 0">
             <TextBlock Grid.Column="0" Text="{Binding Status}" Opacity="0.8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             <Button Grid.Column="1" MinWidth="110" IsVisible="{Binding CanLoadMore}" Click="OnLoadMore">
-                <TextBlock Text="{ext:Locale Dialog_Nextendo_ModStoreLoadMore}" />
+                <TextBlock Text="{ext:Locale Dialog_OpenPak_ModStoreLoadMore}" />
             </Button>
         </Grid>
     </Grid>

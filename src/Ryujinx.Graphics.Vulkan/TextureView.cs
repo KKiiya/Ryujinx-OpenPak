@@ -329,6 +329,88 @@ namespace Ryujinx.Graphics.Vulkan
             }
         }
 
+        public void CopyTo(ITexture destination, ReadOnlySpan<TextureCopySlice> slices)
+        {
+            TextureView src = this;
+            TextureView dst = (TextureView)destination;
+
+            if (!Valid || !dst.Valid || slices.IsEmpty)
+            {
+                return;
+            }
+
+            bool directCopy =
+                dst.Info.Target.IsMultisample == Info.Target.IsMultisample &&
+                dst.Info.BytesPerPixel == Info.BytesPerPixel &&
+                src.Info.Format.IsDepthOrStencil == dst.Info.Format.IsDepthOrStencil &&
+                src.Storage != dst.Storage;
+
+            if (!directCopy)
+            {
+                for (int index = 0; index < slices.Length; index++)
+                {
+                    TextureCopySlice slice = slices[index];
+
+                    CopyTo(dst, slice.SourceLayer, slice.DestinationLayer, slice.SourceLevel, slice.DestinationLevel);
+                }
+
+                return;
+            }
+
+            _gd.PipelineInternal.EndRenderPass();
+
+            CommandBufferScoped cbs = _gd.PipelineInternal.CurrentCommandBuffer;
+
+            Image srcImage = src.GetImage().Get(cbs).Value;
+            Image dstImage = dst.GetImage().Get(cbs).Value;
+
+            ImageAspectFlags srcAspect = src.Info.Format.ConvertAspectFlags();
+            ImageAspectFlags dstAspect = dst.Info.Format.ConvertAspectFlags();
+
+            TextureView.InsertImageBarrier(
+                _gd.Api,
+                cbs.CommandBuffer,
+                srcImage,
+                TextureStorage.DefaultAccessMask,
+                AccessFlags.TransferReadBit,
+                PipelineStageFlags.AllCommandsBit,
+                PipelineStageFlags.TransferBit,
+                srcAspect,
+                src.FirstLayer,
+                src.FirstLevel,
+                src.Info.GetLayers(),
+                src.Info.Levels);
+
+            TextureCopy.CopySlices(
+                _gd.Api,
+                cbs.CommandBuffer,
+                srcImage,
+                dstImage,
+                src.Info,
+                dst.Info,
+                src.Storage.Info,
+                dst.Storage.Info,
+                src.FirstLayer,
+                dst.FirstLayer,
+                src.FirstLevel,
+                dst.FirstLevel,
+                slices);
+
+            TextureView.InsertImageBarrier(
+                _gd.Api,
+                cbs.CommandBuffer,
+                dstImage,
+                AccessFlags.TransferWriteBit,
+                TextureStorage.DefaultAccessMask,
+                PipelineStageFlags.TransferBit,
+                PipelineStageFlags.AllCommandsBit,
+                dstAspect,
+                dst.FirstLayer,
+                dst.FirstLevel,
+                dst.Info.GetLayers(),
+                dst.Info.Levels);
+        }
+
         public void CopyTo(ITexture destination, Extents2D srcRegion, Extents2D dstRegion, bool linearFilter)
         {
             TextureView dst = (TextureView)destination;

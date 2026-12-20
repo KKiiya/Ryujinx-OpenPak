@@ -25,89 +25,88 @@ using System.Text.Json.Serialization;
 
 namespace Ryujinx.Ava.Systems.AppLibrary
 {
-    // [Nextendo] INotifyPropertyChanged is implemented for ONE reason: the live "N players
+    // [OpenPak] INotifyPropertyChanged is implemented for ONE reason: the live "N players
     // online" badge. Everything else here is set once at scan time, but the player count changes
     // while the list is on screen, and a plain property would bind once and never update.
     public partial class ApplicationData : System.ComponentModel.INotifyPropertyChanged
     {
         public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
 
-        private int _nextendoPlayersOnline;
+        private int _openpakPlayersOnline;
 
         /// <summary>
-        /// [Nextendo] Players currently online for this title, pushed by NextendoOnlineCounts.
+        /// [OpenPak] Players currently online for this title, pushed by OpenPakOnlineCounts.
         /// </summary>
         [JsonIgnore]
-        public int NextendoPlayersOnline
+        public int OpenPakPlayersOnline
         {
-            get => _nextendoPlayersOnline;
+            get => _openpakPlayersOnline;
             set
             {
-                if (_nextendoPlayersOnline == value)
+                if (_openpakPlayersOnline == value)
                 {
                     return;
                 }
 
-                _nextendoPlayersOnline = value;
-                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(NextendoPlayersOnline)));
-                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(NextendoPlayersText)));
-                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasNextendoPlayersOnline)));
+                _openpakPlayersOnline = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(OpenPakPlayersOnline)));
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(OpenPakPlayersText)));
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasOpenPakPlayersOnline)));
             }
         }
 
-        private bool _isNextendoServerAvailable;
+        private bool _isOpenPakServerAvailable;
 
         /// <summary>
-        /// [Nextendo] True when the live online-count feed includes this title.
+        /// [OpenPak] True when the live online-count feed includes this title.
         /// </summary>
         [JsonIgnore]
-        public bool IsNextendoServerAvailable
+        public bool IsOpenPakServerAvailable
         {
-            get => _isNextendoServerAvailable;
+            get => _isOpenPakServerAvailable;
             set
             {
-                if (_isNextendoServerAvailable == value)
+                if (_isOpenPakServerAvailable == value)
                 {
                     return;
                 }
 
-                _isNextendoServerAvailable = value;
-                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsNextendoServerAvailable)));
+                _isOpenPakServerAvailable = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsOpenPakServerAvailable)));
             }
         }
 
-        /// <summary>[Nextendo] Hide the badge entirely at zero rather than showing "0 online".</summary>
+        /// <summary>[OpenPak] Hide the badge entirely at zero rather than showing "0 online".</summary>
         [JsonIgnore]
-        public bool HasNextendoPlayersOnline => _nextendoPlayersOnline > 0;
+        public bool HasOpenPakPlayersOnline => _openpakPlayersOnline > 0;
 
-        /// <summary>[Nextendo] Localised "N players online" / "1 player online".</summary>
+        /// <summary>[OpenPak] Localised "N players online" / "1 player online".</summary>
         [JsonIgnore]
-        public string NextendoPlayersText =>
+        public string OpenPakPlayersText =>
             LocaleManager.Instance.UpdateAndGetDynamicValue(
-                _nextendoPlayersOnline == 1
-                    ? LocaleKeys.Dialog_Nextendo_PlayerOnlineFormat
-                    : LocaleKeys.Dialog_Nextendo_PlayersOnlineFormat,
-                _nextendoPlayersOnline);
+                _openpakPlayersOnline == 1
+                    ? LocaleKeys.Dialog_OpenPak_PlayerOnlineFormat
+                    : LocaleKeys.Dialog_OpenPak_PlayersOnlineFormat,
+                _openpakPlayersOnline);
 
-        // [Nextendo] Friends currently playing THIS game, shown as overlapping round avatars on the
-        // right of the game row (Discord-style). Pushed by NextendoFriendActivity, capped at 5.
-        private readonly ObservableCollection<NextendoFriendModel> _friendsInGame = [];
+        // [OpenPak] Friends currently playing THIS game, shown as overlapping round avatars on the
+        // right of the game row (Discord-style). Pushed by OpenPakFriendActivity, capped at 5.
+        private readonly ObservableCollection<OpenPakFriendModel> _friendsInGame = [];
 
         [JsonIgnore]
-        public ObservableCollection<NextendoFriendModel> FriendsInGame => _friendsInGame;
+        public ObservableCollection<OpenPakFriendModel> FriendsInGame => _friendsInGame;
 
-        /// <summary>[Nextendo] True when at least one friend is in this game — drives the avatars row.</summary>
         [JsonIgnore]
         public bool HasFriendsInGame => _friendsInGame.Count > 0;
 
-        /// <summary>[Nextendo] Replace the friends-in-this-game set (UI thread) and refresh the row.
+        /// <summary>[OpenPak] Replace the friends-in-this-game set (UI thread) and refresh the row.
         /// The ObservableCollection notifies the avatars itself; HasFriendsInGame needs a manual raise.</summary>
-        public void SetFriendsInGame(List<NextendoFriendModel> friends)
+        public void SetFriendsInGame(List<OpenPakFriendModel> friends)
         {
             _friendsInGame.Clear();
             if (friends != null)
             {
-                foreach (NextendoFriendModel f in friends)
+                foreach (OpenPakFriendModel f in friends)
                 {
                     _friendsInGame.Add(f);
                 }
@@ -116,30 +115,27 @@ namespace Ryujinx.Ava.Systems.AppLibrary
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasFriendsInGame)));
         }
 
-        // [Nextendo] UNCAPPED friend list for the "Friends playing: …" names in the hover
         // tooltip of the player-count badge, so it never truncates beyond the 5 avatar cap.
-        private readonly ObservableCollection<NextendoFriendModel> _allFriendsInGame = [];
+        private readonly ObservableCollection<OpenPakFriendModel> _allFriendsInGame = [];
 
         [JsonIgnore]
-        public ObservableCollection<NextendoFriendModel> AllFriendsInGame => _allFriendsInGame;
+        public ObservableCollection<OpenPakFriendModel> AllFriendsInGame => _allFriendsInGame;
 
-        /// <summary>[Nextendo] True when at least one friend is in this game — drives the avatar row.</summary>
         [JsonIgnore]
         public bool HasAllFriendsInGame => _allFriendsInGame.Count > 0;
 
-        /// <summary>[Nextendo] Localised "N Friends playing" — shown in the player-count tooltip.</summary>
         [JsonIgnore]
         public string FriendsPlayingCountText =>
             LocaleManager.Instance.UpdateAndGetDynamicValue(
-                LocaleKeys.Dialog_Nextendo_FriendsPlayingFormat, _allFriendsInGame.Count);
+                LocaleKeys.Dialog_OpenPak_FriendsPlayingFormat, _allFriendsInGame.Count);
 
-        /// <summary>[Nextendo] Replace the uncapped friends set (UI thread) and refresh the tooltip.</summary>
-        public void SetAllFriendsInGame(List<NextendoFriendModel> friends)
+        /// <summary>[OpenPak] Replace the uncapped friends set (UI thread) and refresh the tooltip.</summary>
+        public void SetAllFriendsInGame(List<OpenPakFriendModel> friends)
         {
             _allFriendsInGame.Clear();
             if (friends != null)
             {
-                foreach (NextendoFriendModel f in friends)
+                foreach (OpenPakFriendModel f in friends)
                 {
                     _allFriendsInGame.Add(f);
                 }
@@ -233,7 +229,8 @@ namespace Ryujinx.Ava.Systems.AppLibrary
 
                 return shaderCacheDir.EnumerateDirectories("*").Any() || 
                        shaderCacheDir.GetFiles("*.toc").Length != 0 || 
-                       shaderCacheDir.GetFiles("*.data").Length != 0;
+                       shaderCacheDir.GetFiles("*.data").Length != 0 ||
+                       shaderCacheDir.GetFiles("pipeline.cache*").Length != 0;
             }
         }
 
@@ -377,69 +374,46 @@ namespace Ryujinx.Ava.Systems.AppLibrary
             return Convert.ToHexString(reader.Header.ModuleId).Replace("-", string.Empty).ToUpper()[..16];
         }
 
-        // [Nextendo] Games with private-online support via Nextendo Network.
+        // [OpenPak] Games with private-online support vian OpenPak.
         [JsonIgnore]
-        public bool IsNextendoCompatible => !string.IsNullOrEmpty(NextendoCompatibleVersion);
+        public bool IsOpenPakCompatible => !string.IsNullOrEmpty(OpenPakCompatibleVersion);
 
-        // The single game version Nextendo Network currently supports for this title: the
-        // installed version must be exactly this one, neither older nor newer (see IsNextendoVersionOk).
+        // The single game version OpenPak currently supports for this title: the
+        // installed version must be exactly this one, neither older nor newer (see IsOpenPakVersionOk).
         [JsonIgnore]
-        public string NextendoCompatibleVersion => NextendoVersionFor(IdBaseString);
+        public string OpenPakCompatibleVersion => OpenPakVersionFor(IdBaseString);
 
         // Same table, reachable without an ApplicationData (the compatibility list uses it).
-        public static string NextendoVersionFor(string idBase) => idBase switch
+        public static string OpenPakVersionFor(string idBase) => idBase switch
         {
-            // [Nextendo 2026-09-07] 4.0.0, publiee le 1er septembre avec le support Switch 2.
-            // Version MAJEURE, donc on ne l'a pas montee a l'aveugle : verifiee par une COURSE
-            // ENTIERE jouee contre nos serveurs, pas seulement par une connexion reussie — se
-            // connecter et finir une course sont deux choses differentes.
             //
-            // CTGPDX n'est pas affecte : IsNextendoVersionOk accepte aussi IsCtgpdxVariant, qui
-            // reste sur la base 3.0.3 avec son mod verifie.
-            // [Nextendo 2026-10-18] 4.0.1 obligatoire en ligne (serveur MK8 : NEXTENDO_VERSION_MIN=4.0.1).
+            // [OpenPak 2026-10-18] Online play requires 4.0.1 (MK8 server: OPENPAK_VERSION_MIN=4.0.1).
             "0100152000022000" => "4.0.1",  // Mario Kart 8 Deluxe
-            // [Nextendo 2026-09-06] 13.0.5, publiee le 1er septembre. Elle corrige "un probleme
-            // quand des donnees invalides sont envoyees ou recues pendant les combats en ligne",
-            // donc elle DURCIT le client : c'etait le candidat evident a une casse. Verifiee le
-            // 2026-09-06 sur une vraie console contre nos serveurs — arenes et quickplay, zero
-            // methode non geree en quinze minutes avec 79 joueurs connectes. Elle passe.
             "01006a800016e000" => "13.0.5", // Super Smash Bros. Ultimate
             "0100f8f0000a2000" => "5.5.2",  // Splatoon 2 (EU)
             "01003bc0000a0000" => "5.5.2",  // Splatoon 2 (US)
-            "01003c700009c800" => "5.5.2",  // Splatoon 2 (JP)
+            "01003c700009c000" => "5.5.2",  // Splatoon 2 (JP)
+            "01003c700009c800" => "5.5.2",  // Splatoon 2 (JP legacy alias)
             "01006f8002326000" => "3.0.3",  // Animal Crossing: New Horizons
             "0100dca0064a6000" => "1.4.0",  // Luigi's Mansion 3
-            // [Nextendo 2026-08-21] Splatoon 3 passe a 11.3.0. Les correctifs integres couvrent les
-            // deux versions — memes offsets, verifie en comparant les images decompressees — mais
-            // les faire cohabiter en ligne n'a pas de sens : deux builds differents dans un meme
-            // salon, c'est le desynchronisation assuree. Une seule version supportee a la fois,
-            // comme pour les autres titres.
-            "0100c2500fc20000" => "11.3.0", // Splatoon 3
-            "01008f6008c5e000" => "4.0.0",  // Pokémon Violet
-            "0100a3d008c5c000" => "4.0.0",  // Pokémon Scarlet
+            "0100c2500fc20000" => "12.0.1", // Splatoon 3
+            "01008f6008c5e000" => "4.0.0",
+            "0100a3d008c5c000" => "4.0.0",
             "010028600ebda000" => "1.2.2",  // Super Mario 3D World + Bowser's Fury
-            "0100f43008c44000" => "2.0.2",  // Pokémon Legends: Z-A
-            "0100abf008968000" => "1.3.2",  // Pokémon Sword
-            "01008db008c2c000" => "1.3.2",  // Pokémon Shield
-            // [Nextendo 2026-09-08] Super Mario Bros. Wonder. Les correctifs integres (contournement
-            // du certificat epingle + deux rejets de nom de pair) sont lies a l'identifiant de build
-            // FF773E90972D544EB79406EAA65396D53C43EFB9, propre a cette version exacte : une autre
-            // mise a jour ne les recevrait pas et ne pourrait pas parler a nos serveurs.
+            "0100f43008c44000" => "2.0.2",
+            "0100abf008968000" => "1.3.2",
+            "01008db008c2c000" => "1.3.2",
             "010015100b514000" => "1.2.1",  // Super Mario Bros. Wonder
             "01006bd001e06000" => "1.0.17", // Minecraft: Nintendo Switch Edition
             "01009b500007c000" => "5.5.1",  // ARMS
             "0100bde00862a000" => "3.1.1",  // Mario Tennis Aces
             "0100c9c00e25c000" => "4.0.0",  // Mario Golf: Super Rush
-            // [Nextendo 2026-09-20] Crash Team Racing Nitro-Fueled runs on Demonware, not NEX.
+            // [OpenPak 2026-09-20] Crash Team Racing Nitro-Fueled runs on Demonware, not NEX.
             // The built-in patches are keyed to build 1C689518406930512C13DDF4217E7676, which is
             // specific to this exact version; another update would not receive them.
             "0100f9f00c696000" => "1.0.15", // Crash Team Racing Nitro-Fueled
-            // [Nextendo 2026-09-08] 1.0.2, PAS 1.1.2. La 1.1.2 n existe pas : la derniere mise a
-            // jour de SMB35 est la 1.0.2 (12 novembre 2020), le jeu ayant ferme en mars 2021.
-            // La table exigeait donc une version impossible et bloquait tout joueur ayant mis a
-            // jour l emulateur en 1.8.2 — signale par ffsaga le 2026-09-08.
             "0100277011f1a000" => "1.0.2",  // Super Mario Bros. 35
-            "0100ad9012510000" => "1.1.0", // Pac-Man 99 (the version the Nextendo servers serve)
+            "0100ad9012510000" => "1.1.0", // Pac-Man 99 (the version the OpenPak servers serve)
             "01009b90006dc000" => "3.0.3",  // Super Mario Maker 2
             "0100000000010000" => "1.4.1",  // Super Mario Odyssey
             "010001701248c000" => "1.0.4",  // Super Monkey Ball Banana Mania
@@ -448,7 +422,6 @@ namespace Ryujinx.Ava.Systems.AppLibrary
             _ => "",
         };
 
-        // [Nextendo] CTGPDX variant — Mario Kart 8 Deluxe on base 3.0.3 running the verified
         // CTGP Deluxe mod. CTGPDX ships a Skyline plugin at romfs/skyline/plugins/CTGPDX.nro;
         // we hash it against the known-good CTGPDX v1.1.1 so a player can't join CTGPDX online
         // with tampered/fake tracks. A 3.0.3 install WITHOUT valid CTGPDX is blocked from online.
@@ -513,57 +486,52 @@ namespace Ryujinx.Ava.Systems.AppLibrary
         [JsonIgnore]
         public bool IsCtgpdxVariant => IdBaseString == Mk8dxBaseId && Version == CtgpdxVersion && IsCtgpdxInstalled;
 
-        // Reaches Nextendo online when the installed version is exactly the vanilla compatible
+        // Reaches OpenPak online when the installed version is exactly the vanilla compatible
         // version, OR the CTGPDX variant (MK8DX 3.0.3 + verified CTGPDX).
         //
         // Each title has ONE supported version because the NEX access key and the protocol shape
         // are version-specific: a mismatched build doesn't play badly, it fails to talk to the
-        // servers at all — and a player who gets in on the wrong version desyncs everyone else in
         // the lobby. Gating it here turns a confusing mid-match failure into a clear "wrong
         // version" applet before launch.
         //
         // This was temporarily bypassed to test vanilla MK8DX 3.0.3 online against the CTGPDX
         // crash; the test is over, so it is enforced again.
         [JsonIgnore]
-        public bool IsNextendoVersionOk =>
-            // [Nextendo] DEV / unstamped local builds skip the exact-version gate so ANY version
+        public bool IsOpenPakVersionOk =>
+            // [OpenPak] DEV / unstamped local builds skip the exact-version gate so ANY version
             // of a compatible title can be tested online; stamped releases keep the strict check.
             //
-            // [Nextendo 2026-10-19] Version EXACTE de la table, ni avant ni apres : une mise a jour
-            // Nintendo que Nextendo n'a pas encore preparee ne doit pas aller en ligne. La 1.9.6
-            // acceptait aussi les versions plus recentes, c'etait faux. La comparaison numerique
-            // (Ryujinx.Common.NextendoGameVersion.IsExactly) ne sert qu'a normaliser l'ecriture
             // ("4.0.1" == "4.0.1.0").
-            IsNextendoCompatible && (Ryujinx.Common.NextendoGameVersion.IsExactly(Version, NextendoCompatibleVersion)
+            IsOpenPakCompatible && (Ryujinx.Common.OpenPakGameVersion.IsExactly(Version, OpenPakCompatibleVersion)
                 || IsCtgpdxVariant || !Ryujinx.Common.ReleaseInformation.IsValid);
 
         // Splatoon 2 uses schedule byaml; Scarlet and Violet use event BCAT and Legends: Z-A
-        // and Sword/Shield use it for Nextendo's Mystery Gifts. Switch Sports refuses online without its
+        // and Sword/Shield use it for OpenPak's Mystery Gifts. Switch Sports refuses online without its
         // Root00 data tables.
         // Super Smash Bros. Ultimate reads its main menu news ticker (line_news) from it;
         // without it the ticker says "Connect to the Internet".
         // Only these titles should show the BCAT download action.
         [JsonIgnore]
-        public bool RequiresNextendoByaml => IdBaseString switch
+        public bool RequiresOpenPakByaml => IdBaseString switch
         {
-            "0100f8f0000a2000" or "01003bc0000a0000" or "01003c700009c800" or
+            "0100f8f0000a2000" or "01003bc0000a0000" or "01003c700009c000" or "01003c700009c800" or
             "0100c2500fc20000" or "01008f6008c5e000" or "0100a3d008c5c000" or "0100f43008c44000" or
             "0100d2f00d5c0000" or "0100abf008968000" or "01008db008c2c000" or "01006a800016e000" => true,
             _ => false,
         };
 
         [JsonIgnore]
-        public string NextendoTooltip =>
+        public string OpenPakTooltip =>
             IsCtgpdxVariant
-                ? LocaleManager.Instance[LocaleKeys.Dialog_Nextendo_TooltipCtgpdx]
+                ? LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_TooltipCtgpdx]
                 : LocaleManager.Instance.UpdateAndGetDynamicValue(
-                    LocaleKeys.Dialog_Nextendo_TooltipVersionFormat, NextendoCompatibleVersion);
+                    LocaleKeys.Dialog_OpenPak_TooltipVersionFormat, OpenPakCompatibleVersion);
 
         // Badge label shown in the game list (version made visible, not just on hover).
         [JsonIgnore]
-        public string NextendoBadge =>
+        public string OpenPakBadge =>
             IsCtgpdxVariant
-                ? "Nextendo Network · CTGPDX · 3.0.3"
-                : $"Nextendo Network · v{NextendoCompatibleVersion}";
+                ? "OpenPak · CTGPDX · 3.0.3"
+                : $"OpenPak · v{OpenPakCompatibleVersion}";
     }
 }

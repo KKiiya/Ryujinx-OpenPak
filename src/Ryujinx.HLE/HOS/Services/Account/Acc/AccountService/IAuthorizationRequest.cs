@@ -32,10 +32,10 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
                 int scopeEnd = Array.IndexOf(parameters, (byte)0, 0, StateOffset);
                 string scope = Encoding.ASCII.GetString(parameters, 0, scopeEnd < 0 ? StateOffset : scopeEnd);
 
-                Logger.Info?.Print(LogClass.ServiceAcc, $"[Nextendo] Nintendo Account authorization requested, scope='{scope}'");
+                Logger.Info?.Print(LogClass.ServiceAcc, $"[OpenPak] Nintendo Account authorization requested, scope='{scope}'");
             }
 
-            _code = Encoding.ASCII.GetBytes("nextendo-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant());
+            _code = Encoding.ASCII.GetBytes("openpak-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant());
         }
 
         [CommandCmif(0)]

@@ -21,6 +21,16 @@ namespace Ryujinx.Graphics.Gpu.Memory
         private int _endOffset = -1;
 
         /// <summary>
+        /// Host renderer used by this updater.
+        /// </summary>
+        protected IRenderer Renderer => _renderer;
+
+        /// <summary>
+        /// Indicates whether there are pending data updates.
+        /// </summary>
+        protected bool HasPendingUpdates => _startOffset != -1;
+
+        /// <summary>
         /// Creates a new instance of the buffer updater.
         /// </summary>
         /// <param name="renderer">Renderer that the buffer will be used with</param>
@@ -83,6 +93,24 @@ namespace Ryujinx.Graphics.Gpu.Memory
                 _startOffset = -1;
                 _endOffset = -1;
             }
+        }
+
+        /// <summary>
+        /// Replaces the buffer handle used by this updater.
+        /// </summary>
+        /// <param name="handle">New buffer handle</param>
+        protected void SetHandle(BufferHandle handle)
+        {
+            _handle = handle;
+        }
+
+        /// <summary>
+        /// Clears any pending data updates without submitting them.
+        /// </summary>
+        protected void ClearPendingUpdates()
+        {
+            _startOffset = -1;
+            _endOffset = -1;
         }
 
         /// <summary>

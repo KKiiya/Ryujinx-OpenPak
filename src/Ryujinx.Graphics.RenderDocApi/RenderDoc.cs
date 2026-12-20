@@ -63,9 +63,7 @@ namespace Ryujinx.Graphics.RenderDocApi
         /// The template can either be a relative or absolute path, which determines where captures will be saved and how they will be named.
         /// If the path template is 'my_captures/example', then captures saved will be e.g.
         /// 'my_captures/example_frame123.rdc' and 'my_captures/example_frame456.rdc'.<br/>
-        /// Relative paths will be saved relative to the process’s current working directory.<br/>
         /// </summary>
-        /// <remarks>The default template is in a folder controlled by the UI - initially the system temporary folder, and the filename is the executable’s filename.</remarks>
         [RenderDocApiVersion(1, 0)]
         public static string CaptureFilePathTemplate
         {
@@ -256,9 +254,7 @@ namespace Ryujinx.Graphics.RenderDocApi
         }
 
         /// <summary>
-        /// Remove RenderDoc’s crash handler from the target process.<br/>
         /// If you have your own crash handler that you want to handle any exceptions,
-        /// RenderDoc’s handler could interfere; so it can be disabled.
         /// </summary>
         [RenderDocApiVersion(1, 0)]
         public static void UnloadCrashHandler()
@@ -355,7 +351,6 @@ namespace Ryujinx.Graphics.RenderDocApi
         /// Explicitly sets which window is considered active.<br/>
         /// The active window is the one that will be captured when the keybind to trigger a capture is pressed.
         /// </summary>
-        /// <param name="hDevice">a handle to the API ‘device’ object that will be set active. Must be valid.</param>
         /// <param name="hWindow">a handle to the platform window handle that will be set active. Must be valid.</param>
         [RenderDocApiVersion(1, 0)]
         public static void SetActiveWindow(nint hDevice, nint hWindow)
@@ -368,7 +363,6 @@ namespace Ryujinx.Graphics.RenderDocApi
         /// <summary>
         /// Immediately begin a capture for the specified device/window combination.
         /// </summary>
-        /// <param name="hDevice">a handle to the API ‘device’ object that will be set active. May be <see cref="nint.Zero"/> to wildcard match.</param>
         /// <param name="hWindow">a handle to the platform window handle that will be set active. May be <see cref="nint.Zero"/> to wildcard match.</param>
         [RenderDocApiVersion(1, 0)]
         public static void StartFrameCapture(nint hDevice, nint hWindow)
@@ -381,7 +375,6 @@ namespace Ryujinx.Graphics.RenderDocApi
         /// <summary>
         /// Immediately end an active capture for the specified device/window combination.
         /// </summary>
-        /// <param name="hDevice">a handle to the API ‘device’ object that will be set active. May be <see cref="nint.Zero"/> to wildcard match.</param>
         /// <param name="hWindow">a handle to the platform window handle that will be set active. May be <see cref="nint.Zero"/> to wildcard match.</param>
         /// <returns>true if the capture succeeded; false otherwise.</returns>
         [RenderDocApiVersion(1, 0)]
@@ -468,7 +461,6 @@ namespace Ryujinx.Graphics.RenderDocApi
         /// Similar to <see cref="EndFrameCapture"/>, but the capture contents will be discarded immediately, and not processed and written to disk.<br/>
         /// This will be more efficient than <see cref="EndFrameCapture"/> if the frame capture is not needed.
         /// </summary>
-        /// <param name="hDevice">a handle to the API ‘device’ object that will be set active. May be <see cref="nint.Zero"/> to wildcard match.</param>
         /// <param name="hWindow">a handle to the platform window handle that will be set active. May be <see cref="nint.Zero"/> to wildcard match.</param>
         /// <returns>true if the capture was discarded; false if there was an error or no capture was in progress.</returns>
         /// <remarks>Requires RenderDoc API version 1.4</remarks>

@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 namespace Ryujinx.HLE.HOS.Services.Nifm
 {
     /// <summary>
-    /// [Nextendo, HOME Menu work] The network of the computer, as the console software asks
+    /// [OpenPak, HOME Menu work] The network of the computer, as the console software asks
     /// about its own: wireless, cable or nothing, the name and strength of the wireless
     /// network, and whether every radio is off (airplane mode).
     /// Never blocks a caller: what is returned is the last reading, renewed in the background.

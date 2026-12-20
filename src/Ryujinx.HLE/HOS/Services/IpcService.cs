@@ -12,7 +12,7 @@ using System.Reflection;
 namespace Ryujinx.HLE.HOS.Services
 {
     /// <summary>
-    /// [Nextendo, diagnostics] The last requests served (service, command, result), always kept:
+    /// [OpenPak, diagnostics] The last requests served (service, command, result), always kept:
     /// written by the Diagnostic command, to see what a frozen program keeps asking.
     /// </summary>
     static class IpcRecent
@@ -44,8 +44,8 @@ namespace Ryujinx.HLE.HOS.Services
 
     abstract class IpcService
     {
-        // [Nextendo, HOME Menu work] NEXTENDO_IPC_TRACE=1 logs every CMIF call and failed result.
-        private static readonly bool _ipcTrace = System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1";
+        // [OpenPak, HOME Menu work] OPENPAK_IPC_TRACE=1 logs every CMIF call and failed result.
+        private static readonly bool _ipcTrace = System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1";
 
         public IReadOnlyDictionary<int, MethodInfo> CmifCommands { get; }
         public IReadOnlyDictionary<int, MethodInfo> TipcCommands { get; }
@@ -187,11 +187,17 @@ namespace Ryujinx.HLE.HOS.Services
 
                     _parameters[0] = context;
                     
-                    // [Nextendo] A request of a program waits for its answer: one that takes long is a
+                    // [OpenPak] A request of a program waits for its answer: one that takes long is a
                     // freeze on screen. Noted, to find them.
                     long asked = Stopwatch.GetTimestamp();
 
                     result = (ResultCode)processRequest.Invoke(service, _parameters);
+
+                    if (unchecked((int)result) == -1)
+                    {
+                        Logger.Warning?.Print(LogClass.KernelIpc,
+                            $"{service.GetType().Name}: {commandId} {processRequest.Name} returned 2511-8191 (ResultUnknown)");
+                    }
 
                     if (Stopwatch.GetElapsedTime(asked).TotalMilliseconds >= 120)
                     {
@@ -228,7 +234,7 @@ namespace Ryujinx.HLE.HOS.Services
                         Logger.Notice.Print(LogClass.KernelIpc, $"[shape] {service.GetType().Name} {commandId}: args={args} in={Sizes(m.SendBuff, x => x.Size)} out={Sizes(m.ReceiveBuff, x => x.Size)} ptr={Sizes(m.PtrBuff, x => x.Size)} recv={Sizes(m.RecvListBuff, x => x.Size)} pid={(m.HandleDesc?.HasPId ?? false)} handles={(m.HandleDesc?.ToCopy.Length ?? 0)} raw={Convert.ToHexString(m.RawData, (int)Math.Min(m.RawData.Length, context.RequestData.BaseStream.Position), (int)Math.Min(40, Math.Max(0, m.RawData.Length - context.RequestData.BaseStream.Position)))}");
                     }
 
-                    // [Nextendo, HOME Menu work] An ignored command used to answer with no data at
+                    // [OpenPak, HOME Menu work] An ignored command used to answer with no data at
                     // all: the caller then read whatever the previous reply left in the buffer as
                     // its output (a count, a size, a flag). Answer zeros instead.
                     context.ResponseData.Write(new byte[0x40]);
@@ -376,7 +382,7 @@ namespace Ryujinx.HLE.HOS.Services
             _parent = parent._parent;
         }
 
-        // [Nextendo] The objects opened through this session, released when the session closes
+        // [OpenPak] The objects opened through this session, released when the session closes
         // (and only them: DestroyAtExit is for the end of the emulation and may stop servers).
         public void ReleaseDomainObjects()
         {

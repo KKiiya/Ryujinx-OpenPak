@@ -8,7 +8,7 @@ using System.Text;
 namespace Ryujinx.HLE.HOS.Themes
 {
     /// <summary>
-    /// [Nextendo, HOME Menu themes] Applies what a theme's layout.json asks to a layout file:
+    /// [OpenPak, HOME Menu themes] Applies what a theme's layout.json asks to a layout file:
     /// pane placement, visibility, colours, user data, materials, groups and pane order. A pane or
     /// a material the firmware does not have is skipped, so themes made for older firmwares
     /// still apply what they can.

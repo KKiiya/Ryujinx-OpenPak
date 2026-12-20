@@ -103,11 +103,10 @@ namespace Ryujinx.HLE.HOS.Services.Mii.Types
             return result;
         }
 
-        // [Nextendo] Build a default Mii (appearance template `index`) with a fresh
-        // random CreateId, WITHOUT a UtilityImpl/ITickSource — so it can be created
+        // [OpenPak] Build a default Mii (appearance template `index`) with a fresh
         // from the UI outside a running game. Device CRC uses the fixed Ryujinx device
         // id, so the result is valid on every Ryujinx install (portable across machines).
-        public static StoreData BuildNextendo(uint index)
+        public static StoreData BuildOpenPak(uint index)
         {
             UInt128 value = Random.Shared.NextUInt128();
 

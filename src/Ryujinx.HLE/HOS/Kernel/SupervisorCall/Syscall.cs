@@ -886,8 +886,8 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
 
         // Memory
 
-        // [Nextendo, HOME Menu work] NEXTENDO_IPC_TRACE=1 also logs heap sizing and memory queries.
-        private static readonly bool _memTrace = Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1";
+        // [OpenPak, HOME Menu work] OPENPAK_IPC_TRACE=1 also logs heap sizing and memory queries.
+        private static readonly bool _memTrace = Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1";
 
         [Svc(1)]
         public Result SetHeapSize([PointerSized] out ulong address, [PointerSized] ulong size)
@@ -1802,7 +1802,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
         [Svc(7)]
         public void ExitProcess()
         {
-            // [Nextendo] A homebrew program says what to start next in the buffers of its loader.
+            // [OpenPak] A homebrew program says what to start next in the buffers of its loader.
             KernelStatic.GetCurrentProcess().ReadHomebrewNextLoad();
 
             KernelStatic.GetCurrentProcess().TerminateCurrentProcess();
@@ -1914,7 +1914,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
                     return;
                 }
 
-                // [Nextendo, HOME Menu work] svcBreak(reason, info, size): for an SDK abort, info
+                // [OpenPak, HOME Menu work] svcBreak(reason, info, size): for an SDK abort, info
                 // points to the failed Result (4 bytes). Naming it turns a blind abort into a lead.
                 try
                 {
@@ -1938,7 +1938,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
                 // TODO: Debug events.
                 currentThread.Owner.TerminateCurrentProcess();
 
-                // [Nextendo, HOME Menu work] A program that is not the game (a homebrew in the
+                // [OpenPak, HOME Menu work] A program that is not the game (a homebrew in the
                 // album, a system applet) only ends itself, as on a console: the menu, and
                 // hbmenu after a homebrew, carry on. The game alone still stops the emulation.
                 if (currentThread.Owner.HomebrewArea != 0 ||
@@ -1962,15 +1962,15 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
 
             string str = MemoryHelper.ReadAsciiString(process.CpuMemory, strPtr, (long)size);
 
-            // [Nextendo, HOME Menu themes] The HOME Menu's themes page is being built: the themes
+            // [OpenPak, HOME Menu themes] The HOME Menu's themes page is being built: the themes
             // installed since it started are listed too.
             if (str == HOS.Themes.QlaunchThemePage.RefreshSignal && HOS.Themes.QlaunchThemePage.Refresh(process))
             {
                 return;
             }
 
-            // [Nextendo, HOME Menu work] A choice made in a select box of the HOME Menu's
-            // "Ryujinx | Nextendo" settings.
+            // [OpenPak, HOME Menu work] A choice made in a select box of the HOME Menu's
+            // "Ryujinx | OpenPak" settings.
             if (str == HOS.Themes.QlaunchSettingsPage.ResultSignal && HOS.Themes.QlaunchThemePage.TakeSettingsResult(process))
             {
                 return;
@@ -2933,7 +2933,7 @@ namespace Ryujinx.HLE.HOS.Kernel.SupervisorCall
             return WaitSynchronization(out handleIndex, ReadOnlySpan<int>.Empty, timeout);
         }
 
-        private static readonly bool _traceWaits = System.Environment.GetEnvironmentVariable("NEXTENDO_IPC_TRACE") == "1";
+        private static readonly bool _traceWaits = System.Environment.GetEnvironmentVariable("OPENPAK_IPC_TRACE") == "1";
         private static readonly System.Collections.Generic.HashSet<int> _tracedWaits = [];
 
         public Result WaitSynchronization(out int handleIndex, ReadOnlySpan<int> handles, long timeout)

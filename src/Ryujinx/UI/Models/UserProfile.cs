@@ -28,14 +28,14 @@ namespace Ryujinx.Ava.UI.Models
         [ObservableProperty]
         public partial IBrush BackgroundColor { get; set; }
 
-        // [Nextendo] True for the profile bound to the Nextendo Network account (the one allowed
+        // [OpenPak] True for the profile bound to the OpenPak account (the one allowed
         // online). Used to show a badge in the profile manager so the user knows which profile is
         // linked. Evaluated once at construction (the binding doesn't change during the dialog).
-        public bool IsNextendoLinked
+        public bool IsOpenPakLinked
         {
             get
             {
-                string bound = Ryujinx.Common.Configuration.NextendoAccount.ProfileUserId;
+                string bound = Ryujinx.Common.Configuration.OpenPakAccount.ProfileUserId;
                 return !string.IsNullOrEmpty(bound)
                     && string.Equals(UserId.ToString(), bound, System.StringComparison.OrdinalIgnoreCase);
             }
