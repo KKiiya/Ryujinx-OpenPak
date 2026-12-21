@@ -621,6 +621,16 @@ namespace Ryujinx.Ava.UI.Views.Misc
         /// </summary>
         private void PollProfileShortcut()
         {
+            // [OpenPak] Nothing to do on another library view when the emulator is idle:
+            // do not open or poll the controller every 40 ms.
+            if (!ViewModel.IsGameRunning && !IsEffectivelyVisible)
+            {
+                _profileHomePressed = false;
+                _consoleCapturePressed = false;
+
+                return;
+            }
+
             IGamepad gamepad = GetConfiguredGamepad();
             if (gamepad == null)
             {
@@ -817,15 +827,14 @@ namespace Ryujinx.Ava.UI.Views.Misc
             string targetId = config is Ryujinx.Common.Configuration.Hid.Controller.StandardControllerInputConfig ? config.Id : null;
 
             // Fall back to the first connected gamepad when no controller mapping is active.
+            // Do not call GetGamepads(): it opens a native gamepad handle for every device, and
+            // this runs every 40 ms. GamepadsIds is the already-maintained list of connected ids.
             if (string.IsNullOrEmpty(targetId))
             {
-                foreach (var g in inputManager.GamepadDriver.GetGamepads())
+                ReadOnlySpan<string> gamepadIds = inputManager.GamepadDriver.GamepadsIds;
+                if (!gamepadIds.IsEmpty)
                 {
-                    if (g.IsConnected)
-                    {
-                        targetId = g.Id;
-                        break;
-                    }
+                    targetId = gamepadIds[0];
                 }
             }
 
