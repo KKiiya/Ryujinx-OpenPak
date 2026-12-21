@@ -586,7 +586,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
         {
             ulong programId = ProgramIdOf(appletId);
 
-            // [OpenPak, HOME Menu work] The eShop button opens the Nintendo website in the
+            // [OpenPak, HOME Menu work] The eShop button opens the OpenPak Shop page in the
             // browser of the computer (the shop applet of the firmware cannot reach a store).
             if (appletId == AppletId.LibAppletShop)
             {

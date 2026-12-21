@@ -26,6 +26,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             { WebArgTLVType.DocumentPath,                   typeof(string) },
             { WebArgTLVType.DocumentKind,                   typeof(DocumentKind) },
             { WebArgTLVType.SystemDataId,                   typeof(ulong) },
+            { WebArgTLVType.ShareStartPage,                 typeof(uint) },
             { WebArgTLVType.Whitelist,                      typeof(string) },
             { WebArgTLVType.NewsFlag,                       typeof(bool) },
             { WebArgTLVType.UserID,                         typeof(UserId) },

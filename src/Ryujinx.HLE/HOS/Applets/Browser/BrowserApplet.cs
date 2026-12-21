@@ -1,13 +1,21 @@
 using Microsoft.IO;
 using Ryujinx.Common;
+using Ryujinx.Common.Configuration;
 using Ryujinx.Common.Logging;
 using Ryujinx.Common.Memory;
+using Ryujinx.HLE.FileSystem;
+using Ryujinx.HLE.HOS.Services.Account.Acc;
 using Ryujinx.HLE.HOS.Services.Am.AppletAE;
+using Ryujinx.HLE.HOS.Services.Caps.Types;
+using Ryujinx.OpenPak;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace Ryujinx.HLE.HOS.Applets.Browser
 {
@@ -22,10 +30,42 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
         private ShimKind _shimKind;
 
         private readonly Horizon _system;
+        private readonly object _bridgeLock = new();
+        private WebAppletLocalServer _activeServer;
+        private bool _bridgePending;
+        private bool _exitRequested;
 
         public BrowserApplet(Horizon system)
         {
             _system = system;
+        }
+
+        public bool RequestExit()
+        {
+            WebAppletLocalServer server;
+
+            lock (_bridgeLock)
+            {
+                if (!_bridgePending)
+                {
+                    return false;
+                }
+
+                _exitRequested = true;
+                server = _activeServer;
+            }
+
+            server?.RequestCancel();
+
+            return true;
+        }
+
+        private bool IsExitRequested()
+        {
+            lock (_bridgeLock)
+            {
+                return _exitRequested;
+            }
         }
 
         public ResultCode Start(AppletSession normalSession, AppletSession interactiveSession)
@@ -34,23 +74,55 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
 
             _commonArguments = IApplet.ReadStruct<CommonArguments>(_normalSession.Pop());
 
-            Logger.Stub?.PrintStub(LogClass.ServiceAm, $"WebApplet version: 0x{_commonArguments.AppletVersion:x8}");
-
             ReadOnlySpan<byte> webArguments = _normalSession.Pop();
 
             (_shimKind, _arguments) = BrowserArgument.ParseArguments(webArguments);
 
-            Logger.Stub?.PrintStub(LogClass.ServiceAm, $"Web Arguments: {_arguments.Count}");
+            string initialUrl = _arguments.Find(a => a.Type == WebArgTLVType.InitialURL)?.GetValue() as string;
+            string callbackUrl = _arguments.Find(a => a.Type == WebArgTLVType.CallbackUrl)?.GetValue() as string;
+            string lobbyParameter = _arguments.Find(a => a.Type == WebArgTLVType.LobbyParameter)?.GetValue() as string;
+            initialUrl = initialUrl?.Split('\0')[0];
+            callbackUrl = callbackUrl?.Split('\0')[0];
+            lobbyParameter = lobbyParameter?.Split('\0')[0];
+
+            Logger.Info?.Print(LogClass.ServiceAm,
+                $"[OpenPak][webapplet] created: title={_system.Device.Processes.ActiveApplication?.ProgramId:X16} version=0x{_commonArguments.AppletVersion:x8} shim={_shimKind} args={_arguments.Count} input=0x{webArguments.Length:X}");
+
+            if (!string.IsNullOrEmpty(initialUrl))
+            {
+                Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] initialUrl={initialUrl}");
+            }
+
+            if (!string.IsNullOrEmpty(callbackUrl))
+            {
+                Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] callbackUrl={callbackUrl}");
+            }
+
+            if (!string.IsNullOrEmpty(lobbyParameter))
+            {
+                Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] lobbyParameter={lobbyParameter}");
+            }
 
             foreach (BrowserArgument argument in _arguments)
             {
-                Logger.Stub?.PrintStub(LogClass.ServiceAm, $"{argument.Type}: {argument.GetValue()?.ToString()?.TrimEnd('\0')}");
-            }
+                string value;
 
-            string initialUrl = _arguments.Find(a => a.Type == WebArgTLVType.InitialURL)?.GetValue() as string;
-            string callbackUrl = _arguments.Find(a => a.Type == WebArgTLVType.CallbackUrl)?.GetValue() as string;
-            initialUrl = initialUrl?.Split('\0')[0];
-            callbackUrl = callbackUrl?.Split('\0')[0];
+                try
+                {
+                    value = argument.GetValue()?.ToString()?.TrimEnd('\0') ?? string.Empty;
+                }
+                catch (Exception ex)
+                {
+                    value = $"<unreadable: {ex.GetType().Name}>";
+                }
+
+                if (value.Length > 512)
+                {
+                    value = value[..512] + "...";
+                }
+
+                Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] arg {argument.Type} (0x{(ushort)argument.Type:X}): {value}");
+            }
             if (_shimKind == ShimKind.Web && _commonArguments.AppletVersion >= 0x80000 &&
                 IsPokemonTermsTitle(_system.Device.Processes.ActiveApplication?.ProgramId) &&
                 IsPokemonTermsCallback(initialUrl, callbackUrl))
@@ -63,54 +135,36 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 return ResultCode.Success;
             }
 
-            // via nn::web::ShowLobbyPage. That SDK path does StartLibraryApplet -> JoinLibraryApplet
-            // -> GetLibraryAppletExitReason -> PopFromOutChannel, and ASSERTS the applet output is
-            // exactly 0x1010 bytes (sizeof nn::web::LobbyPageReturnValue). The generic web responses
-            // below are the wrong size, so the SDK's NN_ABORT_UNLESS fired -> guest Break ->
-            // 2162-0001 crash. Push a correctly-sized, zeroed LobbyPageReturnValue (exit reason stays
-            // Normal because GetResult()==Success): a clean "lobby closed, no selection" so S2
-            // resumes the private lobby instead of crashing.
-            if (_shimKind == ShimKind.Lobby)
+            // [OpenPak] Share and Lobby applets exist as pages on the OpenPak console server, the
+            // same pages a real Switch browser applet would load. Run the page in the host browser
+            // through a loopback bridge that supplies the window.nx helpers and proxies the
+            // page's same-origin OpenPak requests.
+            if (_shimKind is ShimKind.Share or ShimKind.Lobby)
             {
-                // NSO Online Lounge web page (ShimKind.Lobby). Splatoon 2 opens this when VOICE CHAT
-                // part of the normal private-battle flow (with voice chat OFF, S2 never launches it
-                // and the in-game salon holds fine). We can't render Nintendo's lounge web UI, so just
-                // return a valid, correctly-sized (0x1010) LobbyPageReturnValue and complete normally,
-                // so S2 cleanly backs out of the voice-chat page instead of crashing (2162-0001) on the
-                // SDK's PopFromOutChannel size assert. (LobbyExitReason at offset 0 is informational
-                // here; S2 tears the lounge session down regardless once the page closes.)
-                Logger.Info?.Print(LogClass.ServiceAm, "[Lobby applet] NSO voice-chat lounge page (not needed for private battle) — showing notice + backing out");
-
-                // Tell the user WHY this happens instead of silently dropping them: the NSO voice-chat
-                // lounge needs the Nintendo Switch Online phone app, which isn't available here.
-                _system?.Device?.UIHandler?.DisplayMessageDialog(
-                    "OpenPak - Voice chat unavailable",
-                    "Splatoon 2 voice chat requires the Nintendo Switch Online phone app, which isn't available here.\n\n"
-                    + "Go back and TURN OFF voice chat in Splatoon 2, then start your private battle again.");
-
-                _normalSession.Push(new byte[0x1010]);
-                AppletStateChanged?.Invoke(this, null);
-
+                StartBrowserAppletBridge(lobbyParameter);
                 return ResultCode.Success;
             }
 
-            // eShop button redirect: games open the "Shop" shim when the user taps the
-            // eShop icon. Ryujinx has no real shop, so instead of the no-op stub we open a
-            // configurable URL in the host's default browser. Edit "eshop_url.txt" next to
-            // Ryujinx.exe to point it anywhere (OpenPak, your own store, or any URL).
+            // [OpenPak] The eShop button opens the OpenPak Shop page in the host browser
+            // through the same bridge the Share and Lobby applets use. An eshop_url.txt next
+            // to Ryujinx.exe still overrides the page with another address.
             if (_shimKind == ShimKind.Shop)
             {
-                OpenNintendoStore(_system);
+                OpenOpenPakShop(_system);
             }
 
-            if ((_commonArguments.AppletVersion >= 0x80000 && _shimKind == ShimKind.Web) || (_commonArguments.AppletVersion >= 0x30000 && _shimKind == ShimKind.Share))
+            byte[] response;
+            string responseDescription;
+
+            if (_commonArguments.AppletVersion >= 0x80000 && _shimKind == ShimKind.Web)
             {
                 List<BrowserOutput> result =
                 [
                     new(BrowserOutputType.ExitReason, (uint)WebExitReason.ExitButton)
                 ];
 
-                _normalSession.Push(BuildResponseNew(result));
+                response = BuildResponseNew(result);
+                responseDescription = "new exit button";
             }
             else
             {
@@ -119,23 +173,371 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                     ExitReason = WebExitReason.ExitButton,
                 };
 
-                _normalSession.Push(BuildResponseOld(result));
+                response = BuildResponseOld(result);
+                responseDescription = "old exit button";
             }
+
+            Logger.Info?.Print(LogClass.ServiceAm,
+                $"[OpenPak][webapplet] answering shim={_shimKind} result={responseDescription} response=0x{response.Length:X} bytes");
+
+            _normalSession.Push(response);
 
             AppletStateChanged?.Invoke(this, null);
 
             return ResultCode.Success;
         }
 
-        /// <summary>
-        /// [OpenPak] The eShop: the store of the Nintendo website (where games are bought), in
-        /// the language of the console, in the computer's browser. "eshop_url.txt" next to
-        /// Ryujinx.exe gives another address.
-        /// </summary>
-        public static void OpenNintendoStore(Horizon system)
+        private void StartBrowserAppletBridge(string lobbyParameter)
         {
-            string url = NintendoStoreUrl(system?.State.DesiredLanguageCode ?? 0);
+            lock (_bridgeLock)
+            {
+                _bridgePending = true;
+                _exitRequested = false;
+                _activeServer = null;
+            }
 
+            string titleId = (_system.Device.Processes.ActiveApplication?.ProgramId ?? 0).ToString("x16");
+            string shimKind = _shimKind.ToString();
+            string upstreamHost;
+            string upstreamPathAndQuery;
+            string localPagePath;
+            string localQuery;
+            byte[] screenshot = null;
+            string screenshotName = null;
+            string screenshotContentType = "image/jpeg";
+
+            if (_shimKind == ShimKind.Share)
+            {
+                upstreamHost = "web-lp1.share.srv.nintendo.net";
+                bool settings = GetUInt32Argument(WebArgTLVType.ShareStartPage) == 1;
+                string path = settings ? "/settings/" : "/";
+                string query = $"?app_id={titleId}&file_type=screenshot&file_count=1";
+                upstreamPathAndQuery = path + query;
+                localPagePath = path;
+                localQuery = query;
+
+                BrowserArgument albumEntry = _arguments.Find(a => a.Type == WebArgTLVType.ApplicationAlbumEntry);
+                screenshot = FindAlbumScreenshot(albumEntry, out screenshotName, out screenshotContentType);
+            }
+            else
+            {
+                upstreamHost = "web-lp1.znc.srv.nintendo.net";
+                string query = $"?app_id={titleId}";
+                if (!string.IsNullOrEmpty(lobbyParameter))
+                {
+                    query += $"&param={Uri.EscapeDataString(lobbyParameter)}";
+                }
+
+                upstreamPathAndQuery = "/lobby/" + query;
+                localPagePath = "/__applet/lobby";
+                localQuery = query;
+            }
+
+            _ = Task.Run(() => RunBrowserAppletBridgeAsync(
+                shimKind,
+                upstreamHost,
+                upstreamPathAndQuery,
+                localPagePath,
+                localQuery,
+                screenshot,
+                screenshotName,
+                screenshotContentType));
+        }
+
+        private async Task RunBrowserAppletBridgeAsync(
+            string shimKind,
+            string upstreamHost,
+            string upstreamPathAndQuery,
+            string localPagePath,
+            string localQuery,
+            byte[] screenshot,
+            string screenshotName,
+            string screenshotContentType)
+        {
+            WebAppletPageResult result = null;
+            WebAppletLocalServer server = null;
+
+            try
+            {
+                string token = ResolveWebAppletToken();
+                OpenPakResponse page = IsExitRequested() ? new OpenPakResponse() : OpenPakHttp.Get(upstreamHost, upstreamPathAndQuery);
+
+                if (IsExitRequested())
+                {
+                    Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] bridge cancelled before opening shim={shimKind}");
+                }
+                else if (page.Status != 200 || page.BodyBytes.Length == 0)
+                {
+                    Logger.Warning?.Print(LogClass.ServiceAm,
+                        $"[OpenPak][webapplet] bridge page {upstreamHost}{upstreamPathAndQuery} unavailable (status {page.Status}); falling back");
+                }
+                else
+                {
+                    server = new WebAppletLocalServer(
+                        shimKind,
+                        upstreamHost,
+                        upstreamPathAndQuery,
+                        localPagePath,
+                        localQuery,
+                        page,
+                        screenshot,
+                        screenshotName,
+                        screenshotContentType,
+                        token);
+
+                    bool exitRequested;
+
+                    lock (_bridgeLock)
+                    {
+                        _activeServer = server;
+                        exitRequested = _exitRequested;
+                    }
+
+                    if (exitRequested)
+                    {
+                        server.RequestCancel();
+                    }
+                    else
+                    {
+                        Logger.Info?.Print(LogClass.ServiceAm,
+                            $"[OpenPak][webapplet] bridge opened {shimKind} page {upstreamHost}{upstreamPathAndQuery} at {server.LocalUrl} (screenshot={screenshot?.Length ?? 0} bytes)");
+
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo
+                            {
+                                FileName = server.LocalUrl,
+                                UseShellExecute = true,
+                            });
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] could not open host browser: {ex.Message}");
+                            server.Dispose();
+                            server = null;
+                            lock (_bridgeLock)
+                            {
+                                _activeServer = null;
+                            }
+                        }
+                    }
+
+                    if (server != null)
+                    {
+                        result = await server.WaitForResultAsync(TimeSpan.FromMinutes(10));
+
+                        if (result == null)
+                        {
+                            Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] bridge timed out shim={shimKind}");
+                            result = new WebAppletPageResult
+                            {
+                                Result = "cancel",
+                                CallbackUrl = shimKind == "Share" ? "https://localhost/share/result=cancel" : "https://localhost/lobby/",
+                            };
+                        }
+                        else
+                        {
+                            Logger.Info?.Print(LogClass.ServiceAm,
+                                $"[OpenPak][webapplet] bridge result shim={shimKind} result={result.Result} service={result.Service} id={result.Id}");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] bridge failed: {ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                lock (_bridgeLock)
+                {
+                    if (ReferenceEquals(_activeServer, server))
+                    {
+                        _activeServer = null;
+                    }
+                }
+
+                server?.Dispose();
+            }
+
+            byte[] response;
+            if (shimKind == "Share")
+            {
+                response = BuildShareResponse(result);
+            }
+            else
+            {
+                // The SDK expects LobbyPageReturnValue (0x1010 bytes).
+                response = new byte[0x1010];
+            }
+
+            Logger.Info?.Print(LogClass.ServiceAm,
+                $"[OpenPak][webapplet] answering shim={shimKind} result=bridge response=0x{response.Length:X} bytes");
+
+            _normalSession.Push(response);
+            AppletStateChanged?.Invoke(this, null);
+
+            lock (_bridgeLock)
+            {
+                _bridgePending = false;
+                _exitRequested = false;
+            }
+        }
+
+        private string ResolveWebAppletToken()
+        {
+            string uid = null;
+            BrowserArgument userArg = _arguments.Find(a => a.Type == WebArgTLVType.UserID);
+
+            if (userArg != null && userArg.Value.Length >= 16)
+            {
+                try
+                {
+                    uid = new UserId(userArg.Value).ToString();
+                }
+                catch
+                {
+                }
+            }
+
+            return ResolveWebAppletToken(uid);
+        }
+
+        private static string ResolveWebAppletToken(string uid)
+        {
+            if (string.IsNullOrEmpty(uid) || uid == "00000000000000000000000000000000")
+            {
+                uid = OpenPakAccount.ProfileUserId;
+            }
+
+            if (string.IsNullOrEmpty(uid))
+            {
+                return string.Empty;
+            }
+
+            string token = OpenPakSession.IdToken(uid);
+
+            if (string.IsNullOrEmpty(token) && OpenPakNetwork.Enabled)
+            {
+                try
+                {
+                    OpenPakSession.Ensure(uid);
+                    token = OpenPakSession.IdToken(uid);
+                }
+                catch
+                {
+                }
+            }
+
+            return token ?? string.Empty;
+        }
+
+        private uint? GetUInt32Argument(WebArgTLVType type)
+        {
+            BrowserArgument argument = _arguments.Find(a => a.Type == type);
+            if (argument != null && argument.Value.Length >= 4)
+            {
+                return BitConverter.ToUInt32(argument.Value, 0);
+            }
+
+            return null;
+        }
+
+        private static byte[] FindAlbumScreenshot(BrowserArgument albumEntry, out string fileName, out string contentType)
+        {
+            string root = Path.Combine(VirtualFileSystem.GetSdCardPath(), "Nintendo", "Album");
+            string path = null;
+
+            if (albumEntry != null && albumEntry.Value.Length >= 0x20)
+            {
+                ApplicationAlbumEntry entry = IApplet.ReadStruct<ApplicationAlbumEntry>(albumEntry.Value);
+                AlbumFileDateTime dateTime = entry.AlbumFileDateTime;
+                string hash = Convert.ToHexString(SHA256.HashData(BitConverter.GetBytes(entry.TitleId)))[..0x20];
+                string candidate = Path.Combine(
+                    root,
+                    dateTime.Year.ToString("0000"),
+                    dateTime.Month.ToString("00"),
+                    dateTime.Day.ToString("00"),
+                    $"{dateTime.Year:0000}{dateTime.Month:00}{dateTime.Day:00}{dateTime.Hour:00}{dateTime.Minute:00}{dateTime.Second:00}{dateTime.UniqueId:00}-{hash}.jpg");
+
+                if (File.Exists(candidate))
+                {
+                    path = candidate;
+                }
+            }
+
+            if (path == null && Directory.Exists(root))
+            {
+                try
+                {
+                    path = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                        .Where(file => file.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                        .OrderByDescending(File.GetLastWriteTimeUtc)
+                        .FirstOrDefault();
+                }
+                catch
+                {
+                }
+            }
+
+            if (path == null)
+            {
+                fileName = null;
+                contentType = "image/jpeg";
+                return null;
+            }
+
+            fileName = Path.GetFileName(path);
+            contentType = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
+
+            try
+            {
+                return File.ReadAllBytes(path);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private byte[] BuildShareResponse(WebAppletPageResult result)
+        {
+            bool success = result != null && string.Equals(result.Result, "success", StringComparison.OrdinalIgnoreCase);
+            string callbackUrl = result?.CallbackUrl;
+
+            if (string.IsNullOrEmpty(callbackUrl))
+            {
+                callbackUrl = success ? "https://localhost/share/result=success" : "https://localhost/share/result=cancel";
+            }
+
+            byte[] lastUrl = Encoding.UTF8.GetBytes(callbackUrl + "\0");
+            string serviceName = success ? (string.IsNullOrEmpty(result.Service) ? "openverse" : result.Service) : string.Empty;
+            string postId = success ? result.Id ?? string.Empty : string.Empty;
+            byte[] serviceNameBytes = Encoding.UTF8.GetBytes(serviceName + "\0");
+            byte[] postIdBytes = Encoding.UTF8.GetBytes(postId + "\0");
+
+            List<BrowserOutput> output =
+            [
+                new(BrowserOutputType.ExitReason, (uint)(success ? WebExitReason.LastUrl : WebExitReason.ExitButton)),
+                new(BrowserOutputType.LastUrl, lastUrl),
+                new(BrowserOutputType.LastUrlSize, (ulong)lastUrl.Length),
+                new(BrowserOutputType.SharePostResult, success ? 0u : 1u),
+                new(BrowserOutputType.PostServiceName, serviceNameBytes),
+                new(BrowserOutputType.PostServiceNameSize, (ulong)serviceNameBytes.Length),
+                new(BrowserOutputType.PostId, postIdBytes),
+                new(BrowserOutputType.PostIdSize, (ulong)postIdBytes.Length),
+            ];
+
+            return BuildResponseNew(ShimKind.Share, output);
+        }
+
+        /// <summary>
+        /// [OpenPak] The eShop: the OpenPak Shop page (hac.lp1.savanna.srv.nintendo.net/top)
+        /// served through the host-browser bridge, with the OpenPak account token handed to
+        /// the page. "eshop_url.txt" next to Ryujinx.exe still opens another address instead.
+        /// </summary>
+        public static void OpenOpenPakShop(Horizon system)
+        {
             try
             {
                 string exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? "") ?? "";
@@ -143,7 +545,9 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
 
                 if (File.Exists(cfg) && File.ReadAllText(cfg).Trim() is { Length: > 0 } content)
                 {
-                    url = content;
+                    Process.Start(new ProcessStartInfo { FileName = content, UseShellExecute = true });
+                    Logger.Info?.Print(LogClass.ServiceAm, $"[eShop redirect] opened {content} in host browser");
+                    return;
                 }
             }
             catch (Exception ex)
@@ -151,41 +555,71 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 Logger.Warning?.Print(LogClass.ServiceAm, $"[eShop redirect] config read failed: {ex.Message}");
             }
 
+            _ = Task.Run(() => RunOpenPakShopBridgeAsync(system));
+        }
+
+        private static async Task RunOpenPakShopBridgeAsync(Horizon system)
+        {
+            const string UpstreamHost = "hac.lp1.savanna.srv.nintendo.net";
+            const string UpstreamPath = "/top";
+
+            WebAppletLocalServer server = null;
+
             try
             {
-                Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+                string uid = OpenPakAccount.ProfileUserId;
+                if (string.IsNullOrEmpty(uid))
+                {
+                    uid = system?.AccountManager?.LastOpenedUser?.UserId.ToString();
+                }
 
-                Logger.Info?.Print(LogClass.ServiceAm, $"[eShop redirect] opened {url} in host browser");
+                string token = ResolveWebAppletToken(uid);
+                OpenPakResponse page = OpenPakHttp.Get(UpstreamHost, UpstreamPath);
+
+                if (page.Status != 200 || page.BodyBytes.Length == 0)
+                {
+                    Logger.Warning?.Print(LogClass.ServiceAm,
+                        $"[OpenPak][webapplet] shop page {UpstreamHost}{UpstreamPath} unavailable (status {page.Status})");
+                    return;
+                }
+
+                server = new WebAppletLocalServer(
+                    "Shop",
+                    UpstreamHost,
+                    UpstreamPath,
+                    "/top",
+                    string.Empty,
+                    page,
+                    null,
+                    null,
+                    null,
+                    token);
+
+                Logger.Info?.Print(LogClass.ServiceAm,
+                    $"[OpenPak][webapplet] opened Shop page {UpstreamHost}{UpstreamPath} at {server.LocalUrl} (token={(string.IsNullOrEmpty(token) ? "none" : "present")})");
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = server.LocalUrl,
+                    UseShellExecute = true,
+                });
+
+                WebAppletPageResult result = await server.WaitForResultAsync(TimeSpan.FromMinutes(60));
+
+                Logger.Info?.Print(LogClass.ServiceAm,
+                    result == null
+                        ? "[OpenPak][webapplet] Shop bridge timed out"
+                        : $"[OpenPak][webapplet] Shop closed result={result.Result}");
             }
             catch (Exception ex)
             {
-                Logger.Warning?.Print(LogClass.ServiceAm, $"[eShop redirect] failed to open {url}: {ex.Message}");
+                Logger.Warning?.Print(LogClass.ServiceAm,
+                    $"[OpenPak][webapplet] Shop bridge failed: {ex.GetType().Name}: {ex.Message}");
             }
-        }
-
-        // [OpenPak] The eShop button opens the store of the Nintendo website, in the language of
-        // the console.
-        private static string NintendoStoreUrl(long languageCode)
-        {
-            string code = System.Text.Encoding.ASCII.GetString(BitConverter.GetBytes(languageCode)).TrimEnd('\0');
-
-            return code switch
+            finally
             {
-                "ja" => "https://store-jp.nintendo.com/",
-                "en-US" => "https://www.nintendo.com/us/store/",
-                "fr" => "https://www.nintendo.com/fr-fr/Jeux/Jeux-347085.html",
-                "fr-CA" => "https://www.nintendo.com/fr-ca/",
-                "de" => "https://www.nintendo.com/de-de/",
-                "it" => "https://www.nintendo.com/it-it/",
-                "es" => "https://www.nintendo.com/es-es/",
-                "es-419" => "https://www.nintendo.com/es-mx/",
-                "nl" => "https://www.nintendo.com/nl-nl/",
-                "pt" => "https://www.nintendo.com/pt-pt/",
-                "pt-BR" => "https://www.nintendo.com/pt-br/",
-                "ko" => "https://www.nintendo.com/kr/",
-                "zh-TW" or "zh-Hant" or "zh-CN" or "zh-Hans" => "https://www.nintendo.com/tw/",
-                _ => "https://www.nintendo.com/en-gb/",
-            };
+                server?.Dispose();
+            }
         }
 
         private static byte[] BuildResponseOld(WebCommonReturnValue result)

@@ -121,7 +121,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
         // stays where it was.
         private void AnswerEshop(Horizon system)
         {
-            Applets.Browser.BrowserApplet.OpenNintendoStore(system);
+            Applets.Browser.BrowserApplet.OpenOpenPakShop(system);
 
             byte[] answer = new byte[0x18];
 
@@ -218,6 +218,11 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
                 return ResultCode.Success;
             }
 
+            if (_applet is Applets.Browser.BrowserApplet browser && browser.RequestExit())
+            {
+                return ResultCode.Success;
+            }
+
             // TODO: Since we don't support software Applet for now, we can just signals the changed state of the applet.
             _stateChangedEvent.ReadableEvent.Signal();
 
@@ -277,7 +282,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
 
             // [OpenPak] The HOME Menu asks who visits the eShop: the user selection's settings
             // (0xA0 bytes) with no application (+0x88) and the purpose 2 (+0x98; 0x10 when a
-            // game is started). The Nintendo website's store is opened instead (no account needed).
+            // game is started). The OpenPak Shop page is opened instead, with the linked account.
             if (_appletId == AppletId.PlayerSelect && _real != null && data.Data.Length == 0xA0 &&
                 BitConverter.ToUInt64(data.Data, 0x88) == 0 && BitConverter.ToUInt32(data.Data, 0x98) == 2)
             {
@@ -433,6 +438,10 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
             if (_real != null)
             {
                 RealAppletManager.RequestFinish(_real);
+            }
+            else if (_applet is Applets.Browser.BrowserApplet browser)
+            {
+                browser.RequestExit();
             }
 
             return ResultCode.Success;
