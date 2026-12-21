@@ -62,6 +62,14 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
             Refcount = 1;
         }
 
+        public void ReplaceSocket(ISocketImpl socket)
+        {
+            ISocketImpl previous = Socket;
+            Socket = socket;
+            _sniDone = true;
+            previous?.Dispose();
+        }
+
         private static SocketFlags ConvertBsdSocketFlags(BsdSocketFlags bsdSocketFlags)
         {
             SocketFlags socketFlags = SocketFlags.None;
@@ -362,7 +370,14 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
 
         public bool Poll(int microSeconds, SelectMode mode)
         {
-            return Socket.Poll(microSeconds, mode);
+            try
+            {
+                return Socket.Poll(microSeconds, mode);
+            }
+            catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+            {
+                return false;
+            }
         }
 
         public LinuxError Shutdown(BsdSocketShutdownFlags how)
@@ -375,12 +390,21 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
             }
             catch (SocketException exception)
             {
+                if (exception.SocketErrorCode == SocketError.NotConnected)
+                {
+                    return LinuxError.ENOTCONN;
+                }
+
                 if (exception.SocketErrorCode != SocketError.WouldBlock)
                 {
                     Logger.Warning?.Print(LogClass.ServiceBsd, $"Socket Exception: {exception}");
                 }
 
                 return WinSockHelper.ConvertError((WsaError)exception.ErrorCode);
+            }
+            catch (ObjectDisposedException)
+            {
+                return LinuxError.EBADF;
             }
         }
 

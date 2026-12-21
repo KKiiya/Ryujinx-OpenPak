@@ -115,19 +115,34 @@ namespace Ryujinx.OpenPak
                 return false;
             }
 
-            if (!HostMatchesCertificate(host, certificate))
-            {
-                return false;
-            }
-
             // A chain trusted by the host roots always passes.
             if (errors == SslPolicyErrors.None)
             {
                 return true;
             }
 
+            if (!HostMatchesCertificate(host, certificate))
+            {
+                Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] certificate host mismatch for {host} (errors={errors})");
+                return false;
+            }
+
+            if (errors == SslPolicyErrors.RemoteCertificateNameMismatch)
+            {
+                // The host matched our own wildcard check above; the chain is trusted.
+                return true;
+            }
+
             if (!OpenPakNetwork.IsPinnedCaTrustedFor(host))
             {
+                // Public hosts use the host trust store. Rebuild the chain explicitly in case
+                // the platform callback reported an avoidable chain error.
+                if (ValidateSystemCertificate(certificate, chain))
+                {
+                    return true;
+                }
+
+                Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] certificate rejected for {host} (errors={errors}, issuer={certificate.Issuer})");
                 return false;
             }
 
@@ -139,8 +154,46 @@ namespace Ryujinx.OpenPak
                 pinned.ChainPolicy.CustomTrustStore.Add(ca);
                 pinned.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
                 pinned.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
+                if (chain != null)
+                {
+                    foreach (X509ChainElement element in chain.ChainElements)
+                    {
+                        pinned.ChainPolicy.ExtraStore.Add(element.Certificate);
+                    }
+                }
+
                 bool ok = pinned.Build(certificate);
-                return ok || pinned.ChainStatus.All(status => status.Status is X509ChainStatusFlags.NoError);
+                if (ok || pinned.ChainStatus.All(status => status.Status is X509ChainStatusFlags.NoError))
+                {
+                    return true;
+                }
+
+                Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] pinned certificate rejected for {host} (errors={errors})");
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool ValidateSystemCertificate(X509Certificate2 certificate, X509Chain chain)
+        {
+            try
+            {
+                using X509Chain built = new();
+                built.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                built.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
+                if (chain != null)
+                {
+                    foreach (X509ChainElement element in chain.ChainElements)
+                    {
+                        built.ChainPolicy.ExtraStore.Add(element.Certificate);
+                    }
+                }
+
+                bool ok = built.Build(certificate);
+                return ok || built.ChainStatus.All(status => status.Status is X509ChainStatusFlags.NoError);
             }
             catch
             {

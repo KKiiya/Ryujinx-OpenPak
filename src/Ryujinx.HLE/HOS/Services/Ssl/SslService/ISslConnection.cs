@@ -219,6 +219,11 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
                     context.ResponseData.Write(0);
                 }
             }
+            else
+            {
+                context.ResponseData.Write(0);
+                context.ResponseData.Write(0);
+            }
 
             return result;
         }

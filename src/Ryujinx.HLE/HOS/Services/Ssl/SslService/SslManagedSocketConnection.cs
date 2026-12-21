@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Threading;
 
 namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
 {
@@ -24,6 +25,7 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
         private SslStream _stream;
         private bool _isBlockingSocket;
         private int _previousReadTimeout;
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _ipv6PreferredHosts = new(StringComparer.Ordinal);
 
         public SslManagedSocketConnection(BsdContext bsdContext, SslVersion sslVersion, int socketFd, ISocket socket)
         {
@@ -36,36 +38,60 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
 
         private void StartSslOperation()
         {
-            // Save blocking state
-            _isBlockingSocket = Socket.Blocking;
+            try
+            {
+                // Save blocking state
+                _isBlockingSocket = Socket.Blocking;
 
-            // Force blocking for SslStream
-            Socket.Blocking = true;
+                // Force blocking for SslStream
+                Socket.Blocking = true;
+            }
+            catch
+            {
+                _isBlockingSocket = true;
+            }
         }
 
         private void EndSslOperation()
         {
-            // Restore blocking state
-            Socket.Blocking = _isBlockingSocket;
+            try
+            {
+                // Restore blocking state
+                Socket.Blocking = _isBlockingSocket;
+            }
+            catch
+            {
+            }
         }
 
         private void StartSslReadOperation()
         {
             StartSslOperation();
 
-            if (!_isBlockingSocket)
+            if (!_isBlockingSocket && _stream != null)
             {
-                _previousReadTimeout = _stream.ReadTimeout;
-
-                _stream.ReadTimeout = 1;
+                try
+                {
+                    _previousReadTimeout = _stream.ReadTimeout;
+                    _stream.ReadTimeout = 1;
+                }
+                catch
+                {
+                }
             }
         }
 
         private void EndSslReadOperation()
         {
-            if (!_isBlockingSocket)
+            if (!_isBlockingSocket && _stream != null)
             {
-                _stream.ReadTimeout = _previousReadTimeout;
+                try
+                {
+                    _stream.ReadTimeout = _previousReadTimeout;
+                }
+                catch
+                {
+                }
             }
 
             EndSslOperation();
@@ -181,17 +207,6 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
                 ? OpenPakConfig.NormaliseHost(hostName)
                 : (Socket.RemoteEndPoint is IPEndPoint endpoint ? endpoint.Address.ToString() : string.Empty);
 
-            ISocketImpl socketImpl = ((ManagedSocket)Socket).Socket;
-            Stream socketStream = socketImpl is DefaultSocket hostSocket
-                ? new NetworkStream(hostSocket.BaseSocket, false)
-                : new SocketImplStream(socketImpl);
-
-            _stream = new SslStream(socketStream, false,
-                (sender, certificate, chain, errors) =>
-                    certificate is System.Security.Cryptography.X509Certificates.X509Certificate2 cert2 &&
-                    OpenPakHttp.VerifyServerCertificate(expectedHost, cert2, chain, errors),
-                null);
-
             // [OpenPak] ALPN policy. DEFAULT = http/1.1 ONLY: NEX (MK8/Splatoon 2) is PRUDP over
             // WebSocket, which REQUIRES the HTTP/1.1 Upgrade handshake. When we advertised h2 globally,
             // an HTTP/2-capable server selected h2 (server-side preference wins), the WS upgrade could
@@ -236,7 +251,8 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
                 CertificateRevocationCheckMode = System.Security.Cryptography.X509Certificates.X509RevocationMode.NoCheck,
                 ApplicationProtocols = appProtocols,
             };
-            if (OpenPakNetwork.IsPinnedCaTrustedFor(expectedHost))
+            bool pinnedHost = OpenPakNetwork.IsPinnedCaTrustedFor(expectedHost);
+            if (pinnedHost)
             {
                 var clientCertificate = OpenPakHttp.LoadClientCertificate(OpenPakSession.ServerKey);
                 if (clientCertificate != null)
@@ -245,10 +261,209 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
                 }
             }
 
-            _stream.AuthenticateAsClient(sslOptions);
-            EndSslOperation();
+            if (!pinnedHost && !string.IsNullOrEmpty(expectedHost) && _ipv6PreferredHosts.ContainsKey(expectedHost))
+            {
+                ISocketImpl currentImpl = ((ManagedSocket)Socket).Socket;
+                if (TrySwitchToIPv6(expectedHost, currentImpl, out _))
+                {
+                    Logger.Info?.Print(LogClass.ServiceSsl, $"[SSL] using IPv6 for {expectedHost}");
+                }
+            }
 
-            return ResultCode.Success;
+            try
+            {
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    bool certificateRejected = false;
+                    ISocketImpl socketImpl = ((ManagedSocket)Socket).Socket;
+                    Stream socketStream = socketImpl is DefaultSocket hostSocket
+                        ? new NetworkStream(hostSocket.BaseSocket, false)
+                        : new SocketImplStream(socketImpl);
+
+                    _stream = new SslStream(socketStream, false,
+                        (sender, certificate, chain, errors) =>
+                        {
+                            if (certificate == null)
+                            {
+                                certificateRejected = true;
+
+                                return false;
+                            }
+
+                            System.Security.Cryptography.X509Certificates.X509Certificate2 cert2 =
+                                certificate as System.Security.Cryptography.X509Certificates.X509Certificate2 ??
+                                new System.Security.Cryptography.X509Certificates.X509Certificate2(certificate);
+
+                            bool accepted = OpenPakHttp.VerifyServerCertificate(expectedHost, cert2, chain, errors);
+                            if (!accepted)
+                            {
+                                certificateRejected = true;
+                            }
+
+                            return accepted;
+                        },
+                        null);
+
+                    try
+                    {
+                        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(20));
+                        _stream.AuthenticateAsClientAsync(sslOptions, timeout.Token).GetAwaiter().GetResult();
+
+                        return ResultCode.Success;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] handshake timed out for {expectedHost}");
+
+                        return ResultCode.Timeout;
+                    }
+                    catch (AuthenticationException exception)
+                    {
+                        string fallbackError = null;
+
+                        if (attempt == 0 && certificateRejected && !pinnedHost &&
+                            TrySwitchToIPv6(expectedHost, socketImpl, out fallbackError))
+                        {
+                            _ipv6PreferredHosts.TryAdd(expectedHost, 0);
+                            Logger.Info?.Print(LogClass.ServiceSsl, $"[SSL] IPv4 certificate rejected for {expectedHost}; retrying over IPv6");
+
+                            continue;
+                        }
+
+                        if (attempt == 0 && certificateRejected && !pinnedHost && !string.IsNullOrEmpty(fallbackError))
+                        {
+                            Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] IPv6 fallback failed for {expectedHost}: {fallbackError}");
+                        }
+
+                        Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] handshake failed for {expectedHost}: {exception.Message}");
+
+                        return ResultCode.ConnectionAbort;
+                    }
+                    catch (IOException exception)
+                    {
+                        if (exception.InnerException is SocketException socketException &&
+                            TryTranslateWinSockError(_isBlockingSocket, (WsaError)socketException.SocketErrorCode, out ResultCode result))
+                        {
+                            return result;
+                        }
+
+                        Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] handshake I/O failed for {expectedHost}: {exception.Message}");
+
+                        return ResultCode.ConnectionReset;
+                    }
+                    catch (SocketException exception)
+                    {
+                        if (TryTranslateWinSockError(_isBlockingSocket, (WsaError)exception.SocketErrorCode, out ResultCode result))
+                        {
+                            return result;
+                        }
+
+                        Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] handshake socket failed for {expectedHost}: {exception.Message}");
+
+                        return ResultCode.ConnectionReset;
+                    }
+                    catch (Exception exception)
+                    {
+                        Logger.Warning?.Print(LogClass.ServiceSsl, $"[SSL] handshake failed for {expectedHost}: {exception.GetType().Name}: {exception.Message}");
+
+                        return ResultCode.ConnectionAbort;
+                    }
+                }
+
+                return ResultCode.ConnectionAbort;
+            }
+            finally
+            {
+                EndSslOperation();
+            }
+        }
+
+        private bool TrySwitchToIPv6(string host, ISocketImpl currentImpl, out string error)
+        {
+            error = string.Empty;
+
+            if (currentImpl is not DefaultSocket hostSocket || hostSocket.AddressFamily != AddressFamily.InterNetwork)
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(host) || IPAddress.TryParse(host, out _))
+            {
+                return false;
+            }
+
+            if (Socket.RemoteEndPoint is not IPEndPoint remote || remote.Port <= 0)
+            {
+                error = "no remote port";
+
+                return false;
+            }
+
+            IPAddress[] addresses;
+            try
+            {
+                addresses = Dns.GetHostAddresses(host);
+            }
+            catch (Exception exception)
+            {
+                error = exception.Message;
+
+                return false;
+            }
+
+            foreach (IPAddress address in addresses)
+            {
+                if (address.AddressFamily != AddressFamily.InterNetworkV6 ||
+                    address.IsIPv4MappedToIPv6 ||
+                    address.IsIPv6LinkLocal ||
+                    address.IsIPv6SiteLocal ||
+                    address.IsIPv6Multicast ||
+                    IPAddress.IsLoopback(address))
+                {
+                    continue;
+                }
+
+                Socket candidate = null;
+
+                try
+                {
+                    candidate = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp)
+                    {
+                        NoDelay = true,
+                        Blocking = true,
+                    };
+
+                    using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+                    candidate.ConnectAsync(new IPEndPoint(address, remote.Port), timeout.Token).AsTask().GetAwaiter().GetResult();
+
+                    DefaultSocket replacement = new(candidate, hostSocket.LanInterfaceId)
+                    {
+                        Blocking = true,
+                    };
+
+                    candidate = null;
+
+                    try
+                    {
+                        _stream?.Dispose();
+                    }
+                    catch
+                    {
+                    }
+
+                    _stream = null;
+                    ((ManagedSocket)Socket).ReplaceSocket(replacement);
+
+                    return true;
+                }
+                catch (Exception exception)
+                {
+                    error = exception.Message;
+                    candidate?.Dispose();
+                }
+            }
+
+            return false;
         }
 
         public ResultCode Peek(out int peekCount, Memory<byte> buffer)
@@ -315,11 +530,29 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
 
         public ResultCode Read(out int readCount, Memory<byte> buffer)
         {
-            if (Buffered() == 0 && !Socket.Poll(0, SelectMode.SelectRead))
+            try
+            {
+                if (Buffered() == 0 && !Socket.Poll(0, SelectMode.SelectRead))
+                {
+                    readCount = -1;
+
+                    return ResultCode.WouldBlock;
+                }
+            }
+            catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
             {
                 readCount = -1;
 
-                return ResultCode.WouldBlock;
+                return exception is SocketException socket && TryTranslateWinSockError(_isBlockingSocket, (WsaError)socket.SocketErrorCode, out ResultCode result)
+                    ? result
+                    : ResultCode.ConnectionReset;
+            }
+
+            if (_stream == null)
+            {
+                readCount = -1;
+
+                return ResultCode.ConnectionAbort;
             }
 
             StartSslReadOperation();
@@ -340,15 +573,17 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
                     {
                         return result;
                     }
-                    else
-                    {
-                        throw socketException;
-                    }
                 }
-                else
-                {
-                    throw;
-                }
+
+                return ResultCode.ConnectionReset;
+            }
+            catch (Exception exception) when (exception is AuthenticationException or ObjectDisposedException or InvalidOperationException or SocketException)
+            {
+                readCount = -1;
+
+                return exception is SocketException socket && TryTranslateWinSockError(_isBlockingSocket, (WsaError)socket.SocketErrorCode, out ResultCode result)
+                    ? result
+                    : ResultCode.ConnectionReset;
             }
             finally
             {
@@ -360,11 +595,29 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
 
         public ResultCode Write(out int writtenCount, ReadOnlyMemory<byte> buffer)
         {
-            if (!Socket.Poll(0, SelectMode.SelectWrite))
+            try
             {
-                writtenCount = 0;
+                if (!Socket.Poll(0, SelectMode.SelectWrite))
+                {
+                    writtenCount = 0;
 
-                return ResultCode.WouldBlock;
+                    return ResultCode.WouldBlock;
+                }
+            }
+            catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+            {
+                writtenCount = -1;
+
+                return exception is SocketException socket && TryTranslateWinSockError(_isBlockingSocket, (WsaError)socket.SocketErrorCode, out ResultCode result)
+                    ? result
+                    : ResultCode.ConnectionReset;
+            }
+
+            if (_stream == null)
+            {
+                writtenCount = -1;
+
+                return ResultCode.ConnectionAbort;
             }
 
             StartSslOperation();
@@ -385,15 +638,17 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
                     {
                         return result;
                     }
-                    else
-                    {
-                        throw socketException;
-                    }
                 }
-                else
-                {
-                    throw;
-                }
+
+                return ResultCode.ConnectionReset;
+            }
+            catch (Exception exception) when (exception is AuthenticationException or ObjectDisposedException or InvalidOperationException or SocketException)
+            {
+                writtenCount = -1;
+
+                return exception is SocketException socket && TryTranslateWinSockError(_isBlockingSocket, (WsaError)socket.SocketErrorCode, out ResultCode result)
+                    ? result
+                    : ResultCode.ConnectionReset;
             }
             finally
             {
@@ -408,6 +663,14 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
 
         public ResultCode GetServerCertificate(string hostname, Span<byte> certificates, out uint storageSize, out uint certificateCount)
         {
+            storageSize = 0;
+            certificateCount = 0;
+
+            if (_stream?.RemoteCertificate == null)
+            {
+                return ResultCode.ConnectionAbort;
+            }
+
             byte[] rawCertData = _stream.RemoteCertificate.GetRawCertData();
 
             storageSize = (uint)rawCertData.Length;
@@ -425,7 +688,21 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.SslService
 
         public void Dispose()
         {
-            _bsdContext.CloseFileDescriptor(SocketFd);
+            try
+            {
+                _stream?.Dispose();
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                _bsdContext.CloseFileDescriptor(SocketFd);
+            }
+            catch
+            {
+            }
         }
     }
 }

@@ -30,6 +30,8 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Proxy
 
         private readonly string _lanInterfaceId;
 
+        public string LanInterfaceId => _lanInterfaceId;
+
         public DefaultSocket(Socket baseSocket, string lanInterfaceId)
         {
             _lanInterfaceId = lanInterfaceId;
