@@ -33,7 +33,7 @@ namespace Ryujinx.Ava.Systems
         // State/Details/Timestamps/Assets/Party/Secrets/Type/StatusDisplay.
         //
         //
-        private const string OpenPakApplicationId = "1539653082152050789";
+        private const string OpenPakApplicationId = "1584041632293060711";
 
         private const int ApplicationByteLimit = 128;
         private const string Ellipsis = "…";
@@ -291,7 +291,7 @@ namespace Ryujinx.Ava.Systems
                 // On the menu, the big picture is the player's own (their OpenPak profile picture).
                 if (onOpenPak && OpenPakAccount.Pid != 0)
                 {
-                    presence.Assets.LargeImageKey = $"{OpenPakEndpoint.Canonical}/static/icon.svg";
+                    presence.Assets.LargeImageKey = OpenPakIcons.NetworkUrl();
                     presence.Assets.LargeImageText = TruncateToByteLength(
                         string.IsNullOrEmpty(OpenPakAccount.Username) ? "Nintendo Switch HOME Menu" : OpenPakAccount.Username);
                     presence.Assets.SmallImageKey = OpenPakIcons.GameUrl(tid) is { Length: > 0 } menu ? menu : OpenPakIcons.NetworkUrl();

@@ -2,9 +2,11 @@ namespace Ryujinx.Ava.Systems
 {
     internal static class OpenPakIcons
     {
-        private const string Base = "https://openpak.org/static/";
+        private const string Base = "https://openpak.org/titles/icon/";
 
-        public static string NetworkUrl() => Base + "openpak.png";
+        // Discord Rich Presence asset key on the OpenPak application. The logo is supplied
+        // from Logo_OpenPak.png in the Discord developer portal (Rich Presence > Art Assets).
+        public static string NetworkUrl() => "openpak";
 
         public static bool IsCompatible(string titleId)
         {
@@ -37,24 +39,13 @@ namespace Ryujinx.Ava.Systems
                 return "";
             }
 
-            return titleId.ToLowerInvariant() switch
+            string id = titleId.ToLowerInvariant();
+            if (id == "0100000000001000")
             {
-                "0100152000022000" => Base + "mk8dx.png",
-                "0100000000001000" => "https://openpak.org/titles/icon/0100000000001000", // HOME Menu
-                "0100c2500fc20000" => Base + "s3.png",
+                return ""; // HOME Menu uses the OpenPak logo asset instead.
+            }
 
-                // https://discord.com/api/v9/oauth2/applications/1293250299716173864/assets
-                "01006a800016e000" => CdnBase + "1294426132443304009.png", // Super Smash Bros. Ultimate
-                "0100f8f0000a2000" or "01003bc0000a0000" or "01003c700009c000" or "01003c700009c800"
-                    => CdnBase + "1303889283886743672.png",               // Splatoon 2 (EU/US/JP)
-                "01006f8002326000" => CdnBase + "1504264568413880352.png", // Animal Crossing: New Horizons
-                "0100dca0064a6000" => CdnBase + "1294777186720677953.png", // Luigi's Mansion 3
-                "0100bde00862a000" => CdnBase + "1298165266550882344.png", // Mario Tennis Aces
-
-                _ => "",
-            };
+            return IsCompatible(id) ? Base + id.ToUpperInvariant() : "";
         }
-
-        private const string CdnBase = "https://cdn.discordapp.com/app-assets/1293250299716173864/";
     }
 }
