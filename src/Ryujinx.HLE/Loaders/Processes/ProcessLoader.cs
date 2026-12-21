@@ -312,8 +312,12 @@ namespace Ryujinx.HLE.Loaders.Processes
             BlitStruct<ApplicationControlProperty> nacpData = new(1);
             IFileSystem dummyExeFs = null;
 
-            FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            NroExecutable nro = new(input.AsStorage());
+            // [OpenPak] Load the NRO from a memory snapshot so no host file handle stays open on
+            // the executable. Homebrew updaters replace the running NRO on the SD card, which
+            // Windows refuses while the loader still holds the file open.
+            byte[] nroBytes = File.ReadAllBytes(path);
+            using MemoryStorage nroStorage = new(nroBytes);
+            NroExecutable nro = new(nroStorage);
             Stream romfsStream = null;
 
             IStorage romFsStorage = nro.OpenNroAssetSection(LibHac.Tools.Ro.NroAssetType.RomFs, false);
@@ -321,7 +325,9 @@ namespace Ryujinx.HLE.Loaders.Processes
 
             if (romFsSize != 0)
             {
-                romfsStream = romFsStorage.AsStream();
+                byte[] romFsBytes = new byte[romFsSize];
+                romFsStorage.Read(0, romFsBytes).ThrowIfFailure();
+                romfsStream = new MemoryStream(romFsBytes, writable: false);
             }
 
             IStorage nacpStorage = nro.OpenNroAssetSection(LibHac.Tools.Ro.NroAssetType.Nacp, false);
@@ -421,8 +427,10 @@ namespace Ryujinx.HLE.Loaders.Processes
 
             if (Path.GetExtension(path).Equals(".nro", StringComparison.OrdinalIgnoreCase))
             {
-                FileStream input = new(path, FileMode.Open);
-                NroExecutable nro = new(input.AsStorage());
+                // [OpenPak] Memory snapshot so the NRO file is not held open on the host.
+                byte[] nroBytes = File.ReadAllBytes(path);
+                using MemoryStorage nroStorage = new(nroBytes);
+                NroExecutable nro = new(nroStorage);
 
                 executable = nro;
 
@@ -431,7 +439,9 @@ namespace Ryujinx.HLE.Loaders.Processes
                 romFsStorage.GetSize(out long romFsSize).ThrowIfFailure();
                 if (romFsSize != 0)
                 {
-                    romfsStream = romFsStorage.AsStream();
+                    byte[] romFsBytes = new byte[romFsSize];
+                    romFsStorage.Read(0, romFsBytes).ThrowIfFailure();
+                    romfsStream = new MemoryStream(romFsBytes, writable: false);
                 }
 
                 // Load Nacp if exists.
