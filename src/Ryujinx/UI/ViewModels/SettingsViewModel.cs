@@ -836,7 +836,9 @@ namespace Ryujinx.Ava.UI.ViewModels
             Volume = config.System.AudioVolume * 100;
 
             // Network
-            EnableInternetAccess = config.System.EnableInternetAccess;
+            // [OpenPak] Fixed online configuration; see ConfigurationState.NormalizeOpenPakNetworkSettings.
+            EnableInternetAccess = true;
+            NetworkInterfaceIndex = 0;
             // LAN interface index is loaded asynchronously in PopulateNetworkInterfaces()
 
             // Logging
@@ -855,11 +857,12 @@ namespace Ryujinx.Ava.UI.ViewModels
             OpenglDebugLevel = (int)config.Logger.GraphicsDebugLevel.Value;
 
             // Multiplayer
-            MultiplayerModeIndex = (int)config.Multiplayer.Mode.Value;
-            DisableP2P = config.Multiplayer.DisableP2p;
-            LdnPassphrase = config.Multiplayer.LdnPassphrase;
-            LanPlayServer = config.Multiplayer.LanPlayServer;
-            LanPlayVirtualIp = config.Multiplayer.LanPlayVirtualIp;
+            // [OpenPak] Fixed online configuration; online requires these exact values.
+            MultiplayerModeIndex = (int)MultiplayerMode.Disabled;
+            DisableP2P = false;
+            LdnPassphrase = string.Empty;
+            LanPlayServer = string.Empty;
+            LanPlayVirtualIp = string.Empty;
 
             // Debug
             EnableGdbStub = config.Debug.EnableGdbStub.Value;
@@ -966,7 +969,10 @@ namespace Ryujinx.Ava.UI.ViewModels
             config.System.AudioVolume.Value = Volume / 100;
 
             // Network
-            config.System.EnableInternetAccess.Value = EnableInternetAccess;
+            // [OpenPak] Fixed online configuration; save the exact values online requires.
+            EnableInternetAccess = true;
+            NetworkInterfaceIndex = 0;
+            config.System.EnableInternetAccess.Value = true;
 
             // Logging
             config.Logger.EnableFileLog.Value = EnableFileLog;
@@ -984,12 +990,18 @@ namespace Ryujinx.Ava.UI.ViewModels
             config.Logger.GraphicsDebugLevel.Value = (GraphicsDebugLevel)OpenglDebugLevel;
 
             // Multiplayer
-            config.Multiplayer.LanInterfaceId.Value = _networkInterfaces[NetworkInterfaceList[NetworkInterfaceIndex]];
-            config.Multiplayer.Mode.Value = (MultiplayerMode)MultiplayerModeIndex;
-            config.Multiplayer.DisableP2p.Value = DisableP2P;
-            config.Multiplayer.LdnPassphrase.Value = LdnPassphrase;
-            config.Multiplayer.LanPlayServer.Value = LanPlayServer ?? string.Empty;
-            config.Multiplayer.LanPlayVirtualIp.Value = LanPlayVirtualIp ?? string.Empty;
+            MultiplayerModeIndex = (int)MultiplayerMode.Disabled;
+            DisableP2P = false;
+            LdnPassphrase = string.Empty;
+            LanPlayServer = string.Empty;
+            LanPlayVirtualIp = string.Empty;
+            config.Multiplayer.LanInterfaceId.Value = "0";
+            config.Multiplayer.Mode.Value = MultiplayerMode.Disabled;
+            config.Multiplayer.DisableP2p.Value = false;
+            config.Multiplayer.LdnPassphrase.Value = string.Empty;
+            config.Multiplayer.LdnServer.Value = string.Empty;
+            config.Multiplayer.LanPlayServer.Value = string.Empty;
+            config.Multiplayer.LanPlayVirtualIp.Value = string.Empty;
 
             // Debug
             config.Debug.EnableGdbStub.Value = EnableGdbStub;
