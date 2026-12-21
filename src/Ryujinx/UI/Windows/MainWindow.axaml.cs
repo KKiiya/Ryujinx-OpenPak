@@ -890,16 +890,7 @@ namespace Ryujinx.Ava.UI.Windows
 
             Executor.ExecuteBackgroundAsync(async () =>
             {
-                // [OpenPak] Warm the remote gate at startup, then ENFORCE the mandatory update:
-                // if this build is older than the required version, the emulator cannot be used
-                // and quits. Server unreachable => Evaluate() is Unreachable (not UpdateRequired),
-                // so offline use still works; only a CONFIRMED outdated version hard-blocks.
                 await Ryujinx.Ava.Common.OpenPakBeta.RefreshAsync();
-                if (Ryujinx.Ava.Common.OpenPakBeta.Evaluate() == Ryujinx.Ava.Common.OpenPakBeta.BlockReason.UpdateRequired)
-                {
-                    await Dispatcher.UIThread.InvokeAsync(Ryujinx.Ava.Common.OpenPakUpdate.ShowMandatoryUpdateAsync);
-                    return;
-                }
 
                 _ = System.Threading.Tasks.Task.Run(async () =>
                 {

@@ -32,13 +32,6 @@ namespace Ryujinx.Ava.Common
             get { lock (_lock) { return _polled; } }
         }
 
-        /// <summary>Download page for the mandatory update (the GitHub release), as set by the
-        /// public releases page.</summary>
-        public static string ForceUpdateUrl
-        {
-            get { lock (_lock) { return _cfg.ForceUpdateUrl ?? string.Empty; } }
-        }
-
         /// <summary>Fetches the latest remote config. Safe to call repeatedly (startup + each launch).</summary>
         public static async Task RefreshAsync()
         {

@@ -16,13 +16,12 @@ using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
-using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Threading;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 
 namespace Ryujinx.Ava.Systems
@@ -32,14 +31,11 @@ namespace Ryujinx.Ava.Systems
         private static readonly string _homeDir = AppDomain.CurrentDomain.BaseDirectory;
         private static readonly string _updateDir = Path.Combine(Path.GetTempPath(), "Ryujinx", "update");
         private static readonly string _updatePublishDir = Path.Combine(_updateDir, "publish");
-        
-        private static int _connectionCount = 1;
-        private static long _buildSize;
+
+        private static string _expectedUpdateSha256;
         private static bool _updateSuccessful;
         private static bool _running;
 
-        private static readonly string[] _windowsDependencyDirs = [];
-        
         public static async Task BeginUpdateAsync(bool showVersionUpToDate = false)
         {
             if (_running)
@@ -62,7 +58,7 @@ namespace Ryujinx.Ava.Systems
                 {
                     await ContentDialogHelper.CreateUpdaterUpToDateInfoDialog(
                         LocaleManager.Instance[LocaleKeys.DialogUpdaterAlreadyOnLatestVersionMessage],
-                        string.Empty, 
+                        string.Empty,
                         changelogUrl: _versionResponse.ReleaseUrlFormat.Format(currentVersion));
                 }
 
@@ -76,12 +72,11 @@ namespace Ryujinx.Ava.Systems
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
                 string newVersionString = ReleaseInformation.IsCanaryBuild
-                    ? $"Canary {currentVersion} → Canary {newVersion}"
-                    : $"{currentVersion} → {newVersion}";
+                    ? $"Canary {currentVersion}  Canary {newVersion}"
+                    : $"{currentVersion}  {newVersion}";
 
-                Logger.Info?.Print(LogClass.Application, $"Version found: {newVersionString.Replace("→", "->")}");
+                Logger.Info?.Print(LogClass.Application, $"Version found: {newVersionString.Replace("", "->")}");
 
-                // Show a message asking the user if they want to update
                 UserResult shouldUpdate = await ContentDialogHelper.CreateUpdaterChoiceDialog(
                     LocaleManager.Instance[LocaleKeys.RyujinxUpdater],
                     LocaleManager.Instance[LocaleKeys.RyujinxUpdaterMessage],
@@ -104,17 +99,16 @@ namespace Ryujinx.Ava.Systems
         {
             HttpClient result = new();
 
-            // Required by GitHub to interact with APIs.
             result.DefaultRequestHeaders.Add("User-Agent", $"Ryujinx-Updater/{ReleaseInformation.Version}");
 
             return result;
         }
 
-        private static async Task UpdateRyujinx(string downloadUrl)
+        private static async Task UpdateRyujinx(string downloadUrl, string expectedSha256 = null)
         {
             _updateSuccessful = false;
+            _expectedUpdateSha256 = expectedSha256;
 
-            // Empty update dir, although it shouldn't ever have anything inside it
             if (Directory.Exists(_updateDir))
             {
                 Directory.Delete(_updateDir, true);
@@ -122,23 +116,12 @@ namespace Ryujinx.Ava.Systems
 
             Directory.CreateDirectory(_updateDir);
 
-            // [OpenPak] These rewrites are specific to the Ryujinx update server, which publishes
-            // both formats and serves the legacy url by default. OpenPak releases come straight
-            // from GitHub and ship exactly what the release page lists, so rewriting the extension
             if (!OpenPakIsOwnReleaseUrl(downloadUrl))
             {
-                // If we get a .zip url switch it to the preferred .7z file instead
-                // The update server still returns the .zip url by default for legacy support
                 downloadUrl = downloadUrl.Replace(".zip", ".7z");
-
-                // If we get a .tar.gz url switch it to the preferred .tar.xz file instead
-                // The update server still returns the .tar.gz url by default for legacy support
                 downloadUrl = downloadUrl.Replace(".tar.gz", ".tar.xz");
             }
 
-            // [OpenPak] The download is always saved as update.bin, so the extension is lost by
-            // the time InstallUpdate runs. Remember the real format now, from the url we actually
-            // fetch, instead of guessing it back from the OS.
             _archiveKind = OpenPakArchiveKindFromUrl(downloadUrl);
 
             string updateFile = Path.Combine(_updateDir, "update.bin");
@@ -151,339 +134,188 @@ namespace Ryujinx.Ava.Systems
                 ShowProgressBar = true,
                 XamlRoot = RyujinxApp.MainWindow,
             };
-            
-            // Fetch build size information to learn chunk sizes.
-            using HttpClient buildSizeClient = ConstructHttpClient();
-            try
+
+            Exception downloadError = null;
+
+            taskDialog.Opened += async (_, _) =>
             {
-                buildSizeClient.DefaultRequestHeaders.Add("Range", "bytes=0-0");
-                
-                // Forgejo instance is located in Ukraine. Connection times will vary across the world.
-                buildSizeClient.Timeout = TimeSpan.FromSeconds(10);
-
-                // [OpenPak] Fetch the size of the url we are ACTUALLY downloading (downloadUrl),
-                // (we bypass the Ryujinx update server), which threw here, left _buildSize = -1, and
-                // forced the single-threaded worker. That worker calls InstallUpdate off the UI
-                // thread and crashes on the first TaskDialog property set ("Call from invalid
-                // thread"), so the update never finished. GitHub asset urls support Range requests,
-                // so this determines the size and lets the UI-safe multi-threaded path run.
-                HttpResponseMessage message = await buildSizeClient.GetAsync(new Uri(downloadUrl), HttpCompletionOption.ResponseHeadersRead);
-
-                _buildSize = message.Content.Headers.ContentRange.Length.Value;
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning?.Print(LogClass.Application, ex.Message);
-                Logger.Warning?.Print(LogClass.Application, "Couldn't determine build size for update, using single-threaded updater");
-
-                _buildSize = -1;
-            }
-
-            taskDialog.Opened += (s, e) =>
-            {
-                if (_buildSize >= 0)
+                try
                 {
-                    DoUpdateWithMultipleThreads(taskDialog, downloadUrl, updateFile);
+                    await DownloadUpdateAsync(taskDialog, downloadUrl, updateFile);
+                    InstallUpdate(taskDialog, updateFile);
                 }
-                else
+                catch (Exception ex)
                 {
-                    DoUpdateWithSingleThread(taskDialog, downloadUrl, updateFile);
+                    downloadError = ex;
+                    Logger.Warning?.Print(LogClass.Application, $"Update failed: {ex.Message}");
+                    await Dispatcher.UIThread.InvokeAsync(() => taskDialog.Hide());
                 }
             };
 
             await taskDialog.ShowAsync(true);
 
-            if (_updateSuccessful)
+            if (downloadError != null)
             {
-                bool shouldRestart = true;
+                ExceptionDispatchInfo.Capture(downloadError).Throw();
+            }
 
-                // [OpenPak, HOME Menu work] Asked from the HOME Menu: restart at once, into it.
-                if (!OperatingSystem.IsMacOS() && !_openpakHomeMenuRestart)
+            if (!_updateSuccessful)
+            {
+                return;
+            }
+
+            bool shouldRestart = true;
+
+            if (!OperatingSystem.IsMacOS() && !_openpakHomeMenuRestart)
+            {
+                shouldRestart = await ContentDialogHelper.CreateChoiceDialog(LocaleManager.Instance[LocaleKeys.RyujinxUpdater],
+                    LocaleManager.Instance[LocaleKeys.DialogUpdaterCompleteMessage],
+                    LocaleManager.Instance[LocaleKeys.DialogUpdaterRestartMessage]);
+            }
+
+            if (!shouldRestart)
+            {
+                return;
+            }
+
+            List<string> arguments = CommandLineState.Arguments.ToList();
+
+            if (_openpakHomeMenuRestart && !arguments.Contains("@home-menu"))
+            {
+                arguments.Add("@home-menu");
+            }
+
+            string executableDirectory = AppDomain.CurrentDomain.BaseDirectory;
+
+            if (OperatingSystem.IsMacOS())
+            {
+                string baseBundlePath = Path.GetFullPath(Path.Combine(executableDirectory, "..", ".."));
+                string newBundlePath = Path.Combine(_updateDir, "Ryujinx.app");
+                string updaterScriptPath = Path.Combine(newBundlePath, "Contents", "Resources", "updater.sh");
+                string currentPid = Environment.ProcessId.ToString();
+
+                arguments.InsertRange(0, new List<string> { updaterScriptPath, baseBundlePath, newBundlePath, currentPid });
+                Process.Start("/bin/bash", arguments);
+            }
+            else
+            {
+                string ryuName = Path.GetFileName(Environment.ProcessPath) ?? string.Empty;
+
+                if (ryuName.EndsWith(".ryuold"))
                 {
-                    shouldRestart = await ContentDialogHelper.CreateChoiceDialog(LocaleManager.Instance[LocaleKeys.RyujinxUpdater],
-                        LocaleManager.Instance[LocaleKeys.DialogUpdaterCompleteMessage],
-                        LocaleManager.Instance[LocaleKeys.DialogUpdaterRestartMessage]);
+                    ryuName = ryuName[..^7];
                 }
 
-                if (shouldRestart)
+                if (ryuName.Length == 0 || !Path.Exists(Path.Combine(executableDirectory, ryuName)))
                 {
-                    List<string> arguments = CommandLineState.Arguments.ToList();
+                    ryuName = OperatingSystem.IsWindows() ? "Ryujinx.exe" : "Ryujinx";
+                }
 
-                    if (_openpakHomeMenuRestart && !arguments.Contains("@home-menu"))
+                bool relaunched = false;
+
+                if (OperatingSystem.IsWindows())
+                {
+                    try
                     {
-                        arguments.Add("@home-menu");
+                        string quotedArgs = string.Join(' ',
+                            arguments.Select(a => $"\"{a}\""));
+
+                        ProcessStartInfo delayedStart = new("cmd.exe")
+                        {
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                            WorkingDirectory = executableDirectory,
+                        };
+
+                        delayedStart.Arguments =
+                            $"/s /c \"ping 127.0.0.1 -n 3 > nul & start \"\" \"{ryuName}\" {quotedArgs}\"";
+
+                        Process.Start(delayedStart);
+                        relaunched = true;
                     }
-                    string executableDirectory = AppDomain.CurrentDomain.BaseDirectory;
-
-                    // On macOS we perform the update at relaunch.
-                    if (OperatingSystem.IsMacOS())
+                    catch (Exception ex)
                     {
-                        string baseBundlePath = Path.GetFullPath(Path.Combine(executableDirectory, "..", ".."));
-                        string newBundlePath = Path.Combine(_updateDir, "Ryujinx.app");
-                        string updaterScriptPath = Path.Combine(newBundlePath, "Contents", "Resources", "updater.sh");
-                        string currentPid = Environment.ProcessId.ToString();
-
-                        arguments.InsertRange(0, new List<string> { updaterScriptPath, baseBundlePath, newBundlePath, currentPid });
-                        Process.Start("/bin/bash", arguments);
+                        Logger.Warning?.Print(LogClass.Application,
+                            $"[OpenPak] Delayed relaunch failed ({ex.Message}); starting directly.");
                     }
-                    else
+                }
+
+                if (!relaunched)
+                {
+                    ProcessStartInfo processStart = new(ryuName)
                     {
-                        // Find the process name.
-                        string ryuName = Path.GetFileName(Environment.ProcessPath) ?? string.Empty;
+                        UseShellExecute = true,
+                        WorkingDirectory = executableDirectory,
+                    };
 
-                        // Some operating systems can see the renamed executable, so strip off the .ryuold if found.
-                        if (ryuName.EndsWith(".ryuold"))
-                        {
-                            ryuName = ryuName[..^7];
-                        }
-
-                        // Fallback if the executable could not be found.
-                        if (ryuName.Length == 0 || !Path.Exists(Path.Combine(executableDirectory, ryuName)))
-                        {
-                            ryuName = OperatingSystem.IsWindows() ? "Ryujinx.exe" : "Ryujinx";
-                        }
-
-                        // [OpenPak] On Windows, relaunching straight from here raced the update
-                        // and failed with 0xc0000142 (DLL init) on a freshly-written build: this
-                        // process is still tearing down (Environment.Exit is the very next
-                        // statement) while the new one is being created, and the 75 MB executable
-                        // has only just been written. The update itself had succeeded, but the
-                        // player got an alarming error box and had to start the emulator by hand.
-                        //
-                        // Hand the relaunch to a detached shell that waits a couple of seconds
-                        // first, so the old process is gone and the files have settled. If that
-                        // fails for any reason we fall back to the direct start below, because a
-                        // clumsy relaunch is still far better than none.
-                        bool relaunched = false;
-
-                        if (OperatingSystem.IsWindows())
-                        {
-                            try
-                            {
-                                string quotedArgs = string.Join(' ',
-                                    arguments.Select(a => $"\"{a}\""));
-
-                                ProcessStartInfo delayedStart = new("cmd.exe")
-                                {
-                                    UseShellExecute = false,
-                                    CreateNoWindow = true,
-                                    WorkingDirectory = executableDirectory,
-                                };
-
-                                // `ping` rather than `timeout`, which needs a console we don't have.
-                                //
-                                // Pass the command line as a raw string. `ArgumentList` would escape
-                                // the inner quotes as `\"` for the CRT parser, which cmd.exe does not
-                                // understand: `start` then tried to run `\` and the relaunch died
-                                // with "Windows cannot find the file". `/s` makes cmd strip only the
-                                // outer pair and take the rest verbatim.
-                                delayedStart.Arguments =
-                                    $"/s /c \"ping 127.0.0.1 -n 3 > nul & start \"\" \"{ryuName}\" {quotedArgs}\"";
-
-                                Process.Start(delayedStart);
-                                relaunched = true;
-                            }
-                            catch (Exception ex)
-                            {
-                                Logger.Warning?.Print(LogClass.Application,
-                                    $"[OpenPak] Delayed relaunch failed ({ex.Message}); starting directly.");
-                            }
-                        }
-
-                        if (!relaunched)
-                        {
-                            ProcessStartInfo processStart = new(ryuName)
-                            {
-                                UseShellExecute = true,
-                                WorkingDirectory = executableDirectory,
-                            };
-
-                            foreach (string argument in arguments)
-                            {
-                                processStart.ArgumentList.Add(argument);
-                            }
-
-                            Process.Start(processStart);
-                        }
+                    foreach (string argument in arguments)
+                    {
+                        processStart.ArgumentList.Add(argument);
                     }
 
-                    Environment.Exit(0);
+                    Process.Start(processStart);
                 }
             }
+
+            Environment.Exit(0);
         }
 
-        private static void DoUpdateWithMultipleThreads(TaskDialog taskDialog, string downloadUrl, string updateFile)
+        private static async Task DownloadUpdateAsync(TaskDialog taskDialog, string downloadUrl, string updateFile)
         {
-            // Multi-Threaded Updater
-            long chunkSize = _buildSize / _connectionCount;
-            long remainderChunk = _buildSize % _connectionCount;
-
-            int completedRequests = 0;
-            int totalProgressPercentage = 0;
-            int[] progressPercentage = new int[_connectionCount];
-
-            List<byte[]> list = new(_connectionCount);
-            List<WebClient> webClients = new(_connectionCount);
-
-            for (int i = 0; i < _connectionCount; i++)
-            {
-                list.Add([]);
-            }
-
-            for (int i = 0; i < _connectionCount; i++)
-            {
-#pragma warning disable SYSLIB0014
-                // TODO: WebClient is obsolete and need to be replaced with a more complex logic using HttpClient.
-                using WebClient client = new();
-#pragma warning restore SYSLIB0014
-
-                webClients.Add(client);
-
-                if (i == _connectionCount - 1)
-                {
-                    client.Headers.Add("Range", $"bytes={chunkSize * i}-{(chunkSize * (i + 1) - 1) + remainderChunk}");
-                }
-                else
-                {
-                    client.Headers.Add("Range", $"bytes={chunkSize * i}-{chunkSize * (i + 1) - 1}");
-                }
-
-                client.DownloadProgressChanged += (_, args) =>
-                {
-                    int index = (int)args.UserState;
-
-                    Interlocked.Add(ref totalProgressPercentage, -1 * progressPercentage[index]);
-                    Interlocked.Exchange(ref progressPercentage[index], args.ProgressPercentage);
-                    Interlocked.Add(ref totalProgressPercentage, args.ProgressPercentage);
-
-                    taskDialog.SetProgressBarState(totalProgressPercentage / _connectionCount, TaskDialogProgressState.Normal);
-                };
-
-                client.DownloadDataCompleted += (_, args) =>
-                {
-                    int index = (int)args.UserState;
-
-                    if (args.Cancelled)
-                    {
-                        webClients[index].Dispose();
-
-                        taskDialog.Hide();
-
-                        return;
-                    }
-
-                    list[index] = args.Result;
-                    Interlocked.Increment(ref completedRequests);
-
-                    if (Equals(completedRequests, _connectionCount))
-                    {
-                        byte[] mergedFileBytes = new byte[_buildSize];
-                        for (int connectionIndex = 0, destinationOffset = 0; connectionIndex < _connectionCount; connectionIndex++)
-                        {
-                            Array.Copy(list[connectionIndex], 0, mergedFileBytes, destinationOffset, list[connectionIndex].Length);
-                            destinationOffset += list[connectionIndex].Length;
-                        }
-
-                        File.WriteAllBytes(updateFile, mergedFileBytes);
-
-                        // On macOS, ensure that we remove the quarantine bit to prevent Gatekeeper from blocking execution.
-                        if (OperatingSystem.IsMacOS())
-                        {
-                            using Process xattrProcess = Process.Start("xattr",
-                                ["-d", "com.apple.quarantine", updateFile]);
-
-                            xattrProcess.WaitForExit();
-                        }
-
-                        try
-                        {
-                            InstallUpdate(taskDialog, updateFile);
-                        }
-                        catch (Exception e)
-                        {
-                            Logger.Warning?.Print(LogClass.Application, e.Message);
-                            Logger.Warning?.Print(LogClass.Application, "Multi-Threaded update failed, falling back to single-threaded updater.");
-
-                            DoUpdateWithSingleThread(taskDialog, downloadUrl, updateFile);
-                        }
-                    }
-                };
-
-                try
-                {
-                    client.DownloadDataAsync(new Uri(downloadUrl), i);
-                }
-                catch (WebException ex)
-                {
-                    Logger.Warning?.Print(LogClass.Application, ex.Message);
-                    Logger.Warning?.Print(LogClass.Application, "Multi-Threaded update failed, falling back to single-threaded updater.");
-
-                    foreach (WebClient webClient in webClients)
-                    {
-                        webClient.CancelAsync();
-                    }
-
-                    DoUpdateWithSingleThread(taskDialog, downloadUrl, updateFile);
-
-                    return;
-                }
-            }
-        }
-
-        private static void DoUpdateWithSingleThreadWorker(TaskDialog taskDialog, string downloadUrl, string updateFile)
-        {
-            using HttpClient client = new();
-            // We do not want to timeout while downloading
+            using HttpClient client = ConstructHttpClient();
             client.Timeout = TimeSpan.FromDays(1);
 
-            using HttpResponseMessage response = client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead).Result;
-            using Stream remoteFileStream = response.Content.ReadAsStreamAsync().Result;
-            using FileStream updateFileStream = File.Open(updateFile, FileMode.Create);
+            using HttpResponseMessage response = await client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
 
-            long totalBytes = response.Content.Headers.ContentLength.Value;
-            long bytesWritten = 0;
+            long totalBytes = response.Content.Headers.ContentLength ?? -1;
+            long writtenBytes = 0;
+            int lastPercent = -1;
 
-            byte[] buffer = new byte[32 * 1024];
+            await using Stream remoteStream = await response.Content.ReadAsStreamAsync();
+            await using FileStream localStream = new(updateFile, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, useAsync: true);
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
-            while (true)
+            byte[] buffer = new byte[128 * 1024];
+            int read;
+
+            while ((read = await remoteStream.ReadAsync(buffer)) > 0)
             {
-                int readSize = remoteFileStream.Read(buffer);
+                await localStream.WriteAsync(buffer.AsMemory(0, read));
+                hash.AppendData(buffer, 0, read);
+                writtenBytes += read;
 
-                if (readSize == 0)
+                if (totalBytes > 0)
                 {
-                    break;
+                    int percent = (int)Math.Min(100, writtenBytes * 100 / totalBytes);
+                    if (percent != lastPercent)
+                    {
+                        lastPercent = percent;
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            taskDialog.SetProgressBarState(percent, TaskDialogProgressState.Normal);
+                            RyujinxApp.SetTaskbarProgressValue(writtenBytes, totalBytes);
+                        });
+                    }
                 }
-
-                bytesWritten += readSize;
-
-                taskDialog.SetProgressBarState(GetPercentage(bytesWritten, totalBytes), TaskDialogProgressState.Normal);
-                RyujinxApp.SetTaskbarProgressValue(bytesWritten, totalBytes);
-
-                updateFileStream.Write(buffer, 0, readSize);
             }
 
-            // [OpenPak] This runs on a raw worker Thread (no SynchronizationContext), but
-            // The multi-threaded path calls InstallUpdate from a WebClient completion handler,
-            // which fires on the UI thread; this fallback must marshal it the same way or it
-            // crashes with "Call from invalid thread". Wait so the process is not restarted before
-            // the files are in place.
-            Dispatcher.UIThread.InvokeAsync(() => InstallUpdate(taskDialog, updateFile)).Wait();
-        }
+            string actualSha256 = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static double GetPercentage(double value, double max)
-        {
-            return max == 0 ? 0 : value / max * 100;
-        }
-
-        private static void DoUpdateWithSingleThread(TaskDialog taskDialog, string downloadUrl, string updateFile)
-        {
-            Thread worker = new(() => DoUpdateWithSingleThreadWorker(taskDialog, downloadUrl, updateFile))
+            if (!string.IsNullOrEmpty(_expectedUpdateSha256) &&
+                !actualSha256.Equals(_expectedUpdateSha256, StringComparison.OrdinalIgnoreCase))
             {
-                Name = "Updater.SingleThreadWorker",
-            };
+                await localStream.DisposeAsync();
+                File.Delete(updateFile);
+                throw new InvalidDataException("Downloaded update failed its SHA-256 checksum check.");
+            }
 
-            worker.Start();
+            if (OperatingSystem.IsMacOS())
+            {
+                using Process xattrProcess = Process.Start("xattr",
+                    ["-d", "com.apple.quarantine", updateFile]);
+                xattrProcess.WaitForExit();
+            }
         }
 
         [SupportedOSPlatform("linux")]
@@ -492,17 +324,17 @@ namespace Ryujinx.Ava.Systems
         {
             using FileStream inStream = File.OpenRead(archivePath);
             using GZipStream gzipStream = new(inStream, CompressionMode.Decompress);
-            
+
             TarFile.ExtractToDirectory(gzipStream, outputDirectoryPath, true);
         }
-        
+
         [SupportedOSPlatform("linux")]
         [SupportedOSPlatform("macos")]
         private static void ExtractTarXzipFile(string archivePath, string outputDirectoryPath)
         {
             using FileStream inStream = File.OpenRead(archivePath);
             using XZStream gzipStream = new(inStream);
-            
+
             TarFile.ExtractToDirectory(gzipStream, outputDirectoryPath, true);
         }
 
@@ -510,22 +342,23 @@ namespace Ryujinx.Ava.Systems
         {
             ZipFile.ExtractToDirectory(archivePath, outputDirectoryPath);
         }
-        
+
         private static void Extract7ZipFile(string archivePath, string outputDirectoryPath)
         {
             IArchive archive = ArchiveFactory.OpenArchive(archivePath);
             archive.WriteToDirectory(outputDirectoryPath);
         }
 
+        private static string GetUpdatePayloadRoot()
+        {
+            return Directory.Exists(_updatePublishDir) ? _updatePublishDir : _updateDir;
+        }
+
         private static void InstallUpdate(TaskDialog taskDialog, string updateFile)
         {
-            // Extract Update
             taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterExtracting];
             taskDialog.SetProgressBarState(0, TaskDialogProgressState.Normal);
 
-            // [OpenPak] Driven by what was actually downloaded rather than by the OS: an OpenPak
-            // release ships .zip on Windows and .tar.gz on Linux, and picking the extractor from
-            // the platform alone would hand a zip to the 7z reader.
             switch (_archiveKind)
             {
                 case ArchiveKind.Zip:
@@ -543,56 +376,135 @@ namespace Ryujinx.Ava.Systems
                 default:
                     throw new NotSupportedException($"Unsupported update archive: {_archiveKind}");
             }
-            
-            // The new decompression implementations don't have a way to show progress
-            // so the progressbar is just set to 100% after the decompression is done
-            taskDialog.SetProgressBarState(100, TaskDialogProgressState.Normal);
 
-            // Delete downloaded zip
+            taskDialog.SetProgressBarState(100, TaskDialogProgressState.Normal);
             File.Delete(updateFile);
 
-            List<string> allFiles = EnumerateFilesToDelete().ToList();
+            string payloadRoot = GetUpdatePayloadRoot();
+
+            if (!Directory.Exists(payloadRoot) || !Directory.EnumerateFileSystemEntries(payloadRoot).Any())
+            {
+                throw new InvalidDataException("Update archive contains no files.");
+            }
+
+            if (OperatingSystem.IsMacOS())
+            {
+                _updateSuccessful = true;
+                taskDialog.Hide();
+                return;
+            }
+
+            List<string> allFiles = EnumerateFilesToDelete(payloadRoot).ToList();
+            List<(string Original, string Backup)> backups = [];
 
             taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterRenaming];
             taskDialog.SetProgressBarState(0, TaskDialogProgressState.Normal);
 
-            // NOTE: On macOS, replacement is delayed to the restart phase.
-            if (!OperatingSystem.IsMacOS())
+            try
             {
-                // Replace old files
-                double count = 0;
+                int index = 0;
+
                 foreach (string file in allFiles)
                 {
-                    count++;
+                    index++;
+                    string backup = file + ".ryuold";
+
                     try
                     {
-                        File.Move(file, file + ".ryuold");
-
-                        Dispatcher.UIThread.InvokeAsync(() =>
+                        if (File.Exists(backup))
                         {
-                            taskDialog.SetProgressBarState(GetPercentage(count, allFiles.Count), TaskDialogProgressState.Normal);
-                        });
+                            File.Delete(backup);
+                        }
+
+                        File.Move(file, backup);
+                        backups.Add((file, backup));
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        Logger.Warning?.Print(LogClass.Application, LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.UpdaterRenameFailed, file));
+                        Logger.Warning?.Print(LogClass.Application,
+                            LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.UpdaterRenameFailed, file));
+                        Logger.Debug?.Print(LogClass.Application, ex.Message);
                     }
+
+                    Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        taskDialog.SetProgressBarState(GetPercentage(index, allFiles.Count), TaskDialogProgressState.Normal);
+                    });
                 }
 
-                Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterAddingFiles];
-                    taskDialog.SetProgressBarState(0, TaskDialogProgressState.Normal);
-                });
+                taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterAddingFiles];
+                taskDialog.SetProgressBarState(0, TaskDialogProgressState.Normal);
 
-                MoveAllFilesOver(_updatePublishDir, _homeDir, taskDialog);
+                MoveAllFilesOver(payloadRoot, _homeDir, taskDialog);
+                EnsureUnixExecutables();
+            }
+            catch
+            {
+                RollbackBackups(backups);
+                throw;
+            }
 
+            try
+            {
                 Directory.Delete(_updateDir, true);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning?.Print(LogClass.Application, $"Could not remove update temp folder: {ex.Message}");
             }
 
             _updateSuccessful = true;
-
             taskDialog.Hide();
+        }
+
+        private static void RollbackBackups(List<(string Original, string Backup)> backups)
+        {
+            foreach ((string original, string backup) in backups)
+            {
+                try
+                {
+                    if (File.Exists(original))
+                    {
+                        File.Delete(original);
+                    }
+
+                    if (File.Exists(backup))
+                    {
+                        File.Move(backup, original);
+                    }
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        private static void EnsureUnixExecutables()
+        {
+            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            {
+                return;
+            }
+
+            foreach (string name in new[] { "Ryujinx", "Ryujinx.sh" })
+            {
+                string path = Path.Combine(_homeDir, name);
+
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    UnixFileMode mode = File.GetUnixFileMode(path);
+                    File.SetUnixFileMode(path, mode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning?.Print(LogClass.Application, $"Could not mark {name} executable: {ex.Message}");
+                }
+            }
         }
 
         public static bool CanUpdate(bool showWarnings = false)
@@ -634,59 +546,42 @@ namespace Ryujinx.Ava.Systems
                     ContentDialogHelper.CreateWarningDialog(
                         LocaleManager.Instance[LocaleKeys.UpdaterDisabledWarningTitle],
                         LocaleManager.Instance[LocaleKeys.DialogUpdaterDirtyBuildSubMessage])
-                    );
+                );
             }
 
             return false;
 #endif
         }
 
-        // NOTE: This method should always reflect the latest build layout.
-        private static IEnumerable<string> EnumerateFilesToDelete()
+        private static IEnumerable<string> EnumerateFilesToDelete(string payloadRoot)
         {
-            IEnumerable<string> files = Directory.EnumerateFiles(_homeDir); // All files directly in base dir.
+            IEnumerable<string> files = Directory.EnumerateFiles(_homeDir);
 
-            // Determine and exclude user files only when the updater is running, not when cleaning old files
-            if (_running && !OperatingSystem.IsMacOS())
+            if (_running)
             {
-                // Compare the loose files in base directory against the loose files from the incoming update, and store foreign ones in a user list.
                 IEnumerable<string> oldFiles = Directory.EnumerateFiles(_homeDir, "*", SearchOption.TopDirectoryOnly).Select(Path.GetFileName);
-                IEnumerable<string> newFiles = Directory.EnumerateFiles(_updatePublishDir, "*", SearchOption.TopDirectoryOnly).Select(Path.GetFileName);
+                IEnumerable<string> newFiles = Directory.EnumerateFiles(payloadRoot, "*", SearchOption.TopDirectoryOnly).Select(Path.GetFileName);
                 IEnumerable<string> userFiles = oldFiles.Except(newFiles).Select(filename => Path.Combine(_homeDir, filename));
 
-                // Remove user files from the paths in files.
                 files = files.Except(userFiles);
             }
 
-            if (OperatingSystem.IsWindows())
-            {
-                foreach (string dir in _windowsDependencyDirs)
-                {
-                    string dirPath = Path.Combine(_homeDir, dir);
-                    if (Directory.Exists(dirPath))
-                    {
-                        files = files.Concat(Directory.EnumerateFiles(dirPath, "*", SearchOption.AllDirectories));
-                    }
-                }
-            }
-
-            return files.Where(f => !new FileInfo(f).Attributes.HasFlag(FileAttributes.Hidden | FileAttributes.System));
+            return files
+                .Where(f => !f.EndsWith(".ryuold", StringComparison.OrdinalIgnoreCase))
+                .Where(f => !new FileInfo(f).Attributes.HasFlag(FileAttributes.Hidden | FileAttributes.System));
         }
 
         private static void MoveAllFilesOver(string root, string dest, TaskDialog taskDialog)
         {
             int total = Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length;
+            int moved = 0;
+
             foreach (string directory in Directory.GetDirectories(root))
             {
                 string dirName = Path.GetFileName(directory);
 
-                // Config.json. Our download packs ship a populated one so a first install works out
-                // of the box, and this method moves files with overwrite:true, so updating from
-                // such a pack would silently reset settings and game paths on every update. The
-                // update only ever owns the emulator's own files; portable belongs to the player.
                 if (dirName.Equals(OpenPakPortableDirName, StringComparison.OrdinalIgnoreCase))
                 {
-                    // Still create it when missing: its presence is what selects portable mode.
                     Directory.CreateDirectory(Path.Combine(dest, dirName));
 
                     Logger.Info?.Print(LogClass.Application,
@@ -703,30 +598,50 @@ namespace Ryujinx.Ava.Systems
                 MoveAllFilesOver(directory, Path.Combine(dest, dirName), taskDialog);
             }
 
-            double count = 0;
             foreach (string file in Directory.GetFiles(root))
             {
-                count++;
-
+                moved++;
                 File.Move(file, Path.Combine(dest, Path.GetFileName(file)), true);
 
+                int current = moved;
                 Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    taskDialog.SetProgressBarState(GetPercentage(count, total), TaskDialogProgressState.Normal);
+                    taskDialog.SetProgressBarState(GetPercentage(current, total), TaskDialogProgressState.Normal);
                 });
             }
         }
 
-        public static void CleanupUpdate() =>
-            Directory.GetFiles(_homeDir, "*.ryuold", SearchOption.AllDirectories)
-                .ForEach(File.Delete);
+        public static void CleanupUpdate()
+        {
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(_homeDir, "*.ryuold", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        File.Delete(file);
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private static double GetPercentage(double value, double max)
+        {
+            return max == 0 ? 0 : value / max * 100;
+        }
 
         private static string BuildPlatformExtension()
         {
             if (RunningPlatform.IsMacOS)
                 return "macos_universal.app.tar.gz";
 
-#pragma warning disable CS8509 // It is exhaustive for any values this can contain.
+#pragma warning disable CS8509
             string osPrefix = RunningPlatform.CurrentOS switch
             {
                 OperatingSystemType.Linux => "linux",
