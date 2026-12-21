@@ -462,7 +462,10 @@ namespace Ryujinx.HLE.Loaders.Processes
                     return ProcessResult.Failed;
                 }
 
-                HOS.OpenPakControllerPictures.AllowRailEffect(process, nsoBase[index]);
+                if (programId == 0x010000000000100C)
+                {
+                    HOS.OpenPakControllerPictures.AllowRailEffect(process, nsoBase[index]);
+                }
 
                 if (themePageAt[index])
                 {
