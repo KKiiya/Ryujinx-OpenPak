@@ -1103,6 +1103,10 @@ namespace Ryujinx.Ava.Systems
                     _viewModel.UiHandler
                 )
             );
+
+            // The audio driver starts at full volume; apply the saved volume before any
+            // session is opened. Changing the setting later only updates Device while running.
+            Device.SetVolume(ConfigurationState.Instance.System.AudioVolume.Value);
         }
 
         private static IHardwareDeviceDriver InitializeAudio()
