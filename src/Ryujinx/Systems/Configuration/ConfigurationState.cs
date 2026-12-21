@@ -169,63 +169,6 @@ namespace Ryujinx.Ava.Systems.Configuration
             return configurationFile;
         }
 
-        // [OpenPak] Online play needs the standard socket path: guest internet access on, no
-        // LDN/LAN Play mode, P2P hosting enabled on the default interface and a public passphrase.
-        private bool NormalizeOpenPakNetworkSettings()
-        {
-            bool changed = false;
-
-            if (!System.EnableInternetAccess.Value)
-            {
-                System.EnableInternetAccess.Value = true;
-                changed = true;
-            }
-
-            if (Multiplayer.LanInterfaceId.Value != "0")
-            {
-                Multiplayer.LanInterfaceId.Value = "0";
-                changed = true;
-            }
-
-            if (Multiplayer.Mode.Value != MultiplayerMode.Disabled)
-            {
-                Multiplayer.Mode.Value = MultiplayerMode.Disabled;
-                changed = true;
-            }
-
-            if (Multiplayer.DisableP2p.Value)
-            {
-                Multiplayer.DisableP2p.Value = false;
-                changed = true;
-            }
-
-            if (Multiplayer.LdnPassphrase.Value != string.Empty)
-            {
-                Multiplayer.LdnPassphrase.Value = string.Empty;
-                changed = true;
-            }
-
-            if (Multiplayer.LdnServer.Value != string.Empty)
-            {
-                Multiplayer.LdnServer.Value = string.Empty;
-                changed = true;
-            }
-
-            if (Multiplayer.LanPlayServer.Value != string.Empty)
-            {
-                Multiplayer.LanPlayServer.Value = string.Empty;
-                changed = true;
-            }
-
-            if (Multiplayer.LanPlayVirtualIp.Value != string.Empty)
-            {
-                Multiplayer.LanPlayVirtualIp.Value = string.Empty;
-                changed = true;
-            }
-
-            return changed;
-        }
-
         public void LoadDefault()
         {
             Logger.EnableFileLog.Value = true;
@@ -298,7 +241,6 @@ namespace Ryujinx.Ava.Systems.Configuration
             Multiplayer.LdnServer.Value = string.Empty;
             Multiplayer.LanPlayServer.Value = string.Empty;
             Multiplayer.LanPlayVirtualIp.Value = string.Empty;
-            NormalizeOpenPakNetworkSettings();
             UI.GuiColumns.FavColumn.Value = true;
             UI.GuiColumns.IconColumn.Value = true;
             UI.GuiColumns.AppColumn.Value = true;

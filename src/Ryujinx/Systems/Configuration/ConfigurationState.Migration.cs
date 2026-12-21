@@ -173,8 +173,6 @@ namespace Ryujinx.Ava.Systems.Configuration
             Multiplayer.LanPlayServer.Value = cff.MultiplayerLanPlayServer;
             Multiplayer.LanPlayVirtualIp.Value = cff.MultiplayerLanPlayVirtualIp;
 
-            bool networkNormalized = NormalizeOpenPakNetworkSettings();
-
             Debug.EnableGdbStub.Value = shouldLoadFromFile ? cff.EnableGdbStub : Debug.EnableGdbStub.Value; // Get from global config only
             Debug.GdbStubPort.Value = shouldLoadFromFile ? cff.GdbStubPort : Debug.GdbStubPort.Value; // Get from global config only
             Debug.DebuggerSuspendOnStart.Value = shouldLoadFromFile ? cff.DebuggerSuspendOnStart : Debug.DebuggerSuspendOnStart.Value; // Get from global config only
@@ -226,7 +224,7 @@ namespace Ryujinx.Ava.Systems.Configuration
                 UI.AutoloadDirs.Value = existingDirs.ToList();
             }
 
-            if (configurationFileUpdated || didPathUpdate || networkNormalized)
+            if (configurationFileUpdated || didPathUpdate)
             {
                 ToFileFormat().SaveConfig(configurationFilePath);
 

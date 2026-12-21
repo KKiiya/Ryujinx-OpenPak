@@ -32,8 +32,6 @@
                     <ComboBox SelectedIndex="{Binding MultiplayerModeIndex}"
                         ToolTip.Tip="{ext:Locale MultiplayerModeTooltip}"
                         HorizontalContentAlignment="Left"
-                        IsHitTestVisible="False"
-                        Focusable="False"
                         Width="250">
                         <ComboBoxItem
                             Content="{ext:Locale MultiplayerModeDisabled}" />
@@ -44,9 +42,7 @@
                         <ComboBoxItem
                             Content="{ext:Locale MultiplayerModeLanPlay}" />
                     </ComboBox>
-                    <CheckBox Margin="10,0,0,0" IsChecked="{Binding DisableP2P}"
-                        IsHitTestVisible="False"
-                        Focusable="False">
+                    <CheckBox Margin="10,0,0,0" IsChecked="{Binding DisableP2P}">
                         <TextBlock Text="{ext:Locale MultiplayerDisableP2P}"
                             ToolTip.Tip="{ext:Locale MultiplayerDisableP2PTooltip}" />
                     </CheckBox>
@@ -60,9 +56,6 @@
                         Text="{Binding LdnPassphrase}"
                         Width="250"
                         MaxLength="16"
-                        IsReadOnly="True"
-                        IsHitTestVisible="False"
-                        Focusable="False"
                         ToolTip.Tip="{ext:Locale LdnPassphraseInputTooltip}"
                         Watermark="{ext:Locale LdnPassphraseInputPublic}" />
                     <Button
@@ -70,8 +63,6 @@
                         Grid.Column="1"
                         MinWidth="90"
                         Margin="10,0,0,0"
-                        IsHitTestVisible="False"
-                        Focusable="False"
                         ToolTip.Tip="{ext:Locale GenLdnPassTooltip}"
                         Click="GenLdnPassButton_OnClick">
                         <TextBlock HorizontalAlignment="Center"
@@ -82,8 +73,6 @@
                         Grid.Column="1"
                         MinWidth="90"
                         Margin="10,0,0,0"
-                        IsHitTestVisible="False"
-                        Focusable="False"
                         ToolTip.Tip="{ext:Locale ClearLdnPassTooltip}"
                         Click="ClearLdnPassButton_OnClick">
                         <TextBlock HorizontalAlignment="Center"
@@ -143,9 +132,7 @@
                     Text="{ext:Locale InvalidLdnPassphrase}" />
                 <Separator Height="1" />
                 <TextBlock Classes="h1" Text="{ext:Locale SettingsTabNetworkConnection}" />
-                <CheckBox Margin="10,0,0,0" IsChecked="{Binding EnableInternetAccess}"
-                    IsHitTestVisible="False"
-                    Focusable="False">
+                <CheckBox Margin="10,0,0,0" IsChecked="{Binding EnableInternetAccess}">
                     <TextBlock Text="{ext:Locale SettingsTabSystemEnableInternetAccess}"
                         ToolTip.Tip="{ext:Locale EnableInternetAccessTooltip}" />
                 </CheckBox>
@@ -158,8 +145,6 @@
                         ToolTip.Tip="{ext:Locale NetworkInterfaceTooltip}"
                         HorizontalContentAlignment="Left"
                         ItemsSource="{Binding NetworkInterfaceList}"
-                        IsHitTestVisible="False"
-                        Focusable="False"
                         Width="250" />
                 </StackPanel>
                 <Separator Height="1" />

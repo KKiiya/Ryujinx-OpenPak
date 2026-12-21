@@ -2107,6 +2107,17 @@ namespace Ryujinx.Ava.UI.ViewModels
             return false;
         }
 
+        private static bool OpenPakNetworkSettingsMatch()
+        {
+            ConfigurationState config = ConfigurationState.Instance;
+
+            return config.System.EnableInternetAccess.Value
+                && config.Multiplayer.Mode.Value == MultiplayerMode.Disabled
+                && !config.Multiplayer.DisableP2p.Value
+                && string.IsNullOrEmpty(config.Multiplayer.LdnPassphrase.Value)
+                && config.Multiplayer.LanInterfaceId.Value == "0";
+        }
+
         public async Task LoadApplication(ApplicationData application, bool startFullscreen = false,
             BlitStruct<ApplicationControlProperty>? customNacpData = null)
         {
@@ -2176,6 +2187,26 @@ namespace Ryujinx.Ava.UI.ViewModels
             if (!application.IsOpenPakCompatible && !OpenPakServerOverride.IsCustomServer && !systemTitle)
             {
                 serviceLaunch = await Ryujinx.Ava.Common.OpenPakServiceCatalog.EvaluateLaunchAsync(application);
+            }
+            bool openPakOnlineTitle = !systemTitle && (application.IsOpenPakCompatible || serviceLaunch.Managed);
+            if (openPakOnlineTitle && OpenPakNetworkWarning.Enabled && !OpenPakNetworkSettingsMatch())
+            {
+                UserResult networkChoice = await ContentDialogHelper.CreateDeniableConfirmationDialog(
+                    LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NetworkSettingsWarningTitle],
+                    LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NetworkSettingsWarningBody],
+                    LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_OnlineLaunchAnyway],
+                    LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NetworkSettingsWarningDontAsk],
+                    LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_OnlineCancel],
+                    "OpenPak");
+
+                if (networkChoice == UserResult.No)
+                {
+                    OpenPakNetworkWarning.Enabled = false;
+                }
+                else if (networkChoice != UserResult.Yes)
+                {
+                    return;
+                }
             }
             if ((application.IsOpenPakCompatible || serviceLaunch.Managed) && !OpenPakServerOverride.IsCustomServer)
             {
