@@ -4,6 +4,7 @@ using Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl;
 using Ryujinx.HLE.HOS.Services.Sockets.Bsd.Types;
 using Ryujinx.Memory;
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
@@ -228,13 +229,64 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             return ResultCode.Success;
         }
 
+        private static byte[] PackSelectSnapshot(long deadlineMs, byte[] readMask, byte[] writeMask, byte[] errorMask)
+        {
+            byte[] snapshot = new byte[8 + 4 + readMask.Length + 4 + writeMask.Length + 4 + errorMask.Length];
+            int offset = 0;
+
+            BinaryPrimitives.WriteInt64LittleEndian(snapshot.AsSpan(offset), deadlineMs);
+            offset += 8;
+
+            BinaryPrimitives.WriteInt32LittleEndian(snapshot.AsSpan(offset), readMask.Length);
+            offset += 4;
+            readMask.CopyTo(snapshot, offset);
+            offset += readMask.Length;
+
+            BinaryPrimitives.WriteInt32LittleEndian(snapshot.AsSpan(offset), writeMask.Length);
+            offset += 4;
+            writeMask.CopyTo(snapshot, offset);
+            offset += writeMask.Length;
+
+            BinaryPrimitives.WriteInt32LittleEndian(snapshot.AsSpan(offset), errorMask.Length);
+            offset += 4;
+            errorMask.CopyTo(snapshot, offset);
+
+            return snapshot;
+        }
+
+        private static void UnpackSelectSnapshot(byte[] snapshot, out long deadlineMs, out byte[] readMask, out byte[] writeMask, out byte[] errorMask)
+        {
+            int offset = 0;
+
+            deadlineMs = BinaryPrimitives.ReadInt64LittleEndian(snapshot.AsSpan(offset));
+            offset += 8;
+
+            int readLength = BinaryPrimitives.ReadInt32LittleEndian(snapshot.AsSpan(offset));
+            offset += 4;
+            readMask = snapshot.AsSpan(offset, readLength).ToArray();
+            offset += readLength;
+
+            int writeLength = BinaryPrimitives.ReadInt32LittleEndian(snapshot.AsSpan(offset));
+            offset += 4;
+            writeMask = snapshot.AsSpan(offset, writeLength).ToArray();
+            offset += writeLength;
+
+            int errorLength = BinaryPrimitives.ReadInt32LittleEndian(snapshot.AsSpan(offset));
+            offset += 4;
+            errorMask = snapshot.AsSpan(offset, errorLength).ToArray();
+        }
+
         [CommandCmif(5)]
         // Select(u32 nfds, nn::socket::timeval timeout, buffer<nn::socket::fd_set, 0x21, 0> readfds_in, buffer<nn::socket::fd_set, 0x21, 0> writefds_in, buffer<nn::socket::fd_set, 0x21, 0> errorfds_in)
         // -> (i32 ret, u32 bsd_errno, buffer<nn::socket::fd_set, 0x22, 0> readfds_out, buffer<nn::socket::fd_set, 0x22, 0> writefds_out, buffer<nn::socket::fd_set, 0x22, 0> errorfds_out)
         public ResultCode Select(ServiceCtx context)
         {
+            // Input: s32 nfds, u32 reserved, s64 seconds, s64 microseconds, u8 timeout_is_null.
             int fdsCount = context.RequestData.ReadInt32();
-            int timeout = context.RequestData.ReadInt32();
+            context.RequestData.ReadInt32();
+            long timeoutSeconds = context.RequestData.ReadInt64();
+            long timeoutMicroseconds = context.RequestData.ReadInt64();
+            bool timeoutIsNull = context.RequestData.ReadByte() != 0;
 
             (ulong readFdsInBufferPosition, ulong readFdsInBufferSize) = context.Request.GetBufferType0x21(0);
             (ulong writeFdsInBufferPosition, ulong writeFdsInBufferSize) = context.Request.GetBufferType0x21(1);
@@ -244,24 +296,78 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             (ulong writeFdsOutBufferPosition, ulong writeFdsOutBufferSize) = context.Request.GetBufferType0x22(1);
             (ulong errorFdsOutBufferPosition, ulong errorFdsOutBufferSize) = context.Request.GetBufferType0x22(2);
 
-            List<IFileDescriptor> readFds = _context.RetrieveFileDescriptorsFromMask(context.Memory.GetSpan(readFdsInBufferPosition, (int)readFdsInBufferSize));
-            List<IFileDescriptor> writeFds = _context.RetrieveFileDescriptorsFromMask(context.Memory.GetSpan(writeFdsInBufferPosition, (int)writeFdsInBufferSize));
-            List<IFileDescriptor> errorFds = _context.RetrieveFileDescriptorsFromMask(context.Memory.GetSpan(errorFdsInBufferPosition, (int)errorFdsInBufferSize));
+            if (fdsCount < 0)
+            {
+                return WriteBsdResult(context, -1, LinuxError.EINVAL);
+            }
+
+            byte[] readMask;
+            byte[] writeMask;
+            byte[] errorMask;
+            long deadlineMs;
+            bool waitForEvent;
+
+            if (context.PollForceNonBlocking && context.PollInputSnapshot is { Length: >= 8 } snapshot)
+            {
+                UnpackSelectSnapshot(snapshot, out deadlineMs, out readMask, out writeMask, out errorMask);
+                waitForEvent = true;
+            }
+            else
+            {
+                if (!timeoutIsNull && (timeoutSeconds < 0 || timeoutMicroseconds < 0 || timeoutMicroseconds >= 1_000_000))
+                {
+                    return WriteBsdResult(context, -1, LinuxError.EINVAL);
+                }
+
+                readMask = context.Memory.GetSpan(readFdsInBufferPosition, (int)readFdsInBufferSize).ToArray();
+                writeMask = context.Memory.GetSpan(writeFdsInBufferPosition, (int)writeFdsInBufferSize).ToArray();
+                errorMask = context.Memory.GetSpan(errorFdsInBufferPosition, (int)errorFdsInBufferSize).ToArray();
+
+                if (timeoutIsNull)
+                {
+                    deadlineMs = long.MaxValue;
+                    waitForEvent = true;
+                }
+                else if (timeoutSeconds == 0 && timeoutMicroseconds == 0)
+                {
+                    deadlineMs = 0;
+                    waitForEvent = false;
+                }
+                else
+                {
+                    long now = PerformanceCounter.ElapsedMilliseconds;
+                    long timeoutMs;
+
+                    if (timeoutSeconds > (long.MaxValue / 1000) - 1)
+                    {
+                        timeoutMs = long.MaxValue;
+                    }
+                    else
+                    {
+                        timeoutMs = timeoutSeconds * 1000 + (timeoutMicroseconds + 999) / 1000;
+                    }
+
+                    deadlineMs = timeoutMs >= long.MaxValue - now ? long.MaxValue : now + timeoutMs;
+                    waitForEvent = true;
+                }
+            }
+
+            List<IFileDescriptor> readFds = _context.RetrieveFileDescriptorsFromMask(readMask);
+            List<IFileDescriptor> writeFds = _context.RetrieveFileDescriptorsFromMask(writeMask);
+            List<IFileDescriptor> errorFds = _context.RetrieveFileDescriptorsFromMask(errorMask);
 
             // Like FreeBSD, a closed descriptor fails the select (Friday the 13th's receive thread stops on it after the private-lobby socket swap).
             if (readFds.Contains(null) || writeFds.Contains(null) || errorFds.Contains(null))
             {
+                if (context.PollForceNonBlocking)
+                {
+                    context.PollResult = 1;
+                }
+
                 return WriteBsdResult(context, -1, LinuxError.EBADF);
             }
 
             int actualFdsCount = readFds.Count + writeFds.Count + errorFds.Count;
-
-            if (fdsCount == 0 || actualFdsCount == 0)
-            {
-                WriteBsdResult(context, 0);
-
-                return ResultCode.Success;
-            }
 
             PollEvent[] events = new PollEvent[actualFdsCount];
 
@@ -309,8 +415,35 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
             {
                 if (eventsByPollManager[i].Count > 0)
                 {
-                    _pollManagers[i].Select(eventsByPollManager[i], timeout, out int updatedPollCount);
+                    _pollManagers[i].Select(eventsByPollManager[i], 0, out int updatedPollCount);
                     updatedCount += updatedPollCount;
+                }
+            }
+
+            if (waitForEvent)
+            {
+                if (context.PollForceNonBlocking)
+                {
+                    bool deadlineElapsed = deadlineMs != long.MaxValue && PerformanceCounter.ElapsedMilliseconds >= deadlineMs;
+
+                    if (updatedCount == 0 && !deadlineElapsed)
+                    {
+                        context.PollResult = 0;
+                        context.PollDeferRequested = true;
+
+                        return ResultCode.Success;
+                    }
+
+                    context.PollResult = updatedCount;
+                }
+                else if (updatedCount == 0)
+                {
+                    context.PollDeferRequested = true;
+                    context.PollDeadlineMs = deadlineMs;
+                    context.PollResult = 0;
+                    context.PollInputSnapshot = PackSelectSnapshot(deadlineMs, readMask, writeMask, errorMask);
+
+                    return ResultCode.Success;
                 }
             }
 
