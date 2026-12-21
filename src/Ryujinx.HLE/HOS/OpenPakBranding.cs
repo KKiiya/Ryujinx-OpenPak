@@ -6,6 +6,8 @@ using LibHac.Tools.Fs;
 using LibHac.Tools.FsSystem;
 using LibHac.Tools.FsSystem.RomFs;
 using Ryujinx.Common.Logging;
+using Ryujinx.Graphics.Texture;
+using SkiaSharp;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -245,7 +247,9 @@ namespace Ryujinx.HLE.HOS
             // layouts colour, of the size and GPU layout of the originals.
             if (programId == 0x0100000000001000 && !Vanilla)
             {
-                foreach ((string path, string texture, string asset) in _logos)
+                byte[] logo = Ryujinx.Common.EmbeddedResources.Read("Ryujinx.HLE/HOS/OpenPakAssets/OpenPakLogo.png");
+
+                foreach ((string path, string texture, float fill) in _logos)
                 {
                     if (!Exists(baseRom, path))
                     {
@@ -253,7 +257,7 @@ namespace Ryujinx.HLE.HOS
                     }
 
                     byte[] layout = Yaz0Decode(changed.TryGetValue(path, out byte[] themedArchive) ? themedArchive : Read(baseRom, path));
-                    bool replaced = ReplaceTexture(layout, texture, Ryujinx.Common.EmbeddedResources.Read("Ryujinx.HLE/HOS/OpenPakAssets/" + asset));
+                    bool replaced = ReplaceMaskTexture(layout, texture, logo, fill);
 
                     if (replaced)
                     {
@@ -374,14 +378,237 @@ namespace Ryujinx.HLE.HOS
         }
 
         // The online button of the HOME Menu, then its picture on the screen that resumes a system applet.
-        private static readonly (string Path, string Texture, string Asset)[] _logos =
+        private static readonly (string Path, string Texture, float Fill)[] _logos =
         [
-            ("/lyt/ResidentMenu.szs", "RdtIcoLR_00^s", "RdtIcoLR_00.bc4"),
-            ("/lyt/Entrance.szs", "EntIcoLHUB^s", "EntIcoLHUB.bc4"),
+            ("/lyt/ResidentMenu.szs", "RdtIcoLR_00^s", 0.90f),
+            ("/lyt/Entrance.szs", "EntIcoLHUB^s", 0.70f),
         ];
 
         private static bool Exists(IFileSystem fs, string path) =>
             fs.GetEntryType(out DirectoryEntryType type, path.ToU8Span()).IsSuccess() && type == DirectoryEntryType.File;
+
+        // Builds a single-channel BC4 mask from the OpenPak logo at the size and GPU layout the
+        // BNTX texture already has, and puts it in place of that texture. True when done.
+        private static bool ReplaceMaskTexture(byte[] sarc, string name, byte[] image, float fill)
+        {
+            if (sarc.Length < 0x20 || Encoding.ASCII.GetString(sarc, 0, 4) != "SARC")
+            {
+                return false;
+            }
+
+            int dataOffset = BitConverter.ToInt32(sarc, 0x0C);
+            int sfat = 0x14;
+            int nodes = BitConverter.ToUInt16(sarc, sfat + 6);
+            int names = sfat + 12 + 16 * nodes + 8;
+
+            for (int i = 0; i < nodes; i++)
+            {
+                int node = sfat + 12 + 16 * i;
+                int nameOffset = (BitConverter.ToInt32(sarc, node + 4) & 0xFFFF) * 4;
+                int start = dataOffset + BitConverter.ToInt32(sarc, node + 8);
+                int end = dataOffset + BitConverter.ToInt32(sarc, node + 12);
+                int nameEnd = Array.IndexOf(sarc, (byte)0, names + nameOffset);
+                string file = Encoding.ASCII.GetString(sarc, names + nameOffset, nameEnd - (names + nameOffset));
+
+                if (!file.EndsWith(".bntx", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (ReplaceBntxMaskTexture(sarc.AsSpan(start, end - start), name, image, fill))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ReplaceBntxMaskTexture(Span<byte> bntx, string name, byte[] image, float fill)
+        {
+            int nx = bntx.IndexOf("NX  "u8);
+
+            if (nx < 0)
+            {
+                return false;
+            }
+
+            int count = BitConverter.ToInt32(bntx[(nx + 4)..]);
+            int infoPointers = (int)BitConverter.ToInt64(bntx[(nx + 8)..]);
+
+            for (int t = 0; t < count; t++)
+            {
+                int brti = (int)BitConverter.ToInt64(bntx[(infoPointers + 8 * t)..]);
+                int nameAddress = (int)BitConverter.ToInt64(bntx[(brti + 0x60)..]);
+                int nameLength = BitConverter.ToUInt16(bntx[nameAddress..]);
+                string texture = Encoding.ASCII.GetString(bntx.Slice(nameAddress + 2, nameLength));
+
+                if (texture != name)
+                {
+                    continue;
+                }
+
+                int width = BitConverter.ToInt32(bntx[(brti + 0x24)..]);
+                int height = BitConverter.ToInt32(bntx[(brti + 0x28)..]);
+                int gobLog2 = BitConverter.ToInt32(bntx[(brti + 0x34)..]);
+                int size = BitConverter.ToInt32(bntx[(brti + 0x50)..]);
+                int mips = (int)BitConverter.ToInt64(bntx[(brti + 0x70)..]);
+                int mip0 = (int)BitConverter.ToInt64(bntx[mips..]);
+
+                if (width <= 0 || height <= 0 || gobLog2 < 0 || gobLog2 > 5)
+                {
+                    Logger.Warning?.Print(LogClass.ModLoader, $"[OpenPak] texture {name}: unusable size {width}x{height} (gob {gobLog2})");
+                    return false;
+                }
+
+                int gobBlocksInY = 1 << gobLog2;
+                SizeInfo sizeInfo = SizeCalculator.GetBlockLinearTextureSize(width, height, 1, 1, 1, 4, 4, 8, gobBlocksInY, 1, 1);
+
+                if (sizeInfo.TotalSize != size)
+                {
+                    Logger.Warning?.Print(LogClass.ModLoader, $"[OpenPak] texture {name}: {width}x{height} BC4 needs 0x{sizeInfo.TotalSize:X} bytes, texture has 0x{size:X}");
+                    return false;
+                }
+
+                byte[] blocks = EncodeLogoMask(image, width, height, fill);
+                byte[] swizzled = new byte[sizeInfo.TotalSize];
+
+                LayoutConverter.ConvertLinearToBlockLinear(
+                    swizzled,
+                    width,
+                    height,
+                    1,
+                    1,
+                    1,
+                    1,
+                    4,
+                    4,
+                    8,
+                    gobBlocksInY,
+                    1,
+                    1,
+                    sizeInfo,
+                    blocks);
+
+                swizzled.CopyTo(bntx.Slice(mip0, size));
+
+                return true;
+            }
+
+            return false;
+        }
+
+        private static byte[] EncodeLogoMask(byte[] image, int width, int height, float fill)
+        {
+            using SKBitmap decoded = SKBitmap.Decode(image) ?? throw new InvalidOperationException("unreadable image");
+            using SKBitmap sized = new(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+            using (SKCanvas canvas = new(sized))
+            {
+                canvas.Clear(SKColors.Transparent);
+
+                float side = Math.Min(width, height) * fill;
+                float scale = side / Math.Max(decoded.Width, decoded.Height);
+                float w = decoded.Width * scale;
+                float h = decoded.Height * scale;
+
+                using SKPaint paint = new() { FilterQuality = SKFilterQuality.High };
+                canvas.DrawBitmap(decoded, new SKRect((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2), paint);
+            }
+
+            byte[] rgba = sized.Bytes;
+            int bw = (width + 3) / 4;
+            int bh = (height + 3) / 4;
+            int pw = bw * 4;
+            int ph = bh * 4;
+            byte[] mask = new byte[pw * ph];
+
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    mask[y * pw + x] = rgba[(y * width + x) * 4 + 3];
+                }
+            }
+
+            byte[] blocks = new byte[bw * bh * 8];
+            Span<int> values = stackalloc int[16];
+            Span<int> palette = stackalloc int[8];
+
+            for (int by = 0; by < bh; by++)
+            {
+                for (int bx = 0; bx < bw; bx++)
+                {
+                    int o = (by * bw + bx) * 8;
+                    int min = 255;
+                    int max = 0;
+
+                    for (int i = 0; i < 16; i++)
+                    {
+                        int v = mask[(by * 4 + i / 4) * pw + bx * 4 + i % 4];
+                        values[i] = v;
+                        min = Math.Min(min, v);
+                        max = Math.Max(max, v);
+                    }
+
+                    blocks[o] = (byte)max;
+                    blocks[o + 1] = (byte)min;
+
+                    if (max == 0)
+                    {
+                        continue;
+                    }
+
+                    palette[0] = max;
+                    palette[1] = min;
+
+                    if (max > min)
+                    {
+                        for (int k = 1; k <= 6; k++)
+                        {
+                            palette[k + 1] = ((7 - k) * max + k * min) / 7;
+                        }
+                    }
+                    else
+                    {
+                        for (int k = 1; k <= 4; k++)
+                        {
+                            palette[k + 1] = ((5 - k) * max + k * min) / 5;
+                        }
+
+                        palette[6] = 0;
+                        palette[7] = 255;
+                    }
+
+                    ulong indices = 0;
+
+                    for (int i = 0; i < 16; i++)
+                    {
+                        int best = 0;
+                        int bestDistance = int.MaxValue;
+
+                        for (int k = 0; k < 8; k++)
+                        {
+                            int distance = Math.Abs(values[i] - palette[k]);
+
+                            if (distance < bestDistance)
+                            {
+                                bestDistance = distance;
+                                best = k;
+                            }
+                        }
+
+                        indices |= (ulong)best << (3 * i);
+                    }
+
+                    for (int k = 0; k < 6; k++)
+                    {
+                        blocks[o + 2 + k] = (byte)(indices >> (8 * k));
+                    }
+                }
+            }
+
+            return blocks;
+        }
 
         // Puts new texture data (already in the GPU layout of the original, same size) in place of
         // a texture of the BNTX archives of a SARC layout. True when done.
