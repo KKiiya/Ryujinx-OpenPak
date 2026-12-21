@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/based%20on-Ryujinx-blue" alt="Based on Ryujinx">
-  <img src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-orange" alt="License: PolyForm Shield 1.0.0">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT">
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey" alt="Platforms">
 </p>
 
@@ -84,9 +84,7 @@ dotnet build src/Ryujinx/Ryujinx.csproj -c Release
 
 ## License
 
-This fork's own source is released under the **[PolyForm Shield License 1.0.0](LICENSE.md)**, a
-source-available license: you may read, use, modify, and self-host the code, but you may not use it to
-compete with the project.
+This fork and its additions are released under the **[MIT License](LICENSE.md)**.
 
 It is derived from Ryujinx, which is licensed under the **[MIT License](LICENSE.txt)**; the upstream
 license and copyright are retained in `LICENSE.txt`, as required. This project also makes use of code
