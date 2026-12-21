@@ -45,14 +45,6 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetBlendConstants(float r, float g, float b, float a)
         {
-            if (_blendConstants[0] == r &&
-                _blendConstants[1] == g &&
-                _blendConstants[2] == b &&
-                _blendConstants[3] == a)
-            {
-                return;
-            }
-
             _blendConstants[0] = r;
             _blendConstants[1] = g;
             _blendConstants[2] = b;
@@ -63,13 +55,6 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetDepthBias(float slopeFactor, float constantFactor, float clamp)
         {
-            if (_depthBiasSlopeFactor == slopeFactor &&
-                _depthBiasConstantFactor == constantFactor &&
-                _depthBiasClamp == clamp)
-            {
-                return;
-            }
-
             _depthBiasSlopeFactor = slopeFactor;
             _depthBiasConstantFactor = constantFactor;
             _depthBiasClamp = clamp;
@@ -79,17 +64,7 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetScissor(int index, Rect2D scissor)
         {
-            ref Rect2D current = ref _scissors[index];
-
-            if (current.Offset.X == scissor.Offset.X &&
-                current.Offset.Y == scissor.Offset.Y &&
-                current.Extent.Width == scissor.Extent.Width &&
-                current.Extent.Height == scissor.Extent.Height)
-            {
-                return;
-            }
-
-            current = scissor;
+            _scissors[index] = scissor;
 
             _dirty |= DirtyFlags.Scissor;
         }
@@ -102,16 +77,6 @@ namespace Ryujinx.Graphics.Vulkan
             uint frontWriteMask,
             uint frontReference)
         {
-            if (_backCompareMask == backCompareMask &&
-                _backWriteMask == backWriteMask &&
-                _backReference == backReference &&
-                _frontCompareMask == frontCompareMask &&
-                _frontWriteMask == frontWriteMask &&
-                _frontReference == frontReference)
-            {
-                return;
-            }
-
             _backCompareMask = backCompareMask;
             _backWriteMask = backWriteMask;
             _backReference = backReference;
@@ -124,19 +89,7 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetViewport(int index, Viewport viewport)
         {
-            ref Viewport current = ref Viewports[index];
-
-            if (current.X == viewport.X &&
-                current.Y == viewport.Y &&
-                current.Width == viewport.Width &&
-                current.Height == viewport.Height &&
-                current.MinDepth == viewport.MinDepth &&
-                current.MaxDepth == viewport.MaxDepth)
-            {
-                return;
-            }
-
-            current = viewport;
+            Viewports[index] = viewport;
 
             _dirty |= DirtyFlags.Viewport;
         }

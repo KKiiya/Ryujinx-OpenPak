@@ -1,11 +1,9 @@
-using Ryujinx.Common.Diagnostics;
 using Ryujinx.Common.Memory;
 using Ryujinx.Graphics.GAL;
 using Ryujinx.Graphics.Shader;
 using Silk.NET.Vulkan;
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Buffer = Silk.NET.Vulkan.Buffer;
@@ -217,7 +215,7 @@ namespace Ryujinx.Graphics.Vulkan
             MemoryOwner<byte> dummyTextureData = MemoryOwner<byte>.RentCleared(4);
             _dummyTexture.SetData(dummyTextureData);
 
-            if (isMainPipeline && _gd.IsAmdRdna3)
+            if (isMainPipeline)
             {
                 FeedbackLoopHazards = [];
             }
@@ -235,23 +233,13 @@ namespace Ryujinx.Graphics.Vulkan
                 return;
             }
 
-            // Check stage bindings. Iterate the combined bitmaps directly to avoid allocating a closure per update.
+            // Check stage bindings
 
-            int uniformWords = _uniformSet.WordCount;
-
-            for (int word = 0; word < uniformWords; word++)
+            _uniformMirrored.Union(_uniformSet).SignalSet((binding, count) =>
             {
-                long bits = _uniformMirrored.GetWord(word) | _uniformSet.GetWord(word);
-
-                while (bits != 0)
+                for (int i = 0; i < count; i++)
                 {
-                    int bit = BitOperations.TrailingZeroCount((ulong)bits);
-                    int binding = (word << 6) + bit;
-
-                    bits &= bits - 1;
-
                     ref BufferRef bufferRef = ref _uniformBufferRefs[binding];
-
                     if (bufferRef.Buffer == buffer)
                     {
                         ref DescriptorBufferInfo info = ref _uniformBuffers[binding];
@@ -264,24 +252,16 @@ namespace Ryujinx.Graphics.Vulkan
                             SignalDirty(DirtyFlags.Uniform);
                         }
                     }
+
+                    binding++;
                 }
-            }
+            });
 
-            int storageWords = _storageSet.WordCount;
-
-            for (int word = 0; word < storageWords; word++)
+            _storageMirrored.Union(_storageSet).SignalSet((binding, count) =>
             {
-                long bits = _storageMirrored.GetWord(word) | _storageSet.GetWord(word);
-
-                while (bits != 0)
+                for (int i = 0; i < count; i++)
                 {
-                    int bit = BitOperations.TrailingZeroCount((ulong)bits);
-                    int binding = (word << 6) + bit;
-
-                    bits &= bits - 1;
-
                     ref BufferRef bufferRef = ref _storageBufferRefs[binding];
-
                     if (bufferRef.Buffer == buffer)
                     {
                         ref DescriptorBufferInfo info = ref _storageBuffers[binding];
@@ -293,8 +273,10 @@ namespace Ryujinx.Graphics.Vulkan
                             SignalDirty(DirtyFlags.Storage);
                         }
                     }
+
+                    binding++;
                 }
-            }
+            });
         }
 
         public void InsertBindingBarriers(CommandBufferScoped cbs)
@@ -397,27 +379,21 @@ namespace Ryujinx.Graphics.Vulkan
         {
             if (!program.HasSameLayout(_program))
             {
-                // When the pipeline layout changes, push descriptor bindings and sets are invalidated.
+                // When the pipeline layout changes, push descriptor bindings are invalidated.
 
                 AdvancePdSequence();
-                _updateDescriptorCacheCbIndex = true;
-                _dirty = DirtyFlags.All;
-                _uniformSet.Clear();
-                _storageSet.Clear();
             }
 
             _program = program;
+            _updateDescriptorCacheCbIndex = true;
+            _dirty = DirtyFlags.All;
         }
 
         public void SetImage(CommandBufferScoped cbs, ShaderStage stage, int binding, ITexture image)
         {
             if (image is TextureBuffer imageBuffer)
             {
-                if (!ReferenceEquals(_bufferImageRefs[binding], imageBuffer))
-                {
-                    _bufferImageRefs[binding] = imageBuffer;
-                    SignalDirty(DirtyFlags.Image);
-                }
+                _bufferImageRefs[binding] = imageBuffer;
             }
             else if (image is TextureView view)
             {
@@ -426,25 +402,15 @@ namespace Ryujinx.Graphics.Vulkan
                 iRef.View?.ClearUsage(FeedbackLoopHazards);
                 view?.PrepareForUsage(cbs, stage.ConvertToPipelineStageFlags(), FeedbackLoopHazards);
 
-                ImageRef newRef = new(stage, view, view.GetIdentityImageView());
-                bool changed = !iRef.Equals(newRef);
-
-                iRef = newRef;
-
-                if (changed)
-                {
-                    SignalDirty(DirtyFlags.Image);
-                }
+                iRef = new(stage, view, view.GetIdentityImageView());
             }
             else
             {
-                if (_imageRefs[binding].View != null || _bufferImageRefs[binding] != null)
-                {
-                    _imageRefs[binding] = default;
-                    _bufferImageRefs[binding] = null;
-                    SignalDirty(DirtyFlags.Image);
-                }
+                _imageRefs[binding] = default;
+                _bufferImageRefs[binding] = null;
             }
+
+            SignalDirty(DirtyFlags.Image);
         }
 
         public void SetImage(int binding, Auto<DisposableImageView> image)
@@ -456,8 +422,6 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetStorageBuffers(CommandBuffer commandBuffer, ReadOnlySpan<BufferAssignment> buffers)
         {
-            bool changed = false;
-
             for (int i = 0; i < buffers.Length; i++)
             {
                 BufferAssignment assignment = buffers[i];
@@ -486,20 +450,14 @@ namespace Ryujinx.Graphics.Vulkan
 
                     currentInfo = info;
                     currentBufferRef = newRef;
-                    changed = true;
                 }
             }
 
-            if (changed)
-            {
-                SignalDirty(DirtyFlags.Storage);
-            }
+            SignalDirty(DirtyFlags.Storage);
         }
 
         public void SetStorageBuffers(CommandBuffer commandBuffer, int first, ReadOnlySpan<Auto<DisposableBuffer>> buffers)
         {
-            bool changed = false;
-
             for (int i = 0; i < buffers.Length; i++)
             {
                 Auto<DisposableBuffer> vkBuffer = buffers[i];
@@ -523,14 +481,10 @@ namespace Ryujinx.Graphics.Vulkan
 
                     currentInfo = info;
                     currentBufferRef = newRef;
-                    changed = true;
                 }
             }
 
-            if (changed)
-            {
-                SignalDirty(DirtyFlags.Storage);
-            }
+            SignalDirty(DirtyFlags.Storage);
         }
 
         public void SetTextureAndSampler(
@@ -542,11 +496,7 @@ namespace Ryujinx.Graphics.Vulkan
         {
             if (texture is TextureBuffer textureBuffer)
             {
-                if (!ReferenceEquals(_bufferTextureRefs[binding], textureBuffer))
-                {
-                    _bufferTextureRefs[binding] = textureBuffer;
-                    SignalDirty(DirtyFlags.Texture);
-                }
+                _bufferTextureRefs[binding] = textureBuffer;
             }
             else if (texture is TextureView view)
             {
@@ -555,25 +505,15 @@ namespace Ryujinx.Graphics.Vulkan
                 iRef.View?.ClearUsage(FeedbackLoopHazards);
                 view?.PrepareForUsage(cbs, stage.ConvertToPipelineStageFlags(), FeedbackLoopHazards);
 
-                TextureRef newRef = new(stage, view, view.GetImageView(), ((SamplerHolder)sampler)?.GetSampler());
-                bool changed = !iRef.Equals(newRef);
-
-                iRef = newRef;
-
-                if (changed)
-                {
-                    SignalDirty(DirtyFlags.Texture);
-                }
+                iRef = new(stage, view, view.GetImageView(), ((SamplerHolder)sampler)?.GetSampler());
             }
             else
             {
-                if (_textureRefs[binding].View != null || _bufferTextureRefs[binding] != null)
-                {
-                    _textureRefs[binding] = default;
-                    _bufferTextureRefs[binding] = null;
-                    SignalDirty(DirtyFlags.Texture);
-                }
+                _textureRefs[binding] = default;
+                _bufferTextureRefs[binding] = null;
             }
+
+            SignalDirty(DirtyFlags.Texture);
         }
 
         public void SetTextureAndSamplerIdentitySwizzle(
@@ -691,8 +631,6 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void SetUniformBuffers(CommandBuffer commandBuffer, ReadOnlySpan<BufferAssignment> buffers)
         {
-            bool changed = false;
-
             for (int i = 0; i < buffers.Length; i++)
             {
                 BufferAssignment assignment = buffers[i];
@@ -722,14 +660,10 @@ namespace Ryujinx.Graphics.Vulkan
 
                     currentInfo = info;
                     currentBufferRef = newRef;
-                    changed = true;
                 }
             }
 
-            if (changed)
-            {
-                SignalDirty(DirtyFlags.Uniform);
-            }
+            SignalDirty(DirtyFlags.Uniform);
         }
 
         private void SignalDirty(DirtyFlags flag)
@@ -745,7 +679,6 @@ namespace Ryujinx.Graphics.Vulkan
             }
 
             ShaderCollection program = _program;
-            int updatedSets = 0;
 
             if ((_dirty & DirtyFlags.Uniform) == DirtyFlags.Uniform)
             {
@@ -757,14 +690,11 @@ namespace Ryujinx.Graphics.Vulkan
                 {
                     UpdateAndBind(cbs, program, PipelineBase.UniformSetIndex, pbp);
                 }
-
-                updatedSets++;
             }
 
             if ((_dirty & DirtyFlags.Storage) == DirtyFlags.Storage)
             {
                 UpdateAndBind(cbs, program, PipelineBase.StorageSetIndex, pbp);
-                updatedSets++;
             }
 
             if ((_dirty & DirtyFlags.Texture) == DirtyFlags.Texture)
@@ -777,19 +707,11 @@ namespace Ryujinx.Graphics.Vulkan
                 {
                     UpdateAndBind(cbs, program, PipelineBase.TextureSetIndex, pbp);
                 }
-
-                updatedSets++;
             }
 
             if ((_dirty & DirtyFlags.Image) == DirtyFlags.Image)
             {
                 UpdateAndBind(cbs, program, PipelineBase.ImageSetIndex, pbp);
-                updatedSets++;
-            }
-
-            if (updatedSets != 0)
-            {
-                RuntimeDiagnostics.RecordDrawPath(2, updatedSets);
             }
 
             if (program.BindingSegments.Length > PipelineBase.DescriptorSetLayouts)

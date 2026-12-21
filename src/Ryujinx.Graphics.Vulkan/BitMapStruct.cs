@@ -112,13 +112,6 @@ namespace Ryujinx.Graphics.Vulkan
             return false;
         }
 
-        public readonly int WordCount => _masks.Length;
-
-        public readonly long GetWord(int index)
-        {
-            return _masks[index];
-        }
-
         public bool IsSet(int bit)
         {
             int wordIndex = bit >> IntShift;

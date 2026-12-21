@@ -229,14 +229,23 @@ namespace Ryujinx.Graphics.Vulkan
 
         public void Restore()
         {
+            bool hasPipeline = false;
+
             if (Pipeline != null)
             {
-                Gd.Api.CmdBindPipeline(CommandBuffer, Pbp, Pipeline.Get(Cbs).Value);
+                DisposablePipeline pipeline = Pipeline.Get(Cbs);
+
+                if (pipeline.Value.Handle != 0)
+                {
+                    Gd.Api.CmdBindPipeline(CommandBuffer, Pbp, pipeline.Value);
+
+                    hasPipeline = true;
+                }
             }
 
             SignalCommandBufferChange();
 
-            if (Pipeline != null && Pbp == PipelineBindPoint.Graphics)
+            if (hasPipeline && Pbp == PipelineBindPoint.Graphics)
             {
                 DynamicState.ReplayIfDirty(Gd, CommandBuffer);
             }

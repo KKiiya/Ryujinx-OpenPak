@@ -37,8 +37,6 @@ namespace Ryujinx.Graphics.Vulkan
         internal HardwareCapabilities Capabilities;
 
         internal Vk Api { get; private set; }
-        internal Device Device => _device;
-        internal VulkanPipelineCacheManager PipelineCacheManager { get; private set; }
         internal KhrSurface SurfaceApi { get; private set; }
         internal KhrSwapchain SwapchainApi { get; private set; }
         internal ExtConditionalRendering ConditionalRenderingApi { get; private set; }
@@ -138,8 +136,6 @@ namespace Ryujinx.Graphics.Vulkan
 
         private unsafe void LoadFeatures(uint maxQueueCount, uint queueFamilyIndex)
         {
-            PipelineCacheManager = new VulkanPipelineCacheManager(this);
-
             FormatCapabilities = new FormatCapabilities(Api, _physicalDevice.PhysicalDevice);
 
             if (Api.TryGetDeviceExtension(_instance.Instance, _device, out ExtConditionalRendering conditionalRenderingApi))
@@ -572,10 +568,10 @@ namespace Ryujinx.Graphics.Vulkan
 
             if (info.State.HasValue || isCompute)
             {
-                return new ShaderCollection(this, _device, sources, info.ResourceLayout, info.State ?? default, info.FromCache, info.PipelineCacheTag, isGuestProgram: true);
+                return new ShaderCollection(this, _device, sources, info.ResourceLayout, info.State ?? default, info.FromCache);
             }
 
-            return new ShaderCollection(this, _device, sources, info.ResourceLayout, pipelineCacheTag: info.PipelineCacheTag, isGuestProgram: true);
+            return new ShaderCollection(this, _device, sources, info.ResourceLayout);
         }
 
         internal ShaderCollection CreateProgramWithMinimalLayout(ShaderSource[] sources, ResourceLayout resourceLayout, SpecDescription[] specDescription = null)
@@ -1085,18 +1081,11 @@ namespace Ryujinx.Graphics.Vulkan
                 }
             });
 
-            TryDispose("pipeline caches", () => PipelineCacheManager?.Dispose());
-
             TryDispose("surface", () => SurfaceApi.DestroySurface(_instance.Instance, _surface, null));
             TryDispose("device", () => Api.DestroyDevice(_device, null));
             TryDispose("debugMessenger", () => _debugMessenger.Dispose());
 
             TryDispose("instance", () => _instance.Dispose());
-        }
-
-        public void FlushPipelineCache(string tag)
-        {
-            PipelineCacheManager?.Flush(tag);
         }
 
         public bool PrepareHostMapping(nint address, ulong size)

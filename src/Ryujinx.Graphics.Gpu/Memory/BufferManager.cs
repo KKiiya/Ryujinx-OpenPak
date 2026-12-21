@@ -6,7 +6,6 @@ using Ryujinx.Graphics.Shader;
 using Ryujinx.Memory.Range;
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace Ryujinx.Graphics.Gpu.Memory
@@ -58,21 +57,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
             public int Count { get; private set; }
 
             /// <summary>
-            /// Cached guest address of the last uniform buffer binding.
-            /// </summary>
-            public ulong[] CachedAddress { get; }
-
-            /// <summary>
-            /// Cached size of the last uniform buffer binding.
-            /// </summary>
-            public ulong[] CachedSize { get; }
-
-            /// <summary>
-            /// Cached validity of the last uniform buffer binding.
-            /// </summary>
-            public bool[] CachedValid { get; }
-
-            /// <summary>
             /// Creates a new instance of the shader stage buffer information.
             /// </summary>
             /// <param name="count">Maximum amount of buffers that the shader stage can use</param>
@@ -81,9 +65,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
                 Bindings = new BufferDescriptor[count];
                 Buffers = new BufferBounds[count];
                 Unaligned = new bool[count];
-                CachedAddress = new ulong[count];
-                CachedSize = new ulong[count];
-                CachedValid = new bool[count];
 
                 Buffers.AsSpan().Fill(new BufferBounds(new MultiRange(MemoryManager.PteUnmapped, 0UL)));
             }
@@ -131,17 +112,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
         private uint _vertexBuffersEnableMask;
         private bool _transformFeedbackBuffersDirty;
 
-        private ulong _indexBufferGpuVa;
-        private ulong _indexBufferGpuSize;
-        private IndexType _indexBufferGpuType;
-        private bool _indexBufferGpuValid;
-
-        private readonly ulong[] _vertexBufferGpuVa;
-        private readonly ulong[] _vertexBufferGpuSize;
-        private readonly int[] _vertexBufferGpuStride;
-        private readonly int[] _vertexBufferGpuDivisor;
-        private readonly bool[] _vertexBufferGpuValid;
-
         private bool _rebind;
 
         /// <summary>
@@ -156,12 +126,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
 
             _indexBuffer.Range = new MultiRange(MemoryManager.PteUnmapped, 0UL);
             _vertexBuffers = new VertexBuffer[Constants.TotalVertexBuffers];
-
-            _vertexBufferGpuVa = new ulong[Constants.TotalVertexBuffers];
-            _vertexBufferGpuSize = new ulong[Constants.TotalVertexBuffers];
-            _vertexBufferGpuStride = new int[Constants.TotalVertexBuffers];
-            _vertexBufferGpuDivisor = new int[Constants.TotalVertexBuffers];
-            _vertexBufferGpuValid = new bool[Constants.TotalVertexBuffers];
 
             _transformFeedbackBuffers = new BufferBounds[Constants.TotalTransformFeedbackBuffers];
 
@@ -192,25 +156,12 @@ namespace Ryujinx.Graphics.Gpu.Memory
         /// <param name="type">Type of each index buffer element</param>
         public void SetIndexBuffer(ulong gpuVa, ulong size, IndexType type)
         {
-            if (_indexBufferGpuValid &&
-                _indexBufferGpuVa == gpuVa &&
-                _indexBufferGpuType == type &&
-                size <= _indexBufferGpuSize)
-            {
-                return;
-            }
-
             MultiRange range = _channel.MemoryManager.Physical.BufferCache.TranslateAndCreateBuffer(_channel.MemoryManager, gpuVa, size, BufferStage.IndexBuffer);
 
             _indexBuffer.Range = range;
             _indexBuffer.Type = type;
 
             _indexBufferDirty = true;
-
-            _indexBufferGpuVa = gpuVa;
-            _indexBufferGpuSize = size;
-            _indexBufferGpuType = type;
-            _indexBufferGpuValid = gpuVa == 0 || !range.IsUnmapped;
         }
 
         /// <summary>
@@ -223,7 +174,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
             _context.Renderer.Pipeline.SetIndexBuffer(buffer, type);
 
             _indexBufferDirty = true;
-            _indexBufferGpuValid = false;
         }
 
         /// <summary>
@@ -236,15 +186,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
         /// <param name="divisor">Vertex divisor of the buffer, for instanced draws</param>
         public void SetVertexBuffer(int index, ulong gpuVa, ulong size, int stride, int divisor)
         {
-            if (_vertexBufferGpuValid[index] &&
-                _vertexBufferGpuVa[index] == gpuVa &&
-                size <= _vertexBufferGpuSize[index] &&
-                _vertexBufferGpuStride[index] == stride &&
-                _vertexBufferGpuDivisor[index] == divisor)
-            {
-                return;
-            }
-
             MultiRange range = _channel.MemoryManager.Physical.BufferCache.TranslateAndCreateBuffer(_channel.MemoryManager, gpuVa, size, BufferStage.VertexBuffer);
 
             _vertexBuffers[index].Range = range;
@@ -261,12 +202,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
             {
                 _vertexBuffersEnableMask &= ~(1u << index);
             }
-
-            _vertexBufferGpuVa[index] = gpuVa;
-            _vertexBufferGpuSize[index] = size;
-            _vertexBufferGpuStride[index] = stride;
-            _vertexBufferGpuDivisor[index] = divisor;
-            _vertexBufferGpuValid[index] = gpuVa == 0 || !range.IsUnmapped;
         }
 
         /// <summary>
@@ -368,21 +303,9 @@ namespace Ryujinx.Graphics.Gpu.Memory
         /// <param name="size">Size in bytes of the storage buffer</param>
         public void SetComputeUniformBuffer(int index, ulong gpuVa, ulong size)
         {
-            BuffersPerStage buffers = _cpUniformBuffers;
-
-            if (buffers.CachedValid[index] &&
-                buffers.CachedAddress[index] == gpuVa &&
-                size == buffers.CachedSize[index])
-            {
-                return;
-            }
-
             MultiRange range = _channel.MemoryManager.Physical.BufferCache.TranslateAndCreateBuffer(_channel.MemoryManager, gpuVa, size, BufferStage.Compute);
 
-            buffers.SetBounds(index, range);
-            buffers.CachedAddress[index] = gpuVa;
-            buffers.CachedSize[index] = size;
-            buffers.CachedValid[index] = gpuVa == 0 || !range.IsUnmapped;
+            _cpUniformBuffers.SetBounds(index, range);
         }
 
         /// <summary>
@@ -395,26 +318,10 @@ namespace Ryujinx.Graphics.Gpu.Memory
         /// <param name="size">Size in bytes of the storage buffer</param>
         public void SetGraphicsUniformBuffer(int stage, int index, ulong gpuVa, ulong size)
         {
-            BuffersPerStage buffers = _gpUniformBuffers[stage];
-
-            if (buffers.CachedValid[index] &&
-                buffers.CachedAddress[index] == gpuVa &&
-                size == buffers.CachedSize[index])
-            {
-                return;
-            }
-
             MultiRange range = _channel.MemoryManager.Physical.BufferCache.TranslateAndCreateBuffer(_channel.MemoryManager, gpuVa, size, BufferStageUtils.FromShaderStage(stage));
 
-            if (!buffers.Buffers[index].Range.Equals(range))
-            {
-                _gpUniformBuffersDirty = true;
-            }
-
-            buffers.SetBounds(index, range);
-            buffers.CachedAddress[index] = gpuVa;
-            buffers.CachedSize[index] = size;
-            buffers.CachedValid[index] = gpuVa == 0 || !range.IsUnmapped;
+            _gpUniformBuffers[stage].SetBounds(index, range);
+            _gpUniformBuffersDirty = true;
         }
 
         /// <summary>
@@ -648,7 +555,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
         /// <param name="indexed">True if the index buffer is in use</param>
         public void CommitGraphicsBindings(bool indexed)
         {
-            long commitStart = System.Diagnostics.Stopwatch.GetTimestamp();
             BufferCache bufferCache = _channel.MemoryManager.Physical.BufferCache;
 
             if (indexed)
@@ -696,9 +602,7 @@ namespace Ryujinx.Graphics.Gpu.Memory
                     vertexBuffers[index] = new VertexBufferDescriptor(buffer, vb.Stride, vb.Divisor);
                 }
 
-                int vertexBufferCount = vbEnableMask != 0 ? 32 - BitOperations.LeadingZeroCount(vbEnableMask) : 0;
-
-                _context.Renderer.Pipeline.SetVertexBuffers(vertexBuffers[..vertexBufferCount]);
+                _context.Renderer.Pipeline.SetVertexBuffers(vertexBuffers);
             }
             else
             {
@@ -829,7 +733,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
             _rebind = false;
 
             _context.SupportBufferUpdater.Commit();
-            Ryujinx.Common.Diagnostics.RuntimeDiagnostics.RecordGpuTiming(Ryujinx.Common.Diagnostics.RuntimeDiagnostics.GpuSlotBufCommit, System.Diagnostics.Stopwatch.GetTimestamp() - commitStart);
         }
 
         /// <summary>
@@ -1025,22 +928,6 @@ namespace Ryujinx.Graphics.Gpu.Memory
         public void Rebind()
         {
             _rebind = true;
-        }
-
-        /// <summary>
-        /// Invalidates cached buffer address translations after memory mappings changed.
-        /// </summary>
-        public void InvalidateCaches()
-        {
-            _indexBufferGpuValid = false;
-
-            Array.Clear(_vertexBufferGpuValid);
-            Array.Clear(_cpUniformBuffers.CachedValid);
-
-            for (int index = 0; index < _gpUniformBuffers.Length; index++)
-            {
-                Array.Clear(_gpUniformBuffers[index].CachedValid);
-            }
         }
     }
 }

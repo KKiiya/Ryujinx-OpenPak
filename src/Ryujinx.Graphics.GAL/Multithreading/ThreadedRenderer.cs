@@ -1,6 +1,5 @@
 using Ryujinx.Common;
 using Ryujinx.Common.Configuration;
-using Ryujinx.Common.Diagnostics;
 using Ryujinx.Graphics.GAL.Multithreading.Commands;
 using Ryujinx.Graphics.GAL.Multithreading.Commands.Buffer;
 using Ryujinx.Graphics.GAL.Multithreading.Commands.Renderer;
@@ -25,8 +24,7 @@ namespace Ryujinx.Graphics.GAL.Multithreading
     {
         private const int SpanPoolBytes = 8 * 1024 * 1024;
         private const int MaxRefsPerCommand = 2;
-        private const int QueueCount = 16384;
-        private const int QueueMask = QueueCount - 1;
+        private const int QueueCount = 10000;
 
         private readonly int _elementSize;
         private readonly IRenderer _baseRenderer;
@@ -137,63 +135,24 @@ namespace Ryujinx.Graphics.GAL.Multithreading
                 // The other thread can only increase the command count.
                 // We can assume that if it is above 0, it will stay there or get higher.
 
-                int batchCommands = 0;
-                long batchStart = Stopwatch.GetTimestamp();
-
-                while (Volatile.Read(ref _interruptAction) == null)
+                while (Volatile.Read(ref _commandCount) > 0 && Volatile.Read(ref _interruptAction) == null)
                 {
-                    int pending = Interlocked.Exchange(ref _commandCount, 0);
+                    int commandPtr = _consumerPtr;
 
-                    if (pending == 0)
+                    Span<byte> command = new(_commandQueue, commandPtr * _elementSize, _elementSize);
+
+                    // Run the command.
+
+                    CommandHelper.RunCommand(command, this, _baseRenderer);
+
+                    if (Interlocked.CompareExchange(ref _invokePtr, -1, commandPtr) == commandPtr)
                     {
-                        break;
+                        _invokeRun.Set();
                     }
 
-                    int processed = 0;
+                    _consumerPtr = (_consumerPtr + 1) % QueueCount;
 
-                    for (; processed < pending; processed++)
-                    {
-                        if (Volatile.Read(ref _interruptAction) != null)
-                        {
-                            break;
-                        }
-
-                        int commandPtr = _consumerPtr;
-
-                        Span<byte> command = new(_commandQueue, commandPtr * _elementSize, _elementSize);
-
-                        // Run the command.
-
-                        int commandType = command[^1];
-                        long commandStart = Stopwatch.GetTimestamp();
-
-                        CommandHelper.RunCommand(command, this, _baseRenderer);
-
-                        RuntimeDiagnostics.RecordGalCommandType(commandType, Stopwatch.GetTimestamp() - commandStart);
-
-                        if (Volatile.Read(ref _invokePtr) == commandPtr &&
-                            Interlocked.CompareExchange(ref _invokePtr, -1, commandPtr) == commandPtr)
-                        {
-                            _invokeRun.Set();
-                        }
-
-                        _consumerPtr = (_consumerPtr + 1) & QueueMask;
-                        batchCommands++;
-                    }
-
-                    int unprocessed = pending - processed;
-
-                    if (unprocessed > 0)
-                    {
-                        Interlocked.Add(ref _commandCount, unprocessed);
-                        _galWorkAvailable.Set();
-                        break;
-                    }
-                }
-
-                if (batchCommands > 0)
-                {
-                    RuntimeDiagnostics.RecordGalCommandBatch(Stopwatch.GetTimestamp() - batchStart, batchCommands);
+                    Interlocked.Decrement(ref _commandCount);
                 }
             }
         }
@@ -210,30 +169,18 @@ namespace Ryujinx.Graphics.GAL.Multithreading
 
         internal unsafe T* New<T>() where T : unmanaged, IGALCommand
         {
-            long waitStart = 0;
-
-            while (_producerPtr == ((Volatile.Read(ref _consumerPtr) + QueueCount - 1) & QueueMask))
+            while (_producerPtr == (Volatile.Read(ref _consumerPtr) + QueueCount - 1) % QueueCount)
             {
                 // If incrementing the producer pointer would overflow, we need to wait.
                 // _consumerPtr can only move forward, so there's no race to worry about here.
 
-                if (waitStart == 0)
-                {
-                    waitStart = Stopwatch.GetTimestamp();
-                }
-
                 Thread.Sleep(1);
-            }
-
-            if (waitStart != 0)
-            {
-                RuntimeDiagnostics.RecordGalQueueWait(Stopwatch.GetTimestamp() - waitStart);
             }
 
             int taken = _producerPtr;
             _lastProducedPtr = taken;
 
-            _producerPtr = (_producerPtr + 1) & QueueMask;
+            _producerPtr = (_producerPtr + 1) % QueueCount;
 
             Span<byte> memory = new(_commandQueue, taken * _elementSize, _elementSize);
             T* result = (T*)Unsafe.AsPointer(ref memory.GetPinnableReference());
@@ -252,7 +199,7 @@ namespace Ryujinx.Graphics.GAL.Multithreading
 
             _refQueue[index] = obj;
 
-            _refProducerPtr = (_refProducerPtr + 1) & (_refQueue.Length - 1);
+            _refProducerPtr = (_refProducerPtr + 1) % _refQueue.Length;
 
             return index;
         }
@@ -264,7 +211,7 @@ namespace Ryujinx.Graphics.GAL.Multithreading
             object result = _refQueue[_refConsumerPtr];
             _refQueue[_refConsumerPtr] = null;
 
-            _refConsumerPtr = (_refConsumerPtr + 1) & (_refQueue.Length - 1);
+            _refConsumerPtr = (_refConsumerPtr + 1) % _refQueue.Length;
 
             return result;
         }
@@ -457,11 +404,6 @@ namespace Ryujinx.Graphics.GAL.Multithreading
             return _baseRenderer.GetHardwareInfo();
         }
 
-        public void FlushPipelineCache(string tag)
-        {
-            _baseRenderer.FlushPipelineCache(tag);
-        }
-
         /// <summary>
         /// Initialize the base renderer. Must be called on the render thread.
         /// </summary>
@@ -530,9 +472,7 @@ namespace Ryujinx.Graphics.GAL.Multithreading
 
         public void WaitSync(ulong id)
         {
-            long waitStart = Stopwatch.GetTimestamp();
             Sync.WaitSyncAvailability(id);
-            RuntimeDiagnostics.RecordWaitTiming(4, Stopwatch.GetTimestamp() - waitStart);
 
             _baseRenderer.WaitSync(id);
         }

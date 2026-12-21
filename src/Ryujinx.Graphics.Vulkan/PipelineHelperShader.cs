@@ -29,7 +29,12 @@ namespace Ryujinx.Graphics.Vulkan
 
             if (Pipeline != null)
             {
-                Gd.Api.CmdBindPipeline(CommandBuffer, Pbp, Pipeline.Get(CurrentCommandBuffer).Value);
+                DisposablePipeline pipeline = Pipeline.Get(CurrentCommandBuffer);
+
+                if (pipeline.Value.Handle != 0)
+                {
+                    Gd.Api.CmdBindPipeline(CommandBuffer, Pbp, pipeline.Value);
+                }
             }
 
             SignalCommandBufferChange();

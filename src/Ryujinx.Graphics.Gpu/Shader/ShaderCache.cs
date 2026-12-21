@@ -81,7 +81,6 @@ namespace Ryujinx.Graphics.Gpu.Shader
         private readonly ShaderCacheHashTable _graphicsShaderCache;
         private readonly DiskCacheHostStorage _diskCacheHostStorage;
         private readonly BackgroundDiskCacheWriter _cacheWriter;
-        private readonly string _cacheId;
 
         /// <summary>
         /// Event for signalling shader cache loading progress.
@@ -105,14 +104,11 @@ namespace Ryujinx.Graphics.Gpu.Shader
 
             _programsToSaveQueue = new Queue<ProgramToSave>();
 
-            _cacheId = GetDiskCacheId(titleId);
-            string diskCacheTitleId = _cacheId != null
-                ? Path.Combine(AppDataManager.GamesDirPath, _cacheId, "cache", "shader")
-                : null;
+            string diskCacheTitleId = GetDiskCachePath(titleId);
 
             _computeShaderCache = new ComputeShaderCacheHashTable();
             _graphicsShaderCache = new ShaderCacheHashTable();
-            _diskCacheHostStorage = new DiskCacheHostStorage(diskCacheTitleId, _cacheId);
+            _diskCacheHostStorage = new DiskCacheHostStorage(diskCacheTitleId);
 
             if (_diskCacheHostStorage.CacheEnabled)
             {
@@ -130,12 +126,12 @@ namespace Ryujinx.Graphics.Gpu.Shader
         /// at once: the game then read wrong shaders (wrong colours, broken ink in Splatoon 3).
         /// GraphicsConfig.TitleId null still turns the cache off (homebrew).
         /// </remarks>
-        private static string GetDiskCacheId(string titleId)
+        private static string GetDiskCachePath(string titleId)
         {
             string id = titleId ?? GraphicsConfig.TitleId;
 
             return GraphicsConfig.EnableShaderCache && GraphicsConfig.TitleId != null && !string.IsNullOrEmpty(id)
-                ? id.ToLowerInvariant()
+                ? Path.Combine(AppDataManager.GamesDirPath, id.ToLower(), "cache", "shader")
                 : null;
         }
 
@@ -187,8 +183,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
                     _computeShaderCache,
                     _diskCacheHostStorage,
                     ShaderCacheStateUpdate,
-                    cancellationToken,
-                    _cacheId);
+                    cancellationToken);
 
                 loader.LoadShaders();
 
@@ -258,7 +253,6 @@ namespace Ryujinx.Graphics.Gpu.Shader
 
             ShaderSource[] shaderSourcesArray = new ShaderSource[] { CreateShaderSource(translatedShader.Program) };
             ShaderInfo info = ShaderInfoBuilder.BuildForCompute(_context, translatedShader.Program.Info);
-            info.PipelineCacheTag = _cacheId;
             IProgram hostProgram = _context.Renderer.CreateProgram(shaderSourcesArray, info);
 
             cpShader = new CachedShaderProgram(hostProgram, specState, translatedShader.Shader);
@@ -509,7 +503,6 @@ namespace Ryujinx.Graphics.Gpu.Shader
             ShaderSource[] shaderSourcesArray = shaderSources.ToArray();
 
             ShaderInfo info = infoBuilder.Build(pipeline);
-            info.PipelineCacheTag = _cacheId;
 
             IProgram hostProgram = _context.Renderer.CreateProgram(shaderSourcesArray, info);
 
@@ -589,7 +582,6 @@ namespace Ryujinx.Graphics.Gpu.Shader
         {
             ShaderSource source = new(program.Code, program.BinaryCode, ShaderStage.Compute, program.Language);
             ShaderInfo info = ShaderInfoBuilder.BuildForVertexAsCompute(_context, program.Info, tfEnabled);
-            info.PipelineCacheTag = _cacheId;
 
             return new(_context.Renderer.CreateProgram(new[] { source }, info), program.Info, context.GetResourceReservations());
         }
@@ -916,10 +908,6 @@ namespace Ryujinx.Graphics.Gpu.Shader
 
             _cacheWriter?.Dispose();
 
-            if (_cacheId != null)
-            {
-                _context.Renderer.FlushPipelineCache(_cacheId);
-            }
         }
     }
 }

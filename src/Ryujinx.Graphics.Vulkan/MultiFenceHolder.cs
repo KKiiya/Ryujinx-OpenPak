@@ -158,19 +158,6 @@ namespace Ryujinx.Graphics.Vulkan
         }
 
         /// <summary>
-        /// Checks if all fences that overlap the specified range are already signaled.
-        /// </summary>
-        /// <param name="api">Vulkan API instance</param>
-        /// <param name="device">Vulkan device</param>
-        /// <param name="offset">Start offset of the buffer range</param>
-        /// <param name="size">Size of the buffer range</param>
-        /// <returns>True if all overlapping fences are signaled, false otherwise</returns>
-        public bool AreFencesForRangeSignaled(Vk api, Device device, int offset, int size)
-        {
-            return WaitForFencesImpl(api, device, offset, size, true, 0UL);
-        }
-
-        /// <summary>
         /// Wait until all the fences on the holder with buffer uses overlapping the specified range are signaled.
         /// </summary>
         /// <param name="api">Vulkan API instance</param>

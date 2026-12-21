@@ -1,4 +1,3 @@
-using Ryujinx.Common.Diagnostics;
 using Ryujinx.Graphics.GAL;
 using Silk.NET.Vulkan;
 using System;
@@ -77,7 +76,7 @@ namespace Ryujinx.Graphics.Vulkan
             _activeType = currentType;
 
             _flushLock = new ReaderWriterLockSlim();
-            _useMirrors = gd.IsTBDR || (currentType <= BufferAllocationType.HostMapped && size <= DeviceLocalSizeThreshold);
+            _useMirrors = gd.IsTBDR;
             
             _decrementReferenceCount = _buffer.DecrementReferenceCount;
         }
@@ -529,13 +528,11 @@ namespace Ryujinx.Graphics.Vulkan
                 bool isRented = _buffer.HasRentedCommandBufferDependency(_gd.CommandBufferPool);
 
                 // If the buffer is rented, take a little more time and check if the use overlaps this handle.
-                // If the overlapping command buffers have already completed, the mapped range can be updated directly.
-                bool inUse = isRented && _waitable.IsBufferRangeInUse(offset, dataSize, false);
-                bool needsFlush = inUse && !_waitable.AreFencesForRangeSignaled(_gd.Api, _device, offset, dataSize);
+                bool needsFlush = isRented && _waitable.IsBufferRangeInUse(offset, dataSize, false);
 
                 if (!needsFlush)
                 {
-                    RuntimeDiagnostics.RecordBufferSetPath(inUse ? 1 : 0);
+                    WaitForFences(offset, dataSize);
 
                     data[..dataSize].CopyTo(new Span<byte>((void*)(_map + offset), dataSize));
 
@@ -558,8 +555,6 @@ namespace Ryujinx.Graphics.Vulkan
             // If the buffer does not have an in-flight write (including an inline update), then upload data to a pendingCopy.
             if (allowMirror && !_waitable.IsBufferRangeInUse(offset, dataSize, true))
             {
-                RuntimeDiagnostics.RecordBufferSetPath(2);
-
                 if (_pendingData == null)
                 {
                     _pendingData = new byte[Size];
@@ -600,8 +595,6 @@ namespace Ryujinx.Graphics.Vulkan
                 data.Length > MaxUpdateBufferSize ||
                 !TryPushData(cbs.Value, endRenderPass, offset, data))
             {
-                RuntimeDiagnostics.RecordBufferSetPath(4);
-
                 if (allowCbsWait)
                 {
                     _gd.BufferManager.StagingBuffer.PushData(_gd.CommandBufferPool, cbs, endRenderPass, this, offset, data);
@@ -633,15 +626,6 @@ namespace Ryujinx.Graphics.Vulkan
                         cbs.Value.Dispose();
                     }
                 }
-            }
-            else
-            {
-                RuntimeDiagnostics.RecordBufferSetPath(3);
-            }
-
-            if (_map == nint.Zero)
-            {
-                RuntimeDiagnostics.RecordBufferSetPath(5);
             }
         }
 

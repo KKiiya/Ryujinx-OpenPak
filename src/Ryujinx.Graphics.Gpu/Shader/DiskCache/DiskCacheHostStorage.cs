@@ -190,17 +190,14 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
         }
 
         private readonly DiskCacheGuestStorage _guestStorage;
-        private readonly string _pipelineCacheTag;
 
         /// <summary>
         /// Creates a disk cache host storage.
         /// </summary>
         /// <param name="basePath">Base path of the shader cache</param>
-        /// <param name="pipelineCacheTag">Tag of the backend pipeline cache of this application</param>
-        public DiskCacheHostStorage(string basePath, string pipelineCacheTag = null)
+        public DiskCacheHostStorage(string basePath)
         {
             _basePath = basePath;
-            _pipelineCacheTag = pipelineCacheTag;
             _guestStorage = new DiskCacheGuestStorage(basePath);
 
             if (CacheEnabled)
@@ -399,7 +396,6 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
                                 shaders,
                                 specState.PipelineState,
                                 specState.TransformFeedbackDescriptors != null);
-                            shaderInfo.PipelineCacheTag = _pipelineCacheTag;
 
                             IProgram hostProgram;
 

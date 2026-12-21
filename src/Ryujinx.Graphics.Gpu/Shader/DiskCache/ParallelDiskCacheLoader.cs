@@ -21,7 +21,6 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
         private readonly DiskCacheHostStorage _hostStorage;
         private readonly CancellationToken _cancellationToken;
         private readonly Action<ShaderCacheState, int, int> _stateChangeCallback;
-        private readonly string _pipelineCacheTag;
 
         /// <summary>
         /// Indicates if the cache should be loaded.
@@ -209,8 +208,7 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
             ComputeShaderCacheHashTable computeCache,
             DiskCacheHostStorage hostStorage,
             Action<ShaderCacheState, int, int> stateChangeCallback,
-            CancellationToken cancellationToken,
-            string pipelineCacheTag = null)
+            CancellationToken cancellationToken)
         {
             _context = context;
             _graphicsCache = graphicsCache;
@@ -218,7 +216,6 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
             _hostStorage = hostStorage;
             _stateChangeCallback = stateChangeCallback;
             _cancellationToken = cancellationToken;
-            _pipelineCacheTag = pipelineCacheTag;
             _validationQueue = new Queue<ProgramEntry>();
             _compilationQueue = new ConcurrentQueue<ProgramCompilation>();
             _asyncTranslationQueue = new BlockingCollection<AsyncProgramTranslation>(ThreadCount);
@@ -503,7 +500,6 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
                 }
 
                 ShaderInfo shaderInfo = shaderInfoBuilder.Build(compilation.SpecializationState.PipelineState, fromCache: true);
-                shaderInfo.PipelineCacheTag = _pipelineCacheTag;
                 IProgram hostProgram = _context.Renderer.CreateProgram(shaderSources, shaderInfo);
                 CachedShaderProgram program = new(hostProgram, compilation.SpecializationState, compilation.Shaders);
 

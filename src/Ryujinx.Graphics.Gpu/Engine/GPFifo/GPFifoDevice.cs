@@ -1,4 +1,6 @@
+using Ryujinx.Common.Logging;
 using Ryujinx.Graphics.Gpu.Memory;
+using Ryujinx.Memory;
 using System;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
@@ -226,7 +228,19 @@ namespace Ryujinx.Graphics.Gpu.Engine.GPFifo
                     flushCommandBuffer = false;
                 }
 
-                ReadOnlySpan<int> words = entry.Fetch(entry.Processor.MemoryManager, flushCommandBuffer);
+                ReadOnlySpan<int> words;
+
+                try
+                {
+                    words = entry.Fetch(entry.Processor.MemoryManager, flushCommandBuffer);
+                }
+                catch (InvalidMemoryRegionException)
+                {
+                    Logger.Warning?.Print(LogClass.Gpu,
+                        $"GPFIFO command buffer at 0x{entry.EntryAddress:X16} ({entry.EntryCount} entries) points to unmapped memory; skipping.");
+
+                    continue;
+                }
 
                 // If we are changing the current channel,
                 // we need to force all the host state to be updated.

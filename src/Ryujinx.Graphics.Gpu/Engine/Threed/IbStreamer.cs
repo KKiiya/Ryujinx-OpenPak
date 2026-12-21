@@ -1,6 +1,5 @@
 using Ryujinx.Common;
 using Ryujinx.Graphics.GAL;
-using System;
 using System.Runtime.InteropServices;
 
 namespace Ryujinx.Graphics.Gpu.Engine.Threed
@@ -11,15 +10,15 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
     /// </summary>
     struct IbStreamer
     {
-        private const int InitialBufferCapacity = 512;
-        private const int RingSize = 16 * 1024 * 1024;
-        private const int RingAlignment = 4096;
+        private const int BufferCapacity = 256; // Must be a power of 2.
 
         private BufferHandle _inlineIndexBuffer;
+        private int _inlineIndexBufferSize;
         private int _inlineIndexCount;
-        private int _currentOffset;
-        private int _nextOffset;
         private uint[] _buffer;
+#pragma warning disable IDE0051 // Remove unused private member
+        private readonly int _bufferOffset;
+#pragma warning restore IDE0051
 
         /// <summary>
         /// Indicates if any index buffer data has been pushed.
@@ -30,11 +29,6 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// Total numbers of indices that have been pushed.
         /// </summary>
         public readonly int InlineIndexCount => _inlineIndexCount;
-
-        /// <summary>
-        /// Byte offset in the inline index buffer for the draw that was just prepared.
-        /// </summary>
-        public readonly int InlineIndexOffset => _currentOffset;
 
         /// <summary>
         /// Gets the handle for the host buffer currently holding the inline index buffer data.
@@ -62,8 +56,9 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <summary>
         /// Pushes four 8-bit index buffer elements.
         /// </summary>
+        /// <param name="renderer">Host renderer</param>
         /// <param name="argument">Method call argument</param>
-        public void VbElementU8(int argument)
+        public void VbElementU8(IRenderer renderer, int argument)
         {
             byte i0 = (byte)argument;
             byte i1 = (byte)(argument >> 8);
@@ -72,10 +67,10 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
 
             int offset = _inlineIndexCount;
 
-            PushData(offset, i0);
-            PushData(offset + 1, i1);
-            PushData(offset + 2, i2);
-            PushData(offset + 3, i3);
+            PushData(renderer, offset, i0);
+            PushData(renderer, offset + 1, i1);
+            PushData(renderer, offset + 2, i2);
+            PushData(renderer, offset + 3, i3);
 
             _inlineIndexCount += 4;
         }
@@ -83,16 +78,17 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <summary>
         /// Pushes two 16-bit index buffer elements.
         /// </summary>
+        /// <param name="renderer">Host renderer</param>
         /// <param name="argument">Method call argument</param>
-        public void VbElementU16(int argument)
+        public void VbElementU16(IRenderer renderer, int argument)
         {
             ushort i0 = (ushort)argument;
             ushort i1 = (ushort)(argument >> 16);
 
             int offset = _inlineIndexCount;
 
-            PushData(offset, i0);
-            PushData(offset + 1, i1);
+            PushData(renderer, offset, i0);
+            PushData(renderer, offset + 1, i1);
 
             _inlineIndexCount += 2;
         }
@@ -100,33 +96,40 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <summary>
         /// Pushes one 32-bit index buffer element.
         /// </summary>
+        /// <param name="renderer">Host renderer</param>
         /// <param name="argument">Method call argument</param>
-        public void VbElementU32(int argument)
+        public void VbElementU32(IRenderer renderer, int argument)
         {
             uint i0 = (uint)argument;
 
             int offset = _inlineIndexCount++;
 
-            PushData(offset, i0);
+            PushData(renderer, offset, i0);
         }
 
         /// <summary>
         /// Pushes a 32-bit value to the index buffer.
         /// </summary>
+        /// <param name="renderer">Host renderer</param>
         /// <param name="offset">Offset where the data should be written, in 32-bit words</param>
         /// <param name="value">Index value to be written</param>
-        private void PushData(int offset, uint value)
+        private void PushData(IRenderer renderer, int offset, uint value)
         {
-            uint[] buffer = _buffer;
+            _buffer ??= new uint[BufferCapacity];
 
-            if (buffer == null || (uint)offset >= (uint)buffer.Length)
+            // We upload data in chunks.
+            // If we are at the start of a chunk, then the buffer might be full,
+            // in that case we need to submit any existing data before overwriting the buffer.
+            int subOffset = offset & (BufferCapacity - 1);
+
+            if (subOffset == 0 && offset != 0)
             {
-                int newLength = Math.Max(InitialBufferCapacity, BitUtils.AlignUp(offset + 1, InitialBufferCapacity));
-                Array.Resize(ref _buffer, newLength);
-                buffer = _buffer;
+                int baseOffset = (offset - BufferCapacity) * sizeof(uint);
+                BufferHandle buffer = GetInlineIndexBuffer(renderer, baseOffset, BufferCapacity * sizeof(uint));
+                renderer.SetBufferData(buffer, baseOffset, MemoryMarshal.Cast<uint, byte>(_buffer));
             }
 
-            buffer[offset] = value;
+            _buffer[subOffset] = value;
         }
 
         /// <summary>
@@ -135,38 +138,52 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
         /// <param name="renderer">Host renderer</param>
         private void UpdateRemaining(IRenderer renderer)
         {
-            int count = _inlineIndexCount;
-            if (count == 0)
+            int offset = _inlineIndexCount;
+            if (offset == 0)
             {
-                _currentOffset = 0;
                 return;
             }
 
-            int length = count * sizeof(uint);
-            int offset = BitUtils.AlignUp(_nextOffset, RingAlignment);
-
-            if (offset + length > RingSize)
+            int count = offset & (BufferCapacity - 1);
+            if (count == 0)
             {
-                offset = 0;
+                count = BufferCapacity;
             }
 
-            BufferHandle buffer = GetInlineIndexBuffer(renderer);
-            renderer.SetBufferData(buffer, offset, MemoryMarshal.Cast<uint, byte>(_buffer.AsSpan(0, count)));
-
-            _currentOffset = offset;
-            _nextOffset = offset + length;
+            int baseOffset = (offset - count) * sizeof(uint);
+            int length = count * sizeof(uint);
+            BufferHandle buffer = GetInlineIndexBuffer(renderer, baseOffset, length);
+            renderer.SetBufferData(buffer, baseOffset, MemoryMarshal.Cast<uint, byte>(_buffer)[..length]);
         }
 
         /// <summary>
-        /// Gets the handle of the buffer that holds inline index data.
+        /// Gets the handle of a buffer large enough to hold the data that will be written to <paramref name="offset"/>.
         /// </summary>
         /// <param name="renderer">Host renderer</param>
+        /// <param name="offset">Offset where the data will be written</param>
+        /// <param name="length">Number of bytes that will be written</param>
         /// <returns>Buffer handle</returns>
-        private BufferHandle GetInlineIndexBuffer(IRenderer renderer)
+        private BufferHandle GetInlineIndexBuffer(IRenderer renderer, int offset, int length)
         {
+            // Calculate a reasonable size for the buffer that can fit all the data,
+            // and that also won't require frequent resizes if we need to push more data.
+            int size = BitUtils.AlignUp(offset + length + 0x10, 0x200);
+
             if (_inlineIndexBuffer == BufferHandle.Null)
             {
-                _inlineIndexBuffer = renderer.CreateBuffer(RingSize, BufferAccess.HostMemory);
+                _inlineIndexBuffer = renderer.CreateBuffer(size, BufferAccess.Stream);
+                _inlineIndexBufferSize = size;
+            }
+            else if (_inlineIndexBufferSize < size)
+            {
+                BufferHandle oldBuffer = _inlineIndexBuffer;
+                int oldSize = _inlineIndexBufferSize;
+
+                _inlineIndexBuffer = renderer.CreateBuffer(size, BufferAccess.Stream);
+                _inlineIndexBufferSize = size;
+
+                renderer.Pipeline.CopyBuffer(oldBuffer, _inlineIndexBuffer, 0, 0, oldSize);
+                renderer.DeleteBuffer(oldBuffer);
             }
 
             return _inlineIndexBuffer;

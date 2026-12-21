@@ -1,8 +1,6 @@
-using Ryujinx.Common.Diagnostics;
 using Ryujinx.Common.Memory;
 using Silk.NET.Vulkan;
 using System;
-using System.Diagnostics;
 using System.Numerics;
 
 namespace Ryujinx.Graphics.Vulkan
@@ -329,23 +327,11 @@ namespace Ryujinx.Graphics.Vulkan
             DepthMode = true;
         }
 
-        public Auto<DisposablePipeline> CreateComputePipeline(
+        public unsafe Auto<DisposablePipeline> CreateComputePipeline(
             VulkanRenderer gd,
             Device device,
             ShaderCollection program,
-            VulkanPipelineCache cache)
-        {
-            lock (program.PipelineLock)
-            {
-                return CreateComputePipelineCore(gd, device, program, cache);
-            }
-        }
-
-        private unsafe Auto<DisposablePipeline> CreateComputePipelineCore(
-            VulkanRenderer gd,
-            Device device,
-            ShaderCollection program,
-            VulkanPipelineCache cache)
+            PipelineCache cache)
         {
             if (program.TryGetComputePipeline(ref SpecializationData, out Auto<DisposablePipeline> pipeline))
             {
@@ -382,17 +368,8 @@ namespace Ryujinx.Graphics.Vulkan
                     pipelineCreateInfo.Stage.PSpecializationInfo = info;
                 }
 
-                long startTimestamp = Stopwatch.GetTimestamp();
-
-                lock (cache.SyncRoot)
-                {
-                    gd.Api.CreateComputePipelines(device, cache.Handle, 1, &pipelineCreateInfo, null, &pipelineHandle).ThrowOnError();
-                }
-
-                RuntimeDiagnostics.RecordComputePipeline(Stopwatch.GetTimestamp() - startTimestamp);
+                gd.Api.CreateComputePipelines(device, cache, 1, &pipelineCreateInfo, null, &pipelineHandle).ThrowOnError();
             }
-
-            cache.MarkDirty();
 
             pipeline = new Auto<DisposablePipeline>(new DisposablePipeline(gd.Api, device, pipelineHandle));
 
@@ -401,25 +378,11 @@ namespace Ryujinx.Graphics.Vulkan
             return pipeline;
         }
 
-        public Auto<DisposablePipeline> CreateGraphicsPipeline(
+        public unsafe Auto<DisposablePipeline> CreateGraphicsPipeline(
             VulkanRenderer gd,
             Device device,
             ShaderCollection program,
-            VulkanPipelineCache cache,
-            RenderPass renderPass,
-            bool throwOnError = false)
-        {
-            lock (program.PipelineLock)
-            {
-                return CreateGraphicsPipelineCore(gd, device, program, cache, renderPass, throwOnError);
-            }
-        }
-
-        private unsafe Auto<DisposablePipeline> CreateGraphicsPipelineCore(
-            VulkanRenderer gd,
-            Device device,
-            ShaderCollection program,
-            VulkanPipelineCache cache,
+            PipelineCache cache,
             RenderPass renderPass,
             bool throwOnError = false)
         {
@@ -680,20 +643,7 @@ namespace Ryujinx.Graphics.Vulkan
                     RenderPass = renderPass,
                 };
 
-                Result result;
-                long startTimestamp = Stopwatch.GetTimestamp();
-
-                lock (cache.SyncRoot)
-                {
-                    result = gd.Api.CreateGraphicsPipelines(device, cache.Handle, 1, &pipelineCreateInfo, null, &pipelineHandle);
-                }
-
-                RuntimeDiagnostics.RecordGraphicsPipeline(Stopwatch.GetTimestamp() - startTimestamp);
-
-                if (result == Result.Success)
-                {
-                    cache.MarkDirty();
-                }
+                Result result = gd.Api.CreateGraphicsPipelines(device, cache, 1, &pipelineCreateInfo, null, &pipelineHandle);
 
                 if (throwOnError)
                 {
@@ -701,7 +651,6 @@ namespace Ryujinx.Graphics.Vulkan
                 }
                 else if (result.IsError)
                 {
-                    Ryujinx.Common.Logging.Logger.Warning?.Print(Ryujinx.Common.Logging.LogClass.Gpu, $"Failed to create a graphics pipeline: {result}");
                     program.AddGraphicsPipeline(ref Internal, null);
 
                     return null;
@@ -727,6 +676,7 @@ namespace Ryujinx.Graphics.Vulkan
         private void UpdateVertexAttributeDescriptions(VulkanRenderer gd)
         {
             // Vertex attributes exceeding the stride are invalid.
+            // In metal, they cause glitches with the vertex shader fetching incorrect values.
             // To work around this, we reduce the format to something that doesn't exceed the stride if possible.
             // The assumption is that the exceeding components are not actually accessed on the shader.
 

@@ -32,4 +32,6 @@ Coding Guidelines
 Project Docs
 =================
 
+- [OpenPak shader/pipeline regression notes](openpak-shader-fix-notes.md)
+
 To be added. Many project files will contain basic XML docs for key functions and classes in the meantime.
