@@ -89,8 +89,10 @@ jobs:
 
       - name: Write release notes
         run: |
+          git fetch --force --tags origin
           git for-each-ref "refs/tags/${{ github.ref_name }}" --format='%(contents)' \
-            | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > "$RUNNER_TEMP/release-notes.md"
+            | sed -e '/-----BEGIN PGP SIGNATURE-----/,$d' -e '1{/^OpenPak /d;}' > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
 
       - name: Create release
         env:
