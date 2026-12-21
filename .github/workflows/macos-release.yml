@@ -57,19 +57,10 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Building macOS $VERSION for tag $TAG"
 
-      - name: Bake server addresses + client identity + stamp version
+      - name: Stamp version
         env:
-          OPENPAK_SERVER_IP: ${{ secrets.OPENPAK_SERVER_IP }}
-          OPENPAK_NAT_IP: ${{ secrets.OPENPAK_NAT_IP }}
           OPENPAK_OFFICIAL_CLIENT_ID: ${{ secrets.OPENPAK_OFFICIAL_CLIENT_ID }}
-        run: |
-          if [ -z "$OPENPAK_SERVER_IP" ] || [ -z "$OPENPAK_NAT_IP" ]; then
-            echo "::error::OPENPAK_SERVER_IP / OPENPAK_NAT_IP secrets are not set"; exit 1
-          fi
-          if [ -z "$OPENPAK_OFFICIAL_CLIENT_ID" ]; then
-            echo "::error::OPENPAK_OFFICIAL_CLIENT_ID secret is not set — the app would fail to compile (OpenPakAppSecrets is gitignored, never checked out) or connect (closed-API gate rejects an unregistered client_id)"; exit 1
-          fi
-          python3 distribution/openpak/bake_release.py "${{ steps.ver.outputs.version }}" "${{ github.sha }}"
+        run: python3 distribution/openpak/bake_release.py "${{ steps.ver.outputs.version }}" "${{ github.sha }}"
 
       - name: Build universal macOS .app
         run: |

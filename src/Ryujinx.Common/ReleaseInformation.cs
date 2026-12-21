@@ -25,7 +25,15 @@ namespace Ryujinx.Common
 
         public static bool IsReleaseBuild => IsValid && ReleaseChannelName.Equals(ReleaseChannel);
 
-        public static string Version => IsValid ? BuildVersion : Assembly.GetEntryAssembly()!.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        public static string Version => IsValid ? BuildVersion : AssemblyVersion();
+
+        private static string AssemblyVersion()
+        {
+            string version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? string.Empty;
+            int metadata = version.IndexOf('+');
+
+            return metadata >= 0 ? version[..metadata] : version;
+        }
 
         public static string GetChangelogUrl(Version currentVersion, Version newVersion) =>
             IsCanaryBuild

@@ -26,7 +26,7 @@ namespace Ryujinx.Ava.Common
     public static class OpenPakPatchNotes
     {
         private const string FlagFileName = "openpak_patchnote_version";
-        private const string LatestReleaseUrl = "https://api.github.com/repos/OpenPakNetwork/Ryujinx-OpenPak/releases/latest";
+        private const string LatestReleaseUrl = "https://api.github.com/repos/KKiiya/Ryujinx-OpenPak/releases/latest";
 
         private static string FlagPath => Path.Combine(AppDataManager.BaseDirPath, FlagFileName);
 
