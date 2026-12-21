@@ -41,6 +41,24 @@ namespace Ryujinx.HLE.HOS.Services.Ns
             return ResultCode.Success;
         }
 
+        [CommandCmif(935)] // 21.0.0+
+        // Unknown935(): qlaunch checks this once at startup; no value is needed.
+        public ResultCode Unknown935(ServiceCtx context)
+        {
+            context.ResponseData.Write(0UL);
+
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(936)] // 21.0.0+
+        // Unknown936() -> u64: qlaunch polls this every second; it is not used for launching apps.
+        public ResultCode Unknown936(ServiceCtx context)
+        {
+            context.ResponseData.Write(0UL);
+
+            return ResultCode.Success;
+        }
+
         private readonly StubEvent _recordUpdateEvent;
         private readonly StubEvent _sdCardMountStatusEvent;
         private readonly StubEvent _gameCardUpdateEvent;

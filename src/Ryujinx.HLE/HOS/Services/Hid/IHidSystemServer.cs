@@ -239,5 +239,49 @@ namespace Ryujinx.HLE.HOS.Services.Hid
 
             return ResultCode.Success;
         }
+
+        // [OpenPak] The controller firmware update checks qlaunch repeats while the HOME
+        // Menu runs. Emulated controllers need no firmware update, so these complete at once.
+        [CommandCmif(1004)] // 17.0.0+
+        // CheckFirmwareUpdateRequired()
+        public ResultCode CheckFirmwareUpdateRequired(ServiceCtx context)
+        {
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(1120)] // 20.0.0+
+        // SetFirmwareHotfixUpdateSkipEnabled()
+        public ResultCode SetFirmwareHotfixUpdateSkipEnabled(ServiceCtx context)
+        {
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(1130)] // 20.0.0+
+        // InitializeUsbFirmwareUpdate()
+        public ResultCode InitializeUsbFirmwareUpdate(ServiceCtx context)
+        {
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(1131)] // 20.0.0+
+        // FinalizeUsbFirmwareUpdate()
+        public ResultCode FinalizeUsbFirmwareUpdate(ServiceCtx context)
+        {
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(1132)] // 20.0.0+
+        // CheckUsbFirmwareUpdateRequired()
+        public ResultCode CheckUsbFirmwareUpdateRequired(ServiceCtx context)
+        {
+            return ResultCode.Success;
+        }
+
+        [CommandCmif(1135)] // 20.0.0+
+        // InitializeUsbFirmwareUpdateWithoutMemory()
+        public ResultCode InitializeUsbFirmwareUpdateWithoutMemory(ServiceCtx context)
+        {
+            return ResultCode.Success;
+        }
     }
 }
