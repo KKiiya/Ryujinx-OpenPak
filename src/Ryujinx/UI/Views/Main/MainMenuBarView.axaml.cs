@@ -448,8 +448,8 @@ namespace Ryujinx.Ava.UI.Views.Main
             byte[] miiBytes = Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.CreateMii();
 
             Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile bound = FindBoundProfile(am);
-            bool isUnlinkedNewAccount = string.IsNullOrEmpty(OpenPakAccount.ProfileUserId);
-            bool canReuseActiveProfile = !isUnlinkedNewAccount || OpenPakWebAccount.Accounts.Count == 0;
+            bool canReuseActiveProfile = !OpenPakWebAccount.ActiveNeedsFreshProfile &&
+                OpenPakWebAccount.StoredCount <= 1;
 
             if (bound == null && reuseActiveProfile && canReuseActiveProfile && am.LastOpenedUser != null &&
                 !OpenPakAccount.BelongsToOtherAccount(am.LastOpenedUser.UserId.ToString()))

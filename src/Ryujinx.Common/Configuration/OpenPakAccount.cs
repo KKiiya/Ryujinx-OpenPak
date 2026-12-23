@@ -77,22 +77,35 @@ namespace Ryujinx.Common.Configuration
 
                     if (active != null)
                     {
-                        if (!string.IsNullOrEmpty(linked) && string.IsNullOrEmpty(active.LinkedUid))
+                        // The single link/mii files are only a legacy migration source for a
+                        // pre-multi-account record. Never attach them to a freshly added account.
+                        bool legacySingle = string.IsNullOrEmpty(active.AccountId) &&
+                            OpenPakWebAccount.StoredCount == 1;
+
+                        if (legacySingle && !string.IsNullOrEmpty(linked) && string.IsNullOrEmpty(active.LinkedUid))
                         {
                             OpenPakWebAccount.SetLinkedUid(linked);
                             active = OpenPakWebAccount.ActiveInfo;
                         }
 
-                        if (!string.IsNullOrEmpty(mii) && string.IsNullOrEmpty(active?.MiiData))
+                        if (legacySingle && !string.IsNullOrEmpty(mii) && string.IsNullOrEmpty(active?.MiiData))
                         {
                             OpenPakWebAccount.UpdateActiveMetadata(miiData: mii);
                             active = OpenPakWebAccount.ActiveInfo;
                         }
 
-                        if (!string.IsNullOrEmpty(active?.LinkedUid) &&
-                            !string.Equals(linked, active.LinkedUid, StringComparison.OrdinalIgnoreCase))
+                        if (!string.IsNullOrEmpty(active?.LinkedUid))
                         {
-                            WriteLinkFileLocked(active.LinkedUid);
+                            if (!string.Equals(linked, active.LinkedUid, StringComparison.OrdinalIgnoreCase))
+                            {
+                                WriteLinkFileLocked(active.LinkedUid);
+                            }
+
+                            if (!string.IsNullOrEmpty(active.MiiData) &&
+                                !string.Equals(mii, active.MiiData, StringComparison.Ordinal))
+                            {
+                                WriteMiiFileLocked(active.MiiData);
+                            }
                         }
                     }
                 }

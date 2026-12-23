@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 namespace Ryujinx.OpenPak
@@ -24,13 +25,16 @@ namespace Ryujinx.OpenPak
 
     public sealed class OpenPakWebProfile
     {
+        public string AccountId { get; set; } = string.Empty;
         public bool EmailVerified { get; set; }
         public string DisplayName { get; set; } = string.Empty;
         public string Email { get; set; } = string.Empty;
+        public string FriendCode { get; set; } = string.Empty;
     }
 
     public sealed class OpenPakWebAccountInfo
     {
+        public string AccountId { get; init; } = string.Empty;
         public string LinkedUid { get; init; } = string.Empty;
         public string DisplayName { get; init; } = string.Empty;
         public string Email { get; init; } = string.Empty;
@@ -57,6 +61,7 @@ namespace Ryujinx.OpenPak
         {
             public string Bearer { get; set; } = string.Empty;
             public string ExpiresAt { get; set; } = string.Empty;
+            public string AccountId { get; set; } = string.Empty;
             public string LinkedUid { get; set; } = string.Empty;
             public string DisplayName { get; set; } = string.Empty;
             public string Email { get; set; } = string.Empty;
@@ -65,6 +70,9 @@ namespace Ryujinx.OpenPak
             public string FriendCode { get; set; } = string.Empty;
             public ulong Pid { get; set; }
             public string MiiData { get; set; } = string.Empty;
+
+            [JsonIgnore]
+            public bool NeedsFreshProfile { get; set; }
         }
 
         private sealed class AccountFile
@@ -84,6 +92,11 @@ namespace Ryujinx.OpenPak
                 return "uid:" + account.LinkedUid.Trim().ToLowerInvariant();
             }
 
+            if (!string.IsNullOrEmpty(account.AccountId))
+            {
+                return "acct:" + account.AccountId.Trim().ToLowerInvariant();
+            }
+
             if (!string.IsNullOrEmpty(account.Email))
             {
                 return "mail:" + account.Email.Trim().ToLowerInvariant();
@@ -96,6 +109,7 @@ namespace Ryujinx.OpenPak
         {
             account.Bearer ??= string.Empty;
             account.ExpiresAt ??= string.Empty;
+            account.AccountId ??= string.Empty;
             account.LinkedUid ??= string.Empty;
             account.DisplayName ??= string.Empty;
             account.Email ??= string.Empty;
@@ -145,17 +159,13 @@ namespace Ryujinx.OpenPak
                         }
                     }
 
-                    bool hasLinked = _accounts.Any(account => !string.IsNullOrEmpty(account.LinkedUid));
-                    bool dropped = hasLinked && _accounts.RemoveAll(account => string.IsNullOrEmpty(account.LinkedUid)) > 0;
-
                     _active = _accounts.FirstOrDefault(account => KeyOf(account) == file.Active)
+                        ?? _accounts.FirstOrDefault(account =>
+                            !string.IsNullOrEmpty(account.Email) &&
+                            "mail:" + account.Email.Trim().ToLowerInvariant() == file.Active)
+                        ?? _accounts.FirstOrDefault(account => "token:" + account.Bearer == file.Active)
                         ?? _accounts.FirstOrDefault(account => !string.IsNullOrEmpty(account.LinkedUid))
                         ?? _accounts.FirstOrDefault();
-
-                    if (dropped && _active != null)
-                    {
-                        SaveLocked();
-                    }
                 }
                 else
                 {
@@ -204,16 +214,103 @@ namespace Ryujinx.OpenPak
             OpenPakConfig.WriteAtomically(OpenPakConfig.AccountPath, JsonSerializer.Serialize(file, _json));
         }
 
-        private static StoredAccount FindAccountByEmailLocked(string email)
+        private static StoredAccount FindAccountLocked(OpenPakWebProfile profile, string loginEmail)
         {
+            if (!string.IsNullOrEmpty(profile?.AccountId))
+            {
+                StoredAccount byId = _accounts.FirstOrDefault(account =>
+                    !string.IsNullOrEmpty(account.AccountId) &&
+                    account.AccountId.Equals(profile.AccountId.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                if (byId != null)
+                {
+                    return byId;
+                }
+            }
+
+            string email = !string.IsNullOrEmpty(profile?.Email) ? profile.Email : loginEmail;
             if (string.IsNullOrWhiteSpace(email))
             {
                 return null;
             }
 
-            return _accounts.FirstOrDefault(account =>
+            // Accounts created before the website exposed account_id have no stable id yet.
+            // Match only those legacy records, and never merge two accounts that already have ids.
+            List<StoredAccount> legacy = _accounts.Where(account =>
+                string.IsNullOrEmpty(account.AccountId) &&
                 !string.IsNullOrEmpty(account.Email) &&
-                account.Email.Equals(email.Trim(), StringComparison.OrdinalIgnoreCase));
+                account.Email.Equals(email.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+
+            return legacy.Count == 1 ? legacy[0] : null;
+        }
+
+        private static string NormalizeFriendCode(string code)
+        {
+            if (string.IsNullOrEmpty(code))
+            {
+                return string.Empty;
+            }
+
+            StringBuilder digits = new();
+            foreach (char c in code)
+            {
+                if (char.IsDigit(c))
+                {
+                    digits.Append(c);
+                }
+            }
+
+            return digits.ToString();
+        }
+
+        private static bool IsStaleProfileLinkLocked(StoredAccount account, OpenPakWebProfile profile)
+        {
+            if (account == null || string.IsNullOrEmpty(account.LinkedUid) || string.IsNullOrEmpty(profile?.FriendCode))
+            {
+                return false;
+            }
+
+            string local = OpenPakSession.FriendCode(account.LinkedUid);
+            if (string.IsNullOrEmpty(local))
+            {
+                local = account.FriendCode;
+            }
+
+            if (string.IsNullOrEmpty(local))
+            {
+                return false;
+            }
+
+            return !string.Equals(NormalizeFriendCode(local), NormalizeFriendCode(profile.FriendCode), StringComparison.Ordinal);
+        }
+
+        private static void ApplyProfileLocked(StoredAccount account, OpenPakWebProfile profile, string bearer, string expiresAt, string loginEmail)
+        {
+            account.Bearer = bearer;
+            account.ExpiresAt = expiresAt ?? string.Empty;
+            if (!string.IsNullOrEmpty(profile?.AccountId))
+            {
+                account.AccountId = profile.AccountId.Trim();
+            }
+
+            if (!string.IsNullOrEmpty(profile?.DisplayName))
+            {
+                account.DisplayName = profile.DisplayName;
+            }
+
+            if (!string.IsNullOrEmpty(profile?.Email))
+            {
+                account.Email = profile.Email.Trim();
+            }
+            else if (!string.IsNullOrEmpty(loginEmail))
+            {
+                account.Email = loginEmail.Trim();
+            }
+
+            if (profile != null)
+            {
+                account.EmailVerified = profile.EmailVerified;
+            }
         }
 
         private static OpenPakWebAccountInfo ToInfo(StoredAccount account)
@@ -225,6 +322,7 @@ namespace Ryujinx.OpenPak
 
             return new OpenPakWebAccountInfo
             {
+                AccountId = account.AccountId ?? string.Empty,
                 LinkedUid = account.LinkedUid ?? string.Empty,
                 DisplayName = account.DisplayName ?? string.Empty,
                 Email = account.Email ?? string.Empty,
@@ -347,6 +445,29 @@ namespace Ryujinx.OpenPak
             }
         }
 
+        public static int StoredCount
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    EnsureLoadedLocked();
+                    return _accounts.Count(account => !string.IsNullOrEmpty(account.Bearer));
+                }
+            }
+        }
+
+        public static bool ActiveNeedsFreshProfile
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return ActiveLocked()?.NeedsFreshProfile ?? false;
+                }
+            }
+        }
+
         public static bool ActivateByProfile(string linkedUid)
         {
             if (string.IsNullOrEmpty(linkedUid))
@@ -406,10 +527,20 @@ namespace Ryujinx.OpenPak
 
                 if (string.Equals(account.LinkedUid, uid, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!string.IsNullOrEmpty(uid))
+                    {
+                        account.NeedsFreshProfile = false;
+                    }
+
                     return true;
                 }
 
                 account.LinkedUid = uid;
+                if (!string.IsNullOrEmpty(uid))
+                {
+                    account.NeedsFreshProfile = false;
+                }
+
                 SaveLocked();
                 return true;
             }
@@ -553,6 +684,7 @@ namespace Ryujinx.OpenPak
                 }
 
                 account.LinkedUid = string.Empty;
+                account.NeedsFreshProfile = true;
 
                 if (ReferenceEquals(_active, account))
                 {
@@ -659,20 +791,40 @@ namespace Ryujinx.OpenPak
                     ? expires.GetString() ?? string.Empty
                     : string.Empty;
 
+                OpenPakWebProfile profile = FetchProfile(bearer, out OpenPakAccountStatus profileStatus);
+                if (profile == null)
+                {
+                    Logger.Warning?.Print(LogClass.Application, $"[OpenPak] account: profile lookup failed ({profileStatus})");
+                    return profileStatus == OpenPakAccountStatus.Ok ? OpenPakAccountStatus.Failed : profileStatus;
+                }
+
                 lock (_lock)
                 {
                     EnsureLoadedLocked();
-                    StoredAccount account = FindAccountByEmailLocked(email);
+                    StoredAccount account = FindAccountLocked(profile, email);
                     if (account == null)
                     {
-                        account = new StoredAccount { Email = (email ?? string.Empty).Trim() };
+                        account = new StoredAccount();
                         _accounts.Add(account);
                     }
+                    else if (IsStaleProfileLinkLocked(account, profile))
+                    {
+                        Logger.Warning?.Print(LogClass.Application, "[OpenPak] account: local profile link did not match this account; a new profile will be created");
+                        account.LinkedUid = string.Empty;
+                        account.Nickname = string.Empty;
+                        account.FriendCode = string.Empty;
+                        account.Pid = 0;
+                        account.MiiData = string.Empty;
+                        account.NeedsFreshProfile = true;
+                    }
+                    else
+                    {
+                        account.NeedsFreshProfile = false;
+                    }
 
-                    account.Bearer = bearer;
-                    account.ExpiresAt = expiresAt;
+                    ApplyProfileLocked(account, profile, bearer, expiresAt, email);
                     _active = account;
-                    _profile = new OpenPakWebProfile();
+                    _profile = profile;
                     SaveLocked();
                 }
 
@@ -682,6 +834,44 @@ namespace Ryujinx.OpenPak
             catch
             {
                 return OpenPakAccountStatus.Failed;
+            }
+        }
+
+        private static OpenPakWebProfile FetchProfile(string bearer, out OpenPakAccountStatus status)
+        {
+            if (string.IsNullOrEmpty(bearer))
+            {
+                status = OpenPakAccountStatus.SignedOut;
+                return null;
+            }
+
+            OpenPakResponse response = SendToSite("GET", "/api/v1/me", string.Empty, bearer);
+            if (response.Status != 200)
+            {
+                status = StatusFromResponse(response);
+                return null;
+            }
+
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(response.Body);
+                JsonElement root = doc.RootElement;
+                OpenPakWebProfile profile = new()
+                {
+                    AccountId = root.TryGetProperty("account_id", out JsonElement accountId) && accountId.ValueKind == JsonValueKind.String ? accountId.GetString() ?? string.Empty : string.Empty,
+                    EmailVerified = root.TryGetProperty("email_verified", out JsonElement verified) && verified.ValueKind == JsonValueKind.True,
+                    DisplayName = root.TryGetProperty("display_name", out JsonElement name) && name.ValueKind == JsonValueKind.String ? name.GetString() ?? string.Empty : string.Empty,
+                    Email = root.TryGetProperty("email", out JsonElement email) && email.ValueKind == JsonValueKind.String ? email.GetString() ?? string.Empty : string.Empty,
+                    FriendCode = root.TryGetProperty("friend_code", out JsonElement friendCode) && friendCode.ValueKind == JsonValueKind.String ? friendCode.GetString() ?? string.Empty : string.Empty,
+                };
+
+                status = OpenPakAccountStatus.Ok;
+                return profile;
+            }
+            catch
+            {
+                status = OpenPakAccountStatus.Failed;
+                return null;
             }
         }
 
@@ -719,52 +909,43 @@ namespace Ryujinx.OpenPak
                 return null;
             }
 
-            OpenPakResponse response = SendToSite("GET", "/api/v1/me", string.Empty, bearer);
-            if (response.Status != 200)
+            OpenPakWebProfile profile = FetchProfile(bearer, out status);
+            if (profile == null)
             {
-                status = StatusFromResponse(response);
                 return null;
             }
 
-            try
+            lock (_lock)
             {
-                using JsonDocument doc = JsonDocument.Parse(response.Body);
-                OpenPakWebProfile profile = new()
+                StoredAccount stored = _accounts.FirstOrDefault(account => account.Bearer == bearer);
+                if (stored != null)
                 {
-                    EmailVerified = doc.RootElement.TryGetProperty("email_verified", out JsonElement verified) && verified.ValueKind == JsonValueKind.True,
-                    DisplayName = doc.RootElement.TryGetProperty("display_name", out JsonElement name) && name.ValueKind == JsonValueKind.String ? name.GetString() ?? string.Empty : string.Empty,
-                    Email = doc.RootElement.TryGetProperty("email", out JsonElement email) && email.ValueKind == JsonValueKind.String ? email.GetString() ?? string.Empty : string.Empty,
-                };
+                    if (!string.IsNullOrEmpty(profile.AccountId))
+                    {
+                        stored.AccountId = profile.AccountId.Trim();
+                    }
 
-                lock (_lock)
-                {
-                    StoredAccount stored = _accounts.FirstOrDefault(account => account.Bearer == bearer);
-                    if (stored != null)
+                    if (!string.IsNullOrEmpty(profile.DisplayName))
                     {
                         stored.DisplayName = profile.DisplayName;
-                        if (!string.IsNullOrEmpty(profile.Email))
-                        {
-                            stored.Email = profile.Email;
-                        }
-
-                        stored.EmailVerified = profile.EmailVerified;
-                        SaveLocked();
                     }
 
-                    if (_active?.Bearer == bearer)
+                    if (!string.IsNullOrEmpty(profile.Email))
                     {
-                        _profile = profile;
+                        stored.Email = profile.Email;
                     }
+
+                    stored.EmailVerified = profile.EmailVerified;
+                    SaveLocked();
                 }
 
-                status = OpenPakAccountStatus.Ok;
-                return profile;
+                if (_active?.Bearer == bearer)
+                {
+                    _profile = profile;
+                }
             }
-            catch
-            {
-                status = OpenPakAccountStatus.Failed;
-                return null;
-            }
+
+            return profile;
         }
 
         public static OpenPakAccountStatus ResendVerification()
