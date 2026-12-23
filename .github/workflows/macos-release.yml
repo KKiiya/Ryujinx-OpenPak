@@ -1,12 +1,13 @@
 name: macOS release build
 
-# Builds the universal (arm64 + x64) macOS .app on a real macOS runner — the bundling,
+# Builds the universal (arm64 + x64) macOS .app on a real macOS runner - the bundling,
 # lipo, dylib fix-ups and ad-hoc signing all need macOS tooling that the Windows/Linux
-# packaging can't provide. Fires automatically when a release is published, and can be
-# re-run by hand against an existing tag.
+# packaging can't provide. Fires on version tag pushes alongside the release workflow, and
+# can be re-run by hand against an existing tag.
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag:
@@ -19,13 +20,13 @@ permissions:
 jobs:
   build-macos:
     # Only real versions (v1.2.3). Utility releases such as build-deps must not start a build.
-    if: startsWith(github.event.release.tag_name || github.event.inputs.tag, 'v')
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: macos-14
     steps:
       - name: Checkout the tagged commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
 
       - name: Set up .NET (from global.json)
         uses: actions/setup-dotnet@v4
@@ -51,7 +52,7 @@ jobs:
       - name: Resolve tag and version
         id: ver
         run: |
-          TAG="${{ github.event.release.tag_name || github.event.inputs.tag }}"
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VERSION="${TAG#v}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -82,11 +83,40 @@ jobs:
           echo "file=$DST" >> "$GITHUB_OUTPUT"
           ls -la "$DST"
 
+      - name: Build macOS DMG
+        id: dmg
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          STAGE="$RUNNER_TEMP/dmg-root"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp -R macos_out/Ryujinx.app "$STAGE/Ryujinx.app"
+          ln -s /Applications "$STAGE/Applications"
+          DMG="Ryujinx-OpenPak-${VERSION}-macos_universal.dmg"
+          hdiutil create -volname "Ryujinx OpenPak ${VERSION}" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+          echo "file=$DMG" >> "$GITHUB_OUTPUT"
+          ls -lh "$DMG"
+
+      - name: Wait for release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          for ((i = 0; i < 80; i++)); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release $TAG is available"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Release $TAG was not published by the release workflow"
+          exit 1
+
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "${{ steps.ver.outputs.tag }}" "${{ steps.art.outputs.file }}" \
+          gh release upload "${{ steps.ver.outputs.tag }}" "${{ steps.art.outputs.file }}" "${{ steps.dmg.outputs.file }}" \
             --clobber --repo "${{ github.repository }}"
 
       - name: Upload arch-named copies for the built-in updater
@@ -102,3 +132,18 @@ jobs:
           cp "$SRC" "$BASE-x64.tar.gz"
           gh release upload "${{ steps.ver.outputs.tag }}" "$BASE-arm64.tar.gz" "$BASE-x64.tar.gz" \
             --clobber --repo "${{ github.repository }}"
+
+      - name: Update checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          rm -rf "$RUNNER_TEMP/checksums"
+          mkdir -p "$RUNNER_TEMP/checksums"
+          gh release download "$TAG" --repo "${{ github.repository }}" --pattern SHA256SUMS.txt -D "$RUNNER_TEMP/checksums" || true
+          FILE="$RUNNER_TEMP/checksums/SHA256SUMS.txt"
+          touch "$FILE"
+          grep -v -E '  .*macos.*$' "$FILE" > "$FILE.new" || true
+          mv "$FILE.new" "$FILE"
+          shasum -a 256 "${{ steps.art.outputs.file }}" "${{ steps.dmg.outputs.file }}" | awk '{print $1 "  " $2}' >> "$FILE"
+          gh release upload "$TAG" "$FILE" --clobber --repo "${{ github.repository }}"

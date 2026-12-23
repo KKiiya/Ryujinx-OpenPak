@@ -11,6 +11,10 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,21 +31,26 @@ jobs:
           $version = $tag.TrimStart("v")
           python distribution/openpak/bake_release.py $version "${{ github.sha }}"
 
-      - name: Build Windows x64
+      - name: Build Windows ${{ matrix.arch }}
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
-          dotnet restore src/Ryujinx/Ryujinx.csproj -r win-x64
-          dotnet publish src/Ryujinx/Ryujinx.csproj -c Release -r win-x64 --no-restore -p:Version=$version -p:IncludeSourceRevisionInInformationalVersion=false -o publish/win-x64
-          python distribution/openpak/package_release.py windows
+          $arch = "${{ matrix.arch }}"
+          dotnet restore src/Ryujinx/Ryujinx.csproj -r "win-$arch"
+          dotnet publish src/Ryujinx/Ryujinx.csproj -c Release -r "win-$arch" --no-restore -p:Version=$version -p:IncludeSourceRevisionInInformationalVersion=false -o "publish/win-$arch"
+          python distribution/openpak/package_release.py windows $arch $version
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-windows
-          path: OpenPak-Ryujinx-Windows-x64.zip
+          name: release-windows-${{ matrix.arch }}
+          path: OpenPak-Ryujinx-Windows-${{ matrix.arch }}.*
 
   linux:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,18 +65,43 @@ jobs:
           TAG="${{ github.ref_name }}"
           python3 distribution/openpak/bake_release.py "${TAG#v}" "${{ github.sha }}"
 
-      - name: Build Linux x64
+      - name: Install appimagetool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          sudo mv "$RUNNER_TEMP/appimagetool" /usr/local/bin/appimagetool
+          curl -fsSL -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          curl -fsSL -o "$RUNNER_TEMP/runtime-aarch64" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64
+          sudo mkdir -p /usr/local/share/openpak-appimage
+          sudo install -m644 "$RUNNER_TEMP/runtime-x86_64" /usr/local/share/openpak-appimage/runtime-x86_64
+          sudo install -m644 "$RUNNER_TEMP/runtime-aarch64" /usr/local/share/openpak-appimage/runtime-aarch64
+
+      - name: Build Linux ${{ matrix.arch }}
         run: |
           VERSION="${{ github.ref_name }}"
           VERSION="${VERSION#v}"
-          dotnet restore src/Ryujinx/Ryujinx.csproj -r linux-x64
-          dotnet publish src/Ryujinx/Ryujinx.csproj -c Release -r linux-x64 --no-restore -p:Version="$VERSION" -p:IncludeSourceRevisionInInformationalVersion=false -o publish/linux-x64
-          python3 distribution/openpak/package_release.py linux
+          ARCH="${{ matrix.arch }}"
+          dotnet restore src/Ryujinx/Ryujinx.csproj -r "linux-$ARCH"
+          dotnet publish src/Ryujinx/Ryujinx.csproj -c Release -r "linux-$ARCH" --no-restore -p:Version="$VERSION" -p:IncludeSourceRevisionInInformationalVersion=false -o "publish/linux-$ARCH"
+          python3 distribution/openpak/package_release.py linux "$ARCH" "$VERSION"
+          APPIMAGE_ARCH="x86_64"
+          if [ "$ARCH" = "arm64" ]; then APPIMAGE_ARCH="aarch64"; fi
+          BUILDDIR="publish/linux-$ARCH" OUTDIR=publish_appimage ARCH="$APPIMAGE_ARCH" \
+            APPIMAGETOOL_RUNTIME_FILE="/usr/local/share/openpak-appimage/runtime-${APPIMAGE_ARCH}" \
+            OUTPUT_NAME="OpenPak-Ryujinx-Linux-${ARCH}-${VERSION}.AppImage" \
+            sh distribution/linux/appimage/build-appimage.sh
+          ls -lh "publish_appimage/OpenPak-Ryujinx-Linux-${ARCH}-${VERSION}.AppImage"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-linux
-          path: OpenPak-Ryujinx-Linux-x64.zip
+          name: release-linux-${{ matrix.arch }}
+          path: |
+            OpenPak-Ryujinx-Linux-${{ matrix.arch }}.zip
+            OpenPak-Ryujinx-Linux-${{ matrix.arch }}-*.tar.gz
+            OpenPak-Ryujinx-Linux-${{ matrix.arch }}-*.tar.xz
+            OpenPak-Ryujinx-Linux-${{ matrix.arch }}-*.AppImage
 
   publish:
     needs: [windows, linux]
@@ -85,7 +119,8 @@ jobs:
 
       - name: Write checksums
         working-directory: dist
-        run: sha256sum OpenPak-Ryujinx-Windows-x64.zip OpenPak-Ryujinx-Linux-x64.zip > SHA256SUMS.txt
+        run: |
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
 
       - name: Write release notes
         run: |
@@ -99,7 +134,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/OpenPak-Ryujinx-Windows-x64.zip dist/OpenPak-Ryujinx-Linux-x64.zip dist/SHA256SUMS.txt \
+          FILES=$(find dist -maxdepth 1 -type f | sort)
+          gh release create "${{ github.ref_name }}" $FILES \
             --title "OpenPak ${{ github.ref_name }}" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             --verify-tag
