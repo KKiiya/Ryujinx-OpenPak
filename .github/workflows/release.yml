@@ -88,11 +88,12 @@ jobs:
           python3 distribution/openpak/package_release.py linux "$ARCH" "$VERSION"
           APPIMAGE_ARCH="x86_64"
           if [ "$ARCH" = "arm64" ]; then APPIMAGE_ARCH="aarch64"; fi
+          APPIMAGE_NAME="OpenPak-Ryujinx-Linux-${ARCH}-${VERSION}.AppImage"
           BUILDDIR="publish/linux-$ARCH" OUTDIR=publish_appimage ARCH="$APPIMAGE_ARCH" \
             APPIMAGETOOL_RUNTIME_FILE="/usr/local/share/openpak-appimage/runtime-${APPIMAGE_ARCH}" \
-            OUTPUT_NAME="OpenPak-Ryujinx-Linux-${ARCH}-${VERSION}.AppImage" \
+            OUTPUT_NAME="$APPIMAGE_NAME" \
             sh distribution/linux/appimage/build-appimage.sh
-          ls -lh "publish_appimage/OpenPak-Ryujinx-Linux-${ARCH}-${VERSION}.AppImage"
+          ls -lh "publish_appimage/$APPIMAGE_NAME"
 
       - uses: actions/upload-artifact@v4
         with:

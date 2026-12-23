@@ -21,7 +21,7 @@ jobs:
   build-macos:
     # Only real versions (v1.2.3). Utility releases such as build-deps must not start a build.
     if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout the tagged commit
         uses: actions/checkout@v4
