@@ -29,6 +29,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
+using Avalonia.Input.Platform;
 namespace Ryujinx.Ava.UI.Views.Misc
 {
     /// <summary>
@@ -468,13 +469,13 @@ namespace Ryujinx.Ava.UI.Views.Misc
                     return;
                 }
 
-                ContentDialog dialog = new()
+                FAContentDialog dialog = new()
                 {
                     Title = LocaleManager.Instance[LocaleKeys.DialogStopEmulationTitle],
                     Content = LocaleManager.Instance[LocaleKeys.DialogStopEmulationMessage],
                     PrimaryButtonText = LocaleManager.Instance[LocaleKeys.InputDialogYes],
                     SecondaryButtonText = LocaleManager.Instance[LocaleKeys.InputDialogNo],
-                    DefaultButton = ContentDialogButton.None,
+                    DefaultButton = FAContentDialogButton.None,
                 };
 
                 Style gamepadSelectedButtonStyle = new(x => x.OfType<Button>().Class("gamepad-selected"));
@@ -552,11 +553,11 @@ namespace Ryujinx.Ava.UI.Views.Misc
                     if (confirm && !confirmWasDown)
                     {
                         confirmed = selectedPrimary;
-                        dialog.Hide(selectedPrimary ? ContentDialogResult.Primary : ContentDialogResult.Secondary);
+                        dialog.Hide(selectedPrimary ? FAContentDialogResult.Primary : FAContentDialogResult.Secondary);
                     }
                     else if (back && !backWasDown)
                     {
-                        dialog.Hide(ContentDialogResult.Secondary);
+                        dialog.Hide(FAContentDialogResult.Secondary);
                     }
 
                     upWasDown = up;
@@ -569,7 +570,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
                 try
                 {
-                    Task<ContentDialogResult> dialogTask = ContentDialogHelper.ShowAsync(dialog);
+                    Task<FAContentDialogResult> dialogTask = ContentDialogHelper.ShowAsync(dialog);
                     dialogNavigationTimer.Start();
                     await dialogTask;
 
@@ -1409,9 +1410,32 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
         private async Task ConnectAccount()
         {
+            string previousLinkedUid = OpenPakAccount.ProfileUserId;
+
             (bool ok, string error) = await Ryujinx.Ava.UI.Windows.OpenPakAccountDialog.ShowSignInAsync();
             if (ok)
             {
+                bool bound = false;
+                try
+                {
+                    (bound, error) = await Ryujinx.Ava.UI.Views.Main.MainMenuBarView.ApplyOpenPakAccountIdentityAsync(true, previousLinkedUid);
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
+
+                if (!bound)
+                {
+                    if (string.IsNullOrEmpty(OpenPakAccount.ProfileUserId))
+                    {
+                        OpenPakAccount.RollbackSignIn(previousLinkedUid);
+                    }
+
+                    ShowStatus(FriendsStatusText, error, false);
+                    return;
+                }
+
                 ShowStatus(FriendsStatusText, LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NxProfileCuentaConectada], true);
                 RefreshOwnStatus();
                 _ = LoadProfileAsync();
@@ -1419,7 +1443,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
                 _ = LoadActivity();
                 _ = LoadHistory();
             }
-            else if (!string.IsNullOrEmpty(error))
+            else if (!string.IsNullOrEmpty(error) && error != "cancelled")
             {
                 ShowStatus(FriendsStatusText, error, false);
             }
@@ -1439,7 +1463,7 @@ namespace Ryujinx.Ava.UI.Views.Misc
                 return;
             }
 
-            OpenPakAccount.Clear();
+            Ryujinx.Ava.UI.Views.Main.MainMenuBarView.SignOutActiveOpenPakAccount();
 
             _friends.Clear();
             _requests.Clear();
@@ -1451,6 +1475,15 @@ namespace Ryujinx.Ava.UI.Views.Misc
 
             UpdateInviteCountBadge();
             RefreshOwnStatus();
+
+            if (OpenPakAccount.IsLinked)
+            {
+                _ = LoadProfileAsync();
+                _ = LoadFriends();
+                _ = LoadActivity();
+                _ = LoadHistory();
+                _ = LoadLobby();
+            }
         }
 
         private async Task LoadFriends()

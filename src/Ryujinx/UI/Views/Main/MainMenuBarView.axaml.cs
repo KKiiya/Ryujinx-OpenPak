@@ -158,7 +158,7 @@ namespace Ryujinx.Ava.UI.Views.Main
         {
             base.OnAttachedToVisualTree(e);
 
-            if (VisualRoot is MainWindow window)
+            if (TopLevel.GetTopLevel(this) is MainWindow window)
             {
                 Window = window;
                 DataContext = ViewModel = window.ViewModel;
@@ -247,7 +247,8 @@ namespace Ryujinx.Ava.UI.Views.Main
             {
                 ViewModel.WindowState = WindowState.Normal;
 
-                Window.Arrange(new Rect(Window.Position.X, Window.Position.Y, windowWidthScaled, windowHeightScaled));
+                Window.Width = windowWidthScaled;
+                Window.Height = windowHeightScaled;
             });
         }
 
@@ -256,6 +257,8 @@ namespace Ryujinx.Ava.UI.Views.Main
         // Ryujinx profile so the player visibly plays as that profile. Shared by the first-run
         public static async Task<(bool ok, string message)> CreateGuestProfileAsync(string nickname)
         {
+            string previousLinkedUid = OpenPakAccount.ProfileUserId;
+
             (bool ok, string error) = await Ryujinx.Ava.UI.Windows.OpenPakAccountDialog.ShowSignInAsync();
             if (!ok)
             {
@@ -264,16 +267,28 @@ namespace Ryujinx.Ava.UI.Views.Main
 
             try
             {
-                await ApplyOpenPakIdentity(
+                (bool bound, string bindMessage) = await ApplyOpenPakIdentity(
                     RyujinxApp.MainWindow?.AccountManager,
                     RyujinxApp.MainWindow?.ViewModel?.LibHacHorizonManager?.RyujinxClient,
                     OpenPakAccount.Username,
                     OpenPakAccount.NexToken,
-                    reuseActiveProfile: true);
+                    reuseActiveProfile: true,
+                    previousLinkedUid);
+
+                if (!bound)
+                {
+                    return (false, bindMessage);
+                }
             }
             catch (Exception ex)
             {
+                if (string.IsNullOrEmpty(OpenPakAccount.ProfileUserId))
+                {
+                    OpenPakAccount.RollbackSignIn(previousLinkedUid);
+                }
+
                 Logger.Warning?.Print(LogClass.Application, $"[OpenPak] local profile bind failed: {ex.Message}");
+                return (false, ex.Message);
             }
 
             OpenPakAccount.OnlineBlocked = false;
@@ -303,17 +318,38 @@ namespace Ryujinx.Ava.UI.Views.Main
             try
             {
                 Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile bound = FindBoundProfile(am);
-                if (bound != null && string.Equals(bound.Name, OpenPakAccount.Username, StringComparison.Ordinal))
+                if (bound != null)
                 {
-                    return; // already bound to a profile that carries the account pseudo
+                    string uid = bound.UserId.ToString();
+
+                    if (am.LastOpenedUser?.UserId != bound.UserId)
+                    {
+                        am.OpenUser(bound.UserId);
+                    }
+
+                    OpenPakAccount.ActivateForProfile(uid);
+                    OpenPakAccount.RefreshActiveMetadata();
+
+                    if (string.Equals(bound.Name, OpenPakAccount.Username, StringComparison.Ordinal))
+                    {
+                        _ = Task.Run(() => Ryujinx.OpenPak.OpenPakSession.Ensure(uid));
+                        return; // already bound to a profile that carries the account pseudo
+                    }
                 }
 
-                await ApplyOpenPakIdentity(
+                (bool healed, string healMessage) = await ApplyOpenPakIdentity(
                     am,
                     RyujinxApp.MainWindow?.ViewModel?.LibHacHorizonManager?.RyujinxClient,
                     OpenPakAccount.Username,
                     OpenPakAccount.NexToken,
                     reuseActiveProfile: true);
+
+                if (!healed)
+                {
+                    Ryujinx.Common.Logging.Logger.Warning?.Print(
+                        Ryujinx.Common.Logging.LogClass.Application,
+                        $"[OpenPak] startup profile heal failed: {healMessage}");
+                }
             }
             catch (Exception ex)
             {
@@ -323,15 +359,81 @@ namespace Ryujinx.Ava.UI.Views.Main
             }
         }
 
+        internal static void SignOutActiveOpenPakAccount()
+        {
+            Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager am = RyujinxApp.MainWindow?.AccountManager;
+            LibHac.HorizonClient client = RyujinxApp.MainWindow?.ViewModel?.LibHacHorizonManager?.RyujinxClient;
+            string uid = OpenPakAccount.ProfileUserId;
+            string miiB64 = OpenPakAccount.MiiData;
+
+            OpenPakAccount.Clear();
+
+            // Remove the OpenPak-created profile (its data lives on the account and
+            // is re-downloaded on the next login). Never touch the default profile.
+            try
+            {
+                if (am != null && !string.IsNullOrEmpty(uid))
+                {
+                    foreach (Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile profile in am.GetAllUsers())
+                    {
+                        if (string.Equals(profile.UserId.ToString(), uid, StringComparison.OrdinalIgnoreCase) &&
+                            profile.UserId != Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager.DefaultUserId)
+                        {
+                            am.DeleteUser(profile.UserId);
+                            break;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            // Remove the account's Mii from the local Mii database.
+            try
+            {
+                if (client != null && !string.IsNullOrEmpty(miiB64))
+                {
+                    Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.RemoveMii(client, Convert.FromBase64String(miiB64));
+                }
+            }
+            catch
+            {
+            }
+
+            string nextUid = OpenPakAccount.ProfileUserId;
+            if (!string.IsNullOrEmpty(nextUid))
+            {
+                OpenPakAccountPicker.OpenProfile(nextUid);
+                OpenPakAccount.RefreshActiveMetadata();
+
+                if (Ryujinx.OpenPak.OpenPakSession.Enabled)
+                {
+                    _ = Ryujinx.OpenPak.OpenPakSession.EnsureAsync(nextUid);
+                }
+            }
+        }
+
+        public static async Task<(bool ok, string message)> ApplyOpenPakAccountIdentityAsync(bool reuseActiveProfile = true, string previousLinkedUid = null)
+        {
+            return await ApplyOpenPakIdentity(
+                RyujinxApp.MainWindow?.AccountManager,
+                RyujinxApp.MainWindow?.ViewModel?.LibHacHorizonManager?.RyujinxClient,
+                OpenPakAccount.Username,
+                OpenPakAccount.NexToken,
+                reuseActiveProfile,
+                previousLinkedUid);
+        }
+
         // ApplyOpenPakIdentity ensures a dedicated Ryujinx user-profile exists for the
         // OpenPak account: created on first login (account pseudo + a random avatar, or
         // the profile saved on the account), reused afterwards, and set as the default /
         // the account is authoritative, so a profile saved on it is restored here.
-        private static async Task<string> ApplyOpenPakIdentity(Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager am, LibHac.HorizonClient client, string username, string sessionToken, bool reuseActiveProfile = false)
+        private static async Task<(bool ok, string message)> ApplyOpenPakIdentity(Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager am, LibHac.HorizonClient client, string username, string sessionToken, bool reuseActiveProfile = false, string previousLinkedUid = null)
         {
             if (am == null)
             {
-                return "";
+                return (false, LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_GuestProfileCreateFailed]);
             }
 
             var profileInfo = await Ryujinx.Ava.Common.OpenPakApi.GetProfileSyncAsync();
@@ -346,7 +448,10 @@ namespace Ryujinx.Ava.UI.Views.Main
             byte[] miiBytes = Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.CreateMii();
 
             Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile bound = FindBoundProfile(am);
-            if (bound == null && reuseActiveProfile && am.LastOpenedUser != null &&
+            bool isUnlinkedNewAccount = string.IsNullOrEmpty(OpenPakAccount.ProfileUserId);
+            bool canReuseActiveProfile = !isUnlinkedNewAccount || OpenPakWebAccount.Accounts.Count == 0;
+
+            if (bound == null && reuseActiveProfile && canReuseActiveProfile && am.LastOpenedUser != null &&
                 !OpenPakAccount.BelongsToOtherAccount(am.LastOpenedUser.UserId.ToString()))
             {
                 bound = am.LastOpenedUser;
@@ -393,13 +498,32 @@ namespace Ryujinx.Ava.UI.Views.Main
                 if (!linked)
                 {
                     Logger.Warning?.Print(LogClass.Application, $"[OpenPak] profile link failed: {linkError}");
+
+                    bool nowBound = string.Equals(OpenPakAccount.ProfileUserId, uidText, StringComparison.OrdinalIgnoreCase);
+                    if (!nowBound)
+                    {
+                        if (created)
+                        {
+                            try
+                            {
+                                am.DeleteUser(uid);
+                            }
+                            catch
+                            {
+                            }
+                        }
+
+                        OpenPakAccount.RollbackSignIn(previousLinkedUid);
+                        return (false, string.IsNullOrEmpty(linkError) ? LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_GuestProfileCreateFailed] : linkError);
+                    }
                 }
             }
 
             string miiMsg = miiOk ? "\n" + LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ApplyIdentityMiiSyncedMessage] : "";
-            return ("\n" + (created
+            string message = "\n" + (created
                 ? LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_ApplyIdentityProfileCreatedFormat, name)
-                : LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_ApplyIdentityProfileSyncedFormat, name))) + miiMsg;
+                : LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_ApplyIdentityProfileSyncedFormat, name)) + miiMsg;
+            return (true, message);
         }
 
         private static string OpenPakBaseUrl()
@@ -461,6 +585,15 @@ namespace Ryujinx.Ava.UI.Views.Main
         // settings panel when linked, or the login dialog when not.
         public async Task OpenOpenPakAccount()
         {
+            if (!OpenPakAccount.IsLinked && OpenPakAccount.Count > 0)
+            {
+                OpenPakAccount.Stored first = OpenPakAccount.All.FirstOrDefault();
+                if (first != null && OpenPakAccount.ActivateForProfile(first.ProfileUserId))
+                {
+                    OpenPakAccountPicker.OpenProfile(first.ProfileUserId);
+                }
+            }
+
             if (OpenPakAccount.IsLinked)
             {
                 if (OpenPakAccount.Count > 1)
@@ -506,6 +639,8 @@ namespace Ryujinx.Ava.UI.Views.Main
         // OpenPak website account sign-in and profile binding.
         private async Task SignInOpenPakAccount()
         {
+            string previousLinkedUid = OpenPakAccount.ProfileUserId;
+
             (bool ok, string error) = await Ryujinx.Ava.UI.Windows.OpenPakAccountDialog.ShowSignInAsync();
             if (!ok)
             {
@@ -519,18 +654,36 @@ namespace Ryujinx.Ava.UI.Views.Main
 
             try
             {
-                string idMsg = await ApplyOpenPakIdentity(
+                (bool bound, string idMsg) = await ApplyOpenPakIdentity(
                     Window?.AccountManager,
                     ViewModel?.LibHacHorizonManager?.RyujinxClient,
                     OpenPakAccount.Username,
                     OpenPakAccount.NexToken,
-                    reuseActiveProfile: true);
+                    reuseActiveProfile: true,
+                    previousLinkedUid);
+
+                if (!bound)
+                {
+                    Logger.Warning?.Print(LogClass.Application, $"[OpenPak] account profile bind failed: {idMsg}");
+                    await ContentDialogHelper.CreateErrorDialog(idMsg);
+                    return;
+                }
 
                 Logger.Info?.Print(LogClass.Application, $"[OpenPak] account signed in{idMsg}");
             }
             catch (Exception ex)
             {
+                if (string.IsNullOrEmpty(OpenPakAccount.ProfileUserId))
+                {
+                    OpenPakAccount.RollbackSignIn(previousLinkedUid);
+                }
+
                 Logger.Warning?.Print(LogClass.Application, $"[OpenPak] account profile bind failed: {ex.Message}");
+
+                if (string.IsNullOrEmpty(OpenPakAccount.ProfileUserId))
+                {
+                    return;
+                }
             }
 
             await AccountPanelThen();
@@ -560,7 +713,7 @@ namespace Ryujinx.Ava.UI.Views.Main
                 },
             };
 
-            ContentDialog dialog = null;
+            FAContentDialog dialog = null;
 
             StackPanel accounts = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
             Button addAccount = new() { Content = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_AccountPickerAdd] };
@@ -599,7 +752,7 @@ namespace Ryujinx.Ava.UI.Views.Main
                 Content = panel,
                 PrimaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_DialogCloseButton],
                 SecondaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_DialogSignOutButton],
-                DefaultButton = ContentDialogButton.Primary,
+                DefaultButton = FAContentDialogButton.Primary,
             };
 
             // Disconnect inline (a second dialog after this one closes does not render
@@ -608,35 +761,15 @@ namespace Ryujinx.Ava.UI.Views.Main
             {
                 args.Cancel = true;
 
-                // Remove the OpenPak-created profile (its data lives on the account and
-                // is re-downloaded on the next login). Never touch the default profile.
-                try
-                {
-                    var am = Window?.AccountManager;
-                    if (am != null)
-                    {
-                        var bound = FindBoundProfile(am);
-                        if (bound != null && bound.UserId != Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager.DefaultUserId)
-                        {
-                            am.DeleteUser(bound.UserId);
-                        }
-                    }
-                }
-                catch { /* best effort */ }
+                SignOutActiveOpenPakAccount();
 
-                // Remove the account's Mii from the local Mii database.
-                try
+                if (OpenPakAccount.IsLinked && OpenPakAccount.Count > 0)
                 {
-                    var client = ViewModel?.LibHacHorizonManager?.RyujinxClient;
-                    string miiB64 = OpenPakAccount.MiiData;
-                    if (client != null && !string.IsNullOrEmpty(miiB64))
-                    {
-                        Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.RemoveMii(client, Convert.FromBase64String(miiB64));
-                    }
+                    next = PanelNext.Switch;
+                    dialog?.Hide();
+                    return;
                 }
-                catch { /* best effort */ }
 
-                OpenPakAccount.Clear();
                 status.IsVisible = true;
                 status.Foreground = Avalonia.Media.Brushes.LightGreen;
                 status.Text = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_AccountSignedOutMessage];
@@ -646,87 +779,6 @@ namespace Ryujinx.Ava.UI.Views.Main
             await ContentDialogHelper.ShowAsync(dialog);
 
             return next;
-        }
-
-        // Login dialog shown when no OpenPak account is linked.
-        private async Task ShowOpenPakLoginDialog()
-        {
-            TextBox loginBox = new() { Watermark = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogUsernameOrEmailWatermark], Width = 320 };
-            Control passRow = MakePasswordRow(out TextBox passBox);
-            StackPanel panel = new()
-            {
-                Spacing = 12,
-                MinWidth = 340,
-                Children =
-                {
-                    new TextBlock { Text = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogInstructions], TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 360 },
-                    loginBox,
-                    passRow,
-                    MakeOpenSiteButton(LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogCreateAccountButton], "/register"),
-                },
-            };
-
-            TextBlock status = new()
-            {
-                Text = "",
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                MaxWidth = 360,
-                IsVisible = false,
-            };
-            panel.Children.Add(status);
-
-            ContentDialog dialog = new()
-            {
-                Title = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogTitle],
-                Content = panel,
-                PrimaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogSignInButton],
-                CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogCloseButton],
-                DefaultButton = ContentDialogButton.Primary,
-            };
-
-            // Log in on the primary button WITHOUT closing, showing the result INLINE.
-            // (A second ContentDialog opened after this one closes does not render
-            // keeps the dialog open during the async login.
-            dialog.PrimaryButtonClick += async (sender, args) =>
-            {
-                var deferral = args.GetDeferral();
-                args.Cancel = true; // keep the dialog open to show the result
-
-                status.IsVisible = true;
-                status.Foreground = Avalonia.Media.Brushes.Gray;
-                status.Text = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogConnecting];
-
-                try
-                {
-                    (bool ok, string name, string friendCode, string sessionToken, string error) =
-                        await OpenPakApiLogin(loginBox.Text?.Trim() ?? "", passBox.Text ?? "");
-
-                    if (ok)
-                    {
-                        string idMsg = "";
-                        try { idMsg = await ApplyOpenPakIdentity(Window?.AccountManager, ViewModel?.LibHacHorizonManager?.RyujinxClient, name, sessionToken); }
-                        catch (Exception ex) { idMsg = " (profile: " + ex.Message + ")"; }
-
-                        status.Foreground = Avalonia.Media.Brushes.LightGreen;
-                        status.Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_LoginDialogSuccessFormat, name, friendCode, idMsg);
-                        sender.IsPrimaryButtonEnabled = false;
-                    }
-                    else
-                    {
-                        status.Foreground = Avalonia.Media.Brushes.IndianRed;
-                        status.Text = "✗ " + error;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    status.Foreground = Avalonia.Media.Brushes.IndianRed;
-                    status.Text = LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.Dialog_OpenPak_LoginDialogServiceUnreachableFormat, ex.Message);
-                }
-
-                deferral.Complete();
-            };
-
-            await ContentDialogHelper.ShowAsync(dialog);
         }
 
         // A button (placed inside a dialog) that opens the OpenPak website at a path.
@@ -740,77 +792,5 @@ namespace Ryujinx.Ava.UI.Views.Main
             return btn;
         }
 
-        // Password field + an eye toggle to reveal/hide the typed password.
-        private static Control MakePasswordRow(out TextBox passBox)
-        {
-            TextBox box = new() { Watermark = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogPasswordWatermark], PasswordChar = '•', Width = 320 };
-            Grid.SetColumn(box, 0);
-
-            PathIcon eyeIcon = new()
-            {
-                Width = 18,
-                Height = 18,
-                Opacity = 0.55,
-                Data = Avalonia.Media.Geometry.Parse("M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5C21.3 7.6 17 4.5 12 4.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"),
-            };
-
-            Button eyeBtn = new()
-            {
-                Content = eyeIcon,
-                Width = 40,
-                Margin = new Thickness(6, 0, 0, 0),
-                Background = Avalonia.Media.Brushes.Transparent,
-                VerticalAlignment = VerticalAlignment.Stretch,
-            };
-            Grid.SetColumn(eyeBtn, 1);
-
-            bool shown = false;
-            eyeBtn.Click += (_, _) =>
-            {
-                shown = !shown;
-                box.PasswordChar = shown ? '\0' : '•';
-                eyeIcon.Opacity = shown ? 1.0 : 0.55;
-            };
-
-            Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto") };
-            row.Children.Add(box);
-            row.Children.Add(eyeBtn);
-
-            passBox = box;
-
-            return row;
-        }
-
-        private static async Task<(bool ok, string name, string friendCode, string sessionToken, string error)> OpenPakApiLogin(string loginId, string password)
-        {
-            if (string.IsNullOrEmpty(loginId) || string.IsNullOrEmpty(password))
-            {
-                return (false, "", "", "", LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogEmptyFieldsError]);
-            }
-
-            (bool ok, string error) = await OpenPakApi.SignInAsync(loginId, password);
-            if (!ok)
-            {
-                return (false, "", "", "", error);
-            }
-
-            OpenPakWebAccount.Me(out _);
-            if (!OpenPakWebAccount.EmailVerified)
-            {
-                return (false, "", "", "", "Your OpenPak account email is not verified yet.");
-            }
-
-            string uid = RyujinxApp.MainWindow?.AccountManager?.LastOpenedUser?.UserId.ToString();
-            if (!string.IsNullOrEmpty(uid))
-            {
-                (bool linked, string linkError) = await OpenPakApi.LinkProfileAsync(uid);
-                if (!linked)
-                {
-                    return (false, "", "", "", linkError);
-                }
-            }
-
-            return (true, OpenPakAccount.Username, OpenPakAccount.FriendCode, OpenPakAccount.NexToken, "");
-        }
     }
 }

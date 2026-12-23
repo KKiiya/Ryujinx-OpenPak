@@ -277,7 +277,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 
         private bool IsOpenPakUser()
         {
-            return OpenPakAccount.IsLinked &&
+            return OpenPakAccount.IsLinked && !OpenPakAccount.OnlineBlocked &&
                 string.Equals(_userId.ToString(), OpenPakAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase);
         }
 

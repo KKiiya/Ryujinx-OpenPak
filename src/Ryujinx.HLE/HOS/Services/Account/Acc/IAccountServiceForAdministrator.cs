@@ -212,12 +212,6 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
 
             accounts.DeleteUser(userId);
 
-            // The OpenPak account loses its user on this emulator: it can be imported again.
-            if (string.Equals(userId.ToString(), Ryujinx.Common.Configuration.OpenPakAccount.ProfileUserId, System.StringComparison.OrdinalIgnoreCase))
-            {
-                Ryujinx.Common.Configuration.OpenPakAccount.SetProfileUserId(null);
-            }
-
             Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user {userId} deleted from the HOME Menu");
 
             return ResultCode.Success;

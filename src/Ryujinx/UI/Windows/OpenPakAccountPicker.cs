@@ -38,7 +38,7 @@ namespace Ryujinx.Ava.UI.Windows
         private readonly Grid _content;
         private readonly StackPanel _heading;
         private readonly List<(Control tile, ulong pid)> _tiles = [];
-        private readonly TaskCompletionSource<ulong?> _result = new();
+        private readonly TaskCompletionSource<(ulong? pid, string uid)> _result = new();
         private bool _leaving;
 
         /// <summary>
@@ -51,7 +51,7 @@ namespace Ryujinx.Ava.UI.Windows
             {
                 if (OpenPakAccount.IsLinked)
                 {
-                    OpenProfileOf(OpenPakAccount.ProfileUserId);
+                    OpenProfile(OpenPakAccount.ProfileUserId);
                 }
 
                 return true;
@@ -83,18 +83,25 @@ namespace Ryujinx.Ava.UI.Windows
 
             picker.Show(owner);
 
-            ulong? pid = await picker._result.Task;
+            (ulong? pid, string chosenUid) = await picker._result.Task;
 
-            if (pid is > 0 && OpenPakAccount.Activate(pid.Value))
+            if (pid is > 0 && !string.IsNullOrEmpty(chosenUid) && OpenPakAccount.ActivateForProfile(chosenUid))
             {
-                OpenProfileOf(OpenPakAccount.ProfileUserId);
+                string uid = OpenPakAccount.ProfileUserId;
+                OpenProfile(uid);
+                OpenPakAccount.RefreshActiveMetadata();
+
+                if (!string.IsNullOrEmpty(uid))
+                {
+                    _ = Ryujinx.OpenPak.OpenPakSession.EnsureAsync(uid);
+                }
             }
 
             return pid;
         }
 
         // The game then starts on the account's own local profile.
-        private static void OpenProfileOf(string userId)
+        public static void OpenProfile(string userId)
         {
             try
             {
@@ -114,7 +121,7 @@ namespace Ryujinx.Ava.UI.Windows
 
         private OpenPakAccountPicker(bool allowAdd)
         {
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = Avalonia.Controls.WindowDecorations.None;
             ShowInTaskbar = false;
             CanResize = false;
             WindowStartupLocation = WindowStartupLocation.Manual;
@@ -162,15 +169,20 @@ namespace Ryujinx.Ava.UI.Windows
 
             List<OpenPakAccount.Stored> accounts = [.. OpenPakAccount.All];
 
+            string activeProfile = OpenPakAccount.ProfileUserId;
+
             foreach (OpenPakAccount.Stored account in accounts)
             {
-                Control tile = MakeTile(account.Username, ProfileImage(account), account.Pid == OpenPakAccount.Pid, add: false);
+                bool active = string.Equals(account.ProfileUserId, activeProfile, StringComparison.OrdinalIgnoreCase);
+                Bitmap picture = ProfileImage(account);
+                Control tile = MakeTile(account.Username, picture, active, add: false);
                 ulong pid = account.Pid;
-                tile.PointerReleased += (_, _) => Choose(tile, pid);
+                string uid = account.ProfileUserId;
+                tile.PointerReleased += (_, _) => Choose(tile, pid, uid);
                 _tiles.Add((tile, pid));
                 row.Children.Add(tile);
 
-                if (ProfileImage(account) == null)
+                if (picture == null)
                 {
                     _ = LoadServerAvatar(tile, pid);
                 }
@@ -179,7 +191,7 @@ namespace Ryujinx.Ava.UI.Windows
             if (allowAdd)
             {
                 Control add = MakeTile(LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_AccountPickerAdd], null, false, add: true);
-                add.PointerReleased += (_, _) => Choose(add, AddAccount);
+                add.PointerReleased += (_, _) => Choose(add, AddAccount, string.Empty);
                 _tiles.Add((add, AddAccount));
                 row.Children.Add(add);
             }
@@ -224,7 +236,7 @@ namespace Ryujinx.Ava.UI.Windows
             };
 
             Opened += (_, _) => Dispatcher.UIThread.Post(Enter, DispatcherPriority.Background);
-            Closed += (_, _) => _result.TrySetResult(null);
+            Closed += (_, _) => _result.TrySetResult((null, null));
         }
 
         private static Bitmap ProfileImage(OpenPakAccount.Stored account)
@@ -449,7 +461,7 @@ namespace Ryujinx.Ava.UI.Windows
             }
         }
 
-        private void Choose(Control chosen, ulong pid)
+        private void Choose(Control chosen, ulong pid, string uid)
         {
             if (_leaving)
             {
@@ -486,7 +498,7 @@ namespace Ryujinx.Ava.UI.Windows
 
             DispatcherTimer.RunOnce(() =>
             {
-                _result.TrySetResult(pid);
+                _result.TrySetResult((pid, uid));
                 Close();
             }, TimeSpan.FromMilliseconds(680));
         }
@@ -507,7 +519,7 @@ namespace Ryujinx.Ava.UI.Windows
 
             DispatcherTimer.RunOnce(() =>
             {
-                _result.TrySetResult(pid);
+                _result.TrySetResult((pid, null));
                 Close();
             }, TimeSpan.FromMilliseconds(340));
         }

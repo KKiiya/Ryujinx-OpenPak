@@ -101,7 +101,12 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         // The OpenPak sign-in, then the user bound to the account.
         private async Task<ResultCode> Link(AccountManager accounts)
         {
-            if (!OpenPakWebAccount.HasAccount)
+            string userId = _userId.ToString();
+            string previousLinkedUid = OpenPakAccount.ProfileUserId;
+            bool activeBoundElsewhere = !string.IsNullOrEmpty(previousLinkedUid) &&
+                !string.Equals(previousLinkedUid, userId, StringComparison.OrdinalIgnoreCase);
+
+            if (!OpenPakWebAccount.HasAccount || activeBoundElsewhere)
             {
                 if (OpenPakAccountLink.SignIn == null)
                 {
@@ -112,15 +117,16 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
                 Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] link: OpenPak sign-in {(ok ? "done" : "failed: " + error)}");
                 if (!ok || !OpenPakWebAccount.HasAccount)
                 {
+                    RollbackUnlinked(previousLinkedUid);
                     return ResultCode.InternetRequestDenied;
                 }
             }
 
-            string userId = _userId.ToString();
             foreach (UserProfile profile in accounts.GetAllUsers())
             {
                 if (profile.UserId != _userId && string.Equals(profile.UserId.ToString(), OpenPakAccount.ProfileUserId, StringComparison.OrdinalIgnoreCase))
                 {
+                    RollbackUnlinked(previousLinkedUid);
                     return (ResultCode)((AlreadyLinkedDescription << 9) | 124);
                 }
             }
@@ -128,6 +134,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             string linkError = await OpenPakWebAccount.LinkCurrentUserAsync(userId);
             if (!string.IsNullOrEmpty(linkError))
             {
+                RollbackUnlinked(previousLinkedUid);
                 Logger.Warning?.Print(LogClass.ServiceAcc, $"[acc] link: OpenPak federation failed: {linkError}");
                 return ResultCode.InternetRequestDenied;
             }
@@ -136,6 +143,15 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
             OpenPakAccountLink.SignedIn = true;
             Logger.Info?.Print(LogClass.ServiceAcc, "[acc] link: user linked to the OpenPak account");
             return ResultCode.Success;
+        }
+
+        private static void RollbackUnlinked(string previousLinkedUid)
+        {
+            if (!string.IsNullOrEmpty(previousLinkedUid) &&
+                !string.Equals(OpenPakAccount.ProfileUserId, previousLinkedUid, StringComparison.OrdinalIgnoreCase))
+            {
+                OpenPakAccount.RollbackSignIn(previousLinkedUid);
+            }
         }
 
         [CommandCmif(10)]

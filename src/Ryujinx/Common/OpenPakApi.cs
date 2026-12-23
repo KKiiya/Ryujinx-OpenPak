@@ -117,7 +117,7 @@ namespace Ryujinx.Ava.Common
         private static string Uid()
         {
             string uid = OpenPakAccount.ProfileUserId;
-            if (string.IsNullOrEmpty(uid))
+            if (string.IsNullOrEmpty(uid) && !OpenPakWebAccount.HasAccount)
             {
                 uid = OpenPakConfig.ProfileId();
             }
@@ -178,16 +178,6 @@ namespace Ryujinx.Ava.Common
                 return (false, DescribeStatus(status));
             }
 
-            status = await Task.Run(() => OpenPakWebAccount.SignIn(email, password));
-            if (status == OpenPakAccountStatus.Ok)
-            {
-                await Task.Run(() =>
-                {
-                    OpenPakWebAccount.Me(out _);
-                    return 0;
-                });
-            }
-
             return (true, "Check your email to verify the account, then sign in.");
         }
 
@@ -203,6 +193,11 @@ namespace Ryujinx.Ava.Common
                 return (false, "no firmware user is open");
             }
 
+            if (OpenPakAccount.BelongsToOtherAccount(uid))
+            {
+                return (false, LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ProfileAlreadyLinked]);
+            }
+
             string error = await OpenPakWebAccount.LinkCurrentUserAsync(uid);
             if (!string.IsNullOrEmpty(error))
             {
@@ -211,6 +206,11 @@ namespace Ryujinx.Ava.Common
 
             OpenPakAccount.SetProfileUserId(uid);
             bool ok = await Task.Run(() => OpenPakSession.Ensure(uid));
+            if (ok)
+            {
+                OpenPakAccount.RefreshActiveMetadata();
+            }
+
             return ok ? (true, string.Empty) : (false, "could not sign in to the console server");
         }
 

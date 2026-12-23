@@ -63,10 +63,12 @@ namespace Ryujinx.Ava.UI.Windows
                 }
             };
 
+            string pendingBearer = string.Empty;
+
             Button resendButton = new() { Content = "Resend verification email", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Stretch };
             resendButton.Click += async (_, _) =>
             {
-                OpenPakAccountStatus sendStatus = await Task.Run(OpenPakWebAccount.ResendVerification);
+                OpenPakAccountStatus sendStatus = await Task.Run(() => OpenPakWebAccount.ResendVerification(pendingBearer));
                 status.IsVisible = true;
                 status.Foreground = sendStatus == OpenPakAccountStatus.Ok ? Brushes.LightGreen : Brushes.IndianRed;
                 status.Text = sendStatus == OpenPakAccountStatus.Ok
@@ -106,13 +108,13 @@ namespace Ryujinx.Ava.UI.Windows
                 },
             };
 
-            ContentDialog dialog = new()
+            FAContentDialog dialog = new()
             {
                 Title = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogTitle],
                 Content = panel,
                 PrimaryButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogSignInButton],
                 CloseButtonText = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_DialogCloseButton],
-                DefaultButton = ContentDialogButton.Primary,
+                DefaultButton = FAContentDialogButton.Primary,
             };
 
             dialog.PrimaryButtonClick += async (sender, args) =>
@@ -124,6 +126,9 @@ namespace Ryujinx.Ava.UI.Windows
                 status.IsVisible = true;
                 status.Foreground = Brushes.Gray;
                 status.Text = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_LoginDialogConnecting];
+
+                string previousLinkedUid = OpenPakAccount.ProfileUserId;
+                bool switched = false;
 
                 try
                 {
@@ -145,6 +150,8 @@ namespace Ryujinx.Ava.UI.Windows
                         return;
                     }
 
+                    switched = true;
+
                     bool emailVerified = await Task.Run(() =>
                     {
                         OpenPakWebAccount.Me(out _);
@@ -152,27 +159,13 @@ namespace Ryujinx.Ava.UI.Windows
                     });
                     if (!emailVerified)
                     {
+                        pendingBearer = OpenPakWebAccount.Bearer;
+                        OpenPakAccount.RollbackSignIn(previousLinkedUid);
+                        switched = false;
                         status.Foreground = Brushes.IndianRed;
                         status.Text = "Your OpenPak account email is not verified yet. Check your inbox, then try again.";
                         resendButton.IsVisible = true;
                         return;
-                    }
-
-                    string uid = RyujinxApp.MainWindow?.AccountManager?.LastOpenedUser?.UserId.ToString();
-                    if (string.IsNullOrEmpty(uid))
-                    {
-                        uid = OpenPakConfig.ProfileId();
-                    }
-
-                    if (!string.IsNullOrEmpty(uid))
-                    {
-                        (bool linked, string linkError) = await OpenPakApi.LinkProfileAsync(uid);
-                        if (!linked)
-                        {
-                            status.Foreground = Brushes.IndianRed;
-                            status.Text = linkError;
-                            return;
-                        }
                     }
 
                     succeeded = true;
@@ -182,6 +175,11 @@ namespace Ryujinx.Ava.UI.Windows
                 }
                 catch (Exception ex)
                 {
+                    if (switched)
+                    {
+                        OpenPakAccount.RollbackSignIn(previousLinkedUid);
+                    }
+
                     status.Foreground = Brushes.IndianRed;
                     status.Text = ex.Message;
                 }

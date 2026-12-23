@@ -103,6 +103,8 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
                 OpenPakConfig.SetActiveProfile(string.Empty);
 
                 _accountSaveDataManager.LastOpened = userId;
+
+                Ryujinx.Common.Configuration.OpenPakAccount.ActivateForProfile(userId.ToString());
             }
 
             _accountSaveDataManager.Save(_profiles);
@@ -255,6 +257,16 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc
             }
 
             _accountSaveDataManager.Save(_profiles);
+
+            Ryujinx.Common.Configuration.OpenPakAccount.ProfileDeleted(userId.ToString());
+
+            string boundOpenPak = Ryujinx.Common.Configuration.OpenPakAccount.ProfileUserId;
+            if (!string.IsNullOrEmpty(boundOpenPak) &&
+                (LastOpenedUser == null || !string.Equals(LastOpenedUser.UserId.ToString(), boundOpenPak, StringComparison.OrdinalIgnoreCase)) &&
+                _profiles.TryGetValue(boundOpenPak, out UserProfile boundProfile))
+            {
+                OpenUser(boundProfile.UserId);
+            }
         }
 
         public void DeleteUserSaveData(UserId userId)

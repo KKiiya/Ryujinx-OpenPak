@@ -1,4 +1,5 @@
 using Gommon;
+using Avalonia.Media;
 using LibHac.Common;
 using LibHac.Fs;
 using LibHac.Fs.Fsa;
@@ -49,9 +50,7 @@ namespace Ryujinx.Ava.Systems.AppLibrary
                 }
 
                 _openpakPlayersOnline = value;
-                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(OpenPakPlayersOnline)));
-                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(OpenPakPlayersText)));
-                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasOpenPakPlayersOnline)));
+                NotifyOpenPakPlayerBadge();
             }
         }
 
@@ -80,14 +79,53 @@ namespace Ryujinx.Ava.Systems.AppLibrary
         [JsonIgnore]
         public bool HasOpenPakPlayersOnline => _openpakPlayersOnline > 0;
 
-        /// <summary>[OpenPak] Localised "N players online" / "1 player online".</summary>
+        private static readonly IBrush OpenPakOnlineBrush = new SolidColorBrush(Color.Parse("#33E86B"));
+        private static readonly IBrush OpenPakUnsupportedBrush = new SolidColorBrush(Color.Parse("#FF6B6B"));
+        private static readonly IBrush OpenPakOnlineBackground = new SolidColorBrush(Color.FromArgb(0x18, 0x33, 0xE8, 0x6B));
+        private static readonly IBrush OpenPakUnsupportedBackground = new SolidColorBrush(Color.FromArgb(0x18, 0xFF, 0x6B, 0x6B));
+
+        /// <summary>[OpenPak] Hardcoded online titles and titles present in the public Switch catalogue.</summary>
         [JsonIgnore]
-        public string OpenPakPlayersText =>
-            LocaleManager.Instance.UpdateAndGetDynamicValue(
+        public bool HasOpenPakSupport => IsOpenPakCompatible || _serviceListing != null;
+
+        /// <summary>[OpenPak] Every game shows a player-count box once the catalogue state is known.</summary>
+        [JsonIgnore]
+        public bool ShowOpenPakPlayersCount => !OpenPakGames.IsSystemProgram(IdString) && (HasOpenPakSupport || IsServiceCatalogLoaded);
+
+        [JsonIgnore]
+        public IBrush OpenPakPlayersBrush => HasOpenPakSupport ? OpenPakOnlineBrush : OpenPakUnsupportedBrush;
+
+        [JsonIgnore]
+        public IBrush OpenPakPlayersBackground => HasOpenPakSupport ? OpenPakOnlineBackground : OpenPakUnsupportedBackground;
+
+        /// <summary>[OpenPak] Localised "N players online" / "1 player online", or the red no-support message.</summary>
+        [JsonIgnore]
+        public string OpenPakPlayersText => HasOpenPakSupport
+            ? LocaleManager.Instance.UpdateAndGetDynamicValue(
                 _openpakPlayersOnline == 1
                     ? LocaleKeys.Dialog_OpenPak_PlayerOnlineFormat
                     : LocaleKeys.Dialog_OpenPak_PlayersOnlineFormat,
-                _openpakPlayersOnline);
+                _openpakPlayersOnline)
+            : LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NoOnlineSupportYet];
+
+        /// <summary>[OpenPak] Compact text for cover badges: number when supported, message otherwise.</summary>
+        [JsonIgnore]
+        public string OpenPakPlayersBoxText => HasOpenPakSupport
+            ? _openpakPlayersOnline.ToString()
+            : LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NoOnlineSupportYet];
+
+        internal void NotifyOpenPakPlayerBadge()
+        {
+            foreach (string property in new[]
+            {
+                nameof(OpenPakPlayersOnline), nameof(OpenPakPlayersText), nameof(OpenPakPlayersBoxText),
+                nameof(HasOpenPakPlayersOnline), nameof(ShowOpenPakPlayersCount), nameof(HasOpenPakSupport),
+                nameof(OpenPakPlayersBrush), nameof(OpenPakPlayersBackground), nameof(HasServicePlayersCount),
+            })
+            {
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
+            }
+        }
 
         // [OpenPak] Friends currently playing THIS game, shown as overlapping round avatars on the
         // right of the game row (Discord-style). Pushed by OpenPakFriendActivity, capped at 5.
@@ -534,6 +572,11 @@ namespace Ryujinx.Ava.Systems.AppLibrary
                 ? LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_TooltipCtgpdx]
                 : LocaleManager.Instance.UpdateAndGetDynamicValue(
                     LocaleKeys.Dialog_OpenPak_TooltipVersionFormat, OpenPakCompatibleVersion);
+
+        // Dormant: the public OpenPak catalogue does not return version requirements.
+        // Keep the version badge and its template so it can be enabled if that API gains versions.
+        [JsonIgnore]
+        public bool ShowOpenPakVersionBadge => false;
 
         // Badge label shown in the game list (version made visible, not just on hover).
         [JsonIgnore]

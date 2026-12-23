@@ -418,9 +418,11 @@ namespace Ryujinx.Ava.UI.ViewModels
             SetMainContent = setMainContent;
             TopLevel = topLevel;
 
+/*
 #if DEBUG
             topLevel.AttachDevTools(new KeyGesture(Avalonia.Input.Key.F12, KeyModifiers.Control));
 #endif
+*/
 
             Window.ApplicationLibrary.TotalTimePlayedRecalculated += TotalTimePlayed_Recalculated;
 
@@ -1679,7 +1681,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                         string.Empty,
                         string.Empty,
                         LocaleManager.Instance[LocaleKeys.InputDialogOk],
-                        (int)Symbol.Checkmark);
+                        (int)FASymbol.Checkmark);
                 });
             }
         }
@@ -1756,8 +1758,13 @@ namespace Ryujinx.Ava.UI.ViewModels
             NotifyViewModes();
         }
 
-        public void SetAspectRatio(AspectRatio aspectRatio) =>
-            ConfigurationState.Instance.Graphics.AspectRatio.Value = aspectRatio;
+        public void SetAspectRatio(object aspectRatio)
+        {
+            if (aspectRatio is AspectRatio ratio)
+            {
+                ConfigurationState.Instance.Graphics.AspectRatio.Value = ratio;
+            }
+        }
 
         public async Task InstallFirmwareFromFile()
         {
@@ -2063,7 +2070,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                     string.Format(LocaleManager.Instance[LocaleKeys.Dialog_ContentLoading_DLCAddedMessage], dlcAdded),
                     string.Empty, string.Empty, string.Empty,
                     LocaleManager.Instance[LocaleKeys.InputDialogOk],
-                    (int)Symbol.Checkmark);
+                    (int)FASymbol.Checkmark);
             });
         }
 
@@ -2279,6 +2286,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                         // version first. Launch anyway -> proceed offline.
                         if (onlineChoice != UserResult.Yes)
                         {
+                            Ryujinx.Ava.Common.ServiceLaunchPolicy.ResetOnlineBlock();
                             return;
                         }
                     }
@@ -2460,6 +2468,8 @@ namespace Ryujinx.Ava.UI.ViewModels
             }
 
             IsGameRunning = false;
+
+            Ryujinx.Ava.Common.ServiceLaunchPolicy.ResetOnlineBlock();
 
             // [OpenPak] Push play history now the game has ended (the Stop action or a caught crash).
             // AppHost.Dispose already wrote this session's play time to the title's metadata, so the
@@ -3138,7 +3148,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                 Spacing = 12,
                 Children = { statusText, progressBar, bytesText },
             };
-            ContentDialog progressDialog = new()
+            FAContentDialog progressDialog = new()
             {
                 Title = title,
                 Content = progressContent,
@@ -3531,7 +3541,7 @@ namespace Ryujinx.Ava.UI.ViewModels
                     await using Stream fileStream = await iconFile.OpenWriteAsync();
 
                     using SKBitmap bitmap = SKBitmap.Decode(viewModel.SelectedApplication.Icon)
-                        .Resize(new SKSizeI(512, 512), SKFilterQuality.High);
+                        .Resize(new SKSizeI(512, 512), new SKSamplingOptions(SKFilterMode.Linear));
 
                     using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
 

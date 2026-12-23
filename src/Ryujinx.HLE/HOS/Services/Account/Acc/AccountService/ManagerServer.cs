@@ -39,9 +39,9 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         {
             get
             {
-                if (!OpenPakNetwork.Enabled && !OpenPakAccount.IsLinked)
+                if (!OpenPakNetwork.Enabled || !OpenPakAccount.IsLinked || OpenPakAccount.OnlineBlocked)
                 {
-                    return true;
+                    return false;
                 }
 
                 string bound = OpenPakAccount.ProfileUserId;
@@ -168,7 +168,7 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 
             string uid = Uid;
             string token = OpenPakNetwork.Enabled && IsBoundOpenPakProfile ? OpenPakSession.IdToken(uid) : string.Empty;
-            bool fallback = string.IsNullOrEmpty(token) && (!OpenPakNetwork.Enabled || !OpenPakAccount.IsLinked);
+            bool fallback = string.IsNullOrEmpty(token) && (!OpenPakNetwork.Enabled || !OpenPakAccount.IsLinked || OpenPakAccount.OnlineBlocked);
             if (fallback)
             {
                 token = GenerateFallbackIdToken(string.Empty, 0);

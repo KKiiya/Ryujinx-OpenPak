@@ -8,13 +8,14 @@ namespace Ryujinx.Ava.Systems.AppLibrary
     {
         private ServiceListing _serviceListing;
         private int? _servicePlayers;
+        private bool _serviceCatalogLoaded;
 
         [JsonIgnore] public bool WasListedOnService { get; private set; }
+        [JsonIgnore] public bool IsServiceCatalogLoaded => _serviceCatalogLoaded;
         [JsonIgnore] public bool IsAvailableOnService => _serviceListing?.Enabled == true;
-        [JsonIgnore] public string ServiceVersion => _serviceListing?.Version ?? "";
-        [JsonIgnore] public string ServiceBadge => IsAvailableOnService ? (ServiceVersion.Length == 0 ? "OpenPak" : $"OpenPak \u00b7 v{ServiceVersion}") : "";
+        [JsonIgnore] public string ServiceBadge => IsAvailableOnService ? "OpenPak" : "";
         [JsonIgnore] public int? ServicePlayersOnline => _servicePlayers;
-        [JsonIgnore] public bool HasServicePlayersCount => IsAvailableOnService && _servicePlayers.HasValue;
+        [JsonIgnore] public bool HasServicePlayersCount => IsAvailableOnService && _servicePlayers.HasValue && !ShowOpenPakPlayersCount;
         [JsonIgnore]
         public string ServicePlayersText => _servicePlayers.HasValue
             ? LocaleManager.Instance.UpdateAndGetDynamicValue(
@@ -23,7 +24,7 @@ namespace Ryujinx.Ava.Systems.AppLibrary
             : "";
 
         // Called on the UI thread. Existing built-in titles always keep their original path.
-        public void ApplyServiceAvailability(ServiceListing listing, int? players)
+        public void ApplyServiceAvailability(ServiceListing listing, int? players, bool catalogLoaded = true)
         {
             if (IsOpenPakCompatible)
                 listing = null;
@@ -31,15 +32,19 @@ namespace Ryujinx.Ava.Systems.AppLibrary
                 WasListedOnService = true;
             if (listing?.Enabled != true || players < 0)
                 players = null;
-            if (_serviceListing == listing && _servicePlayers == players)
+            if (_serviceListing == listing && _servicePlayers == players && _serviceCatalogLoaded == catalogLoaded)
                 return;
             _serviceListing = listing;
             _servicePlayers = players;
-            foreach (string property in new[] { nameof(IsAvailableOnService), nameof(ServiceVersion), nameof(ServiceBadge),
-                nameof(ServicePlayersOnline), nameof(HasServicePlayersCount), nameof(ServicePlayersText) })
+            _serviceCatalogLoaded = catalogLoaded;
+            foreach (string property in new[] { nameof(IsAvailableOnService), nameof(ServiceBadge),
+                nameof(ServicePlayersOnline), nameof(HasServicePlayersCount), nameof(ServicePlayersText),
+                nameof(IsServiceCatalogLoaded) })
             {
                 PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
             }
+
+            NotifyOpenPakPlayerBadge();
         }
     }
 }

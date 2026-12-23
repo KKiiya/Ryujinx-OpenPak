@@ -12324,6 +12324,56 @@
         "zh_CN": "最多可选择 {0} 位在线好友邀请。",
         "zh_TW": "最多可選擇 {0} 位線上好友邀請。"
       }
+    },
+    {
+      "ID": "ProfileAlreadyLinked",
+      "Translations": {
+        "ar_SA": "هذا الملف الشخصي مرتبط بالفعل بحساب OpenPak آخر.",
+        "de_DE": "Dieses Profil ist bereits mit einem anderen OpenPak-Konto verknüpft.",
+        "el_GR": "Αυτό το προφίλ είναι ήδη συνδεδεμένο με άλλον λογαριασμό OpenPak.",
+        "en_US": "This profile is already linked to another OpenPak account.",
+        "es_ES": "Este perfil ya está vinculado a otra cuenta de OpenPak.",
+        "fr_FR": "Ce profil est déjà lié à un autre compte OpenPak.",
+        "he_IL": "פרופיל זה כבר מקושר לחשבון OpenPak אחר.",
+        "it_IT": "Questo profilo è già collegato a un altro account OpenPak.",
+        "ja_JP": "このプロフィールはすでに別の OpenPak アカウントにリンクされています。",
+        "ko_KR": "이 프로필은 이미 다른 OpenPak 계정에 연결되어 있습니다.",
+        "no_NO": "Denne profilen er allerede knyttet til en annen OpenPak-konto.",
+        "pl_PL": "Ten profil jest już powiązany z innym kontem OpenPak.",
+        "pt_BR": "Este perfil já está vinculado a outra conta OpenPak.",
+        "ru_RU": "Этот профиль уже привязан к другой учетной записи OpenPak.",
+        "sv_SE": "Den här profilen är redan länkad till ett annat OpenPak-konto.",
+        "th_TH": "โปรไฟล์นี้เชื่อมโยงกับบัญชี OpenPak อื่นอยู่แล้ว",
+        "tr_TR": "Bu profil zaten başka bir OpenPak hesabına bağlı.",
+        "uk_UA": "Цей профіль уже пов’язано з іншим обліковим записом OpenPak.",
+        "zh_CN": "此档案已链接到另一个 OpenPak 账户。",
+        "zh_TW": "此檔案已連結至另一個 OpenPak 帳戶。"
+      }
+    },
+    {
+      "ID": "NoOnlineSupportYet",
+      "Translations": {
+        "ar_SA": "لا يوجد دعم عبر الإنترنت بعد",
+        "de_DE": "Noch keine Online-Unterstützung",
+        "el_GR": "Δεν υπάρχει ακόμη διαδικτυακή υποστήριξη",
+        "en_US": "No online support yet",
+        "es_ES": "Aún no hay soporte en línea",
+        "fr_FR": "Pas encore de prise en charge en ligne",
+        "he_IL": "אין עדיין תמיכה מקוונת",
+        "it_IT": "Ancora nessun supporto online",
+        "ja_JP": "オンライン対応はまだありません",
+        "ko_KR": "아직 온라인 지원이 없습니다",
+        "no_NO": "Ingen nettstøtte ennå",
+        "pl_PL": "Brak jeszcze obsługi online",
+        "pt_BR": "Ainda sem suporte online",
+        "ru_RU": "Поддержка онлайн-режима пока отсутствует",
+        "sv_SE": "Inget online-stöd än",
+        "th_TH": "ยังไม่รองรับการเล่นออนไลน์",
+        "tr_TR": "Henüz çevrimiçi destek yok",
+        "uk_UA": "Онлайн-підтримки ще немає",
+        "zh_CN": "尚无在线支持",
+        "zh_TW": "尚無線上支援"
+      }
     }
   ]
 }

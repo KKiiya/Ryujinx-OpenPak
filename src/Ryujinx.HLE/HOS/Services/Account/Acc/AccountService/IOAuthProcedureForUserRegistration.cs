@@ -3,6 +3,7 @@ using Ryujinx.Common.Logging;
 using Ryujinx.HLE.HOS.Kernel.Threading;
 using Ryujinx.HLE.HOS.Services.Account.Acc.AsyncContext;
 using System;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Ryujinx.OpenPak;
@@ -105,7 +106,11 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
         // The OpenPak sign-in in the browser of the computer.
         private async Task<ResultCode> SignIn(AccountManager accounts)
         {
-            if (!OpenPakWebAccount.HasAccount)
+            string previousLinkedUid = OpenPakAccount.ProfileUserId;
+            bool activeBound = !string.IsNullOrEmpty(previousLinkedUid) &&
+                accounts.GetAllUsers().Any(profile => string.Equals(profile.UserId.ToString(), previousLinkedUid, StringComparison.OrdinalIgnoreCase));
+
+            if (!OpenPakWebAccount.HasAccount || activeBound)
             {
                 if (OpenPakAccountLink.SignIn == null)
                 {
@@ -114,15 +119,40 @@ namespace Ryujinx.HLE.HOS.Services.Account.Acc.AccountService
 
                 (bool ok, string error) = await OpenPakAccountLink.SignIn();
                 Logger.Info?.Print(LogClass.ServiceAcc, $"[acc] user import: OpenPak sign-in {(ok ? "done" : "failed: " + error)}");
+                if (!ok)
+                {
+                    RollbackUnlinked(previousLinkedUid);
+                    return ResultCode.InternetRequestDenied;
+                }
             }
 
             _signedIn = OpenPakWebAccount.HasAccount;
             if (!_signedIn)
             {
+                RollbackUnlinked(previousLinkedUid);
                 return ResultCode.InternetRequestDenied;
             }
 
-            return AlreadyLinked(accounts) ? (ResultCode)((AlreadyLinkedDescription << 9) | 124) : ResultCode.Success;
+            if (AlreadyLinked(accounts))
+            {
+                if (!string.IsNullOrEmpty(previousLinkedUid))
+                {
+                    OpenPakAccount.RollbackSignIn(previousLinkedUid);
+                }
+
+                return (ResultCode)((AlreadyLinkedDescription << 9) | 124);
+            }
+
+            return ResultCode.Success;
+        }
+
+        private static void RollbackUnlinked(string previousLinkedUid)
+        {
+            if (!string.IsNullOrEmpty(previousLinkedUid) &&
+                !string.Equals(OpenPakAccount.ProfileUserId, previousLinkedUid, StringComparison.OrdinalIgnoreCase))
+            {
+                OpenPakAccount.RollbackSignIn(previousLinkedUid);
+            }
         }
 
         // The OpenPak account signed in already has its user on this emulator.

@@ -38,6 +38,7 @@ using Ryujinx.Graphics.Vulkan;
 using Ryujinx.HLE.FileSystem;
 using Ryujinx.HLE.HOS;
 using Ryujinx.HLE.HOS.Services.Account.Acc;
+using Ryujinx.HLE.Loaders.Processes;
 using Ryujinx.Input;
 using Ryujinx.Input.HLE;
 using SkiaSharp;
@@ -113,6 +114,7 @@ namespace Ryujinx.Ava.Systems
         private bool _isStopped;
         private bool _isActive;
         private bool _renderingStarted;
+        private ProcessResult _titleApplication;
 
         private readonly ManualResetEvent _gpuDoneEvent;
 
@@ -1364,7 +1366,7 @@ namespace Ryujinx.Ava.Systems
                 // The hard-coded hotkey mapped to exit is Escape, but it's also the same key
                 // that causes the dialog we launch to close (without doing anything). In release
                 // mode, a race is observed that between ShowExitPrompt() appearing on KeyDown
-                // and the ContentDialog we create seeing the key state before KeyUp. Merely waiting
+                // and the FAContentDialog we create seeing the key state before KeyUp. Merely waiting
                 // for the key to no longer be pressed appears to be insufficient.
                 // NB: Using _keyboardInterface.IsPressed(Key.Escape) does not currently work.
                 if (OperatingSystem.IsWindows())
@@ -1411,6 +1413,41 @@ namespace Ryujinx.Ava.Systems
             }
         }
 
+        private void UpdateWindowTitle(ProcessResult activeApplication)
+        {
+            if (ReferenceEquals(activeApplication, _titleApplication))
+            {
+                return;
+            }
+
+            _titleApplication = activeApplication;
+
+            if (activeApplication == null)
+            {
+                return;
+            }
+
+            void Apply()
+            {
+                if (!ReferenceEquals(_titleApplication, activeApplication))
+                {
+                    return;
+                }
+
+                string pauseString = _viewModel.IsPaused ? LocaleManager.Instance[LocaleKeys.Paused] : string.Empty;
+                _viewModel.Title = TitleHelper.ActiveApplicationTitle(activeApplication, Program.Version, !ConfigurationState.Instance.ShowOldUI, pauseString);
+            }
+
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                Apply();
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(Apply);
+            }
+        }
+
         private bool UpdateFrame()
         {
             if (!_isActive)
@@ -1422,7 +1459,8 @@ namespace Ryujinx.Ava.Systems
             // Without this, the host loop keeps spinning on a 0 FPS "home" screen forever;
             // ending the frame loop makes Start() unwind into DisposeContext -> AppExit, and
             // the UI returns to the launcher cleanly.
-            if (Device.Processes.ActiveApplication is null)
+            ProcessResult activeApplication = Device.Processes.ActiveApplication;
+            if (activeApplication is null)
             {
                 Logger.Info?.Print(LogClass.Application,
                     "[OpenPak] guest main process exited; stopping emulation");
@@ -1431,6 +1469,8 @@ namespace Ryujinx.Ava.Systems
 
                 return false;
             }
+
+            UpdateWindowTitle(activeApplication);
 
             if (!_viewModel.IsActive)
             {

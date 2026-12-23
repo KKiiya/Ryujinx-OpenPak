@@ -124,7 +124,7 @@
                                             </Button.Styles>
                                         </Button>
                                         <Border
-                                            IsVisible="{Binding IsOpenPakCompatible}"
+                                            IsVisible="{Binding ShowOpenPakVersionBadge}"
                                             Background="#183EE8C8"
                                             BorderBrush="#3EE8C8"
                                             BorderThickness="1"
@@ -143,7 +143,7 @@
                                         </Border>
                                         <!-- Additional catalog display; existing built-in badges stay unchanged. -->
                                         <Border
-                                            IsVisible="{Binding IsAvailableOnService}"
+                                            IsVisible="{Binding ShowOpenPakVersionBadge}"
                                             Background="#183EE8C8"
                                             BorderBrush="#3EE8C8"
                                             BorderThickness="1"
@@ -160,23 +160,23 @@
                                                 FontWeight="SemiBold"
                                                 Foreground="#3EE8C8" />
                                         </Border>
-                                        <!-- [OpenPak] Live player count; hidden at zero. -->
+                                        <!-- [OpenPak] Live player count. -->
                                         <Border
-                                            IsVisible="{Binding IsOpenPakCompatible}"
-                                            Background="#1833E86B"
-                                            BorderBrush="#33E86B"
+                                            IsVisible="{Binding ShowOpenPakPlayersCount}"
+                                            Background="{Binding OpenPakPlayersBackground}"
+                                            BorderBrush="{Binding OpenPakPlayersBrush}"
                                             BorderThickness="1"
                                             CornerRadius="4"
                                             Padding="6,1"
                                             Margin="0,3,0,0"
                                             HorizontalAlignment="Left">
                                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <Ellipse Width="6" Height="6" Fill="#33E86B" VerticalAlignment="Center" />
+                                                <Ellipse Width="6" Height="6" Fill="{Binding OpenPakPlayersBrush}" VerticalAlignment="Center" />
                                                 <TextBlock
                                                     Text="{Binding OpenPakPlayersText}"
                                                     FontSize="11"
                                                     FontWeight="SemiBold"
-                                                    Foreground="#33E86B" />
+                                                    Foreground="{Binding OpenPakPlayersBrush}" />
                                             </StackPanel>
                                         </Border>
                                         <!-- Additional catalog display; existing built-in badges stay unchanged. -->
@@ -313,7 +313,7 @@
                                         TextAlignment="End"
                                         TextWrapping="Wrap" />
                                 </StackPanel>
-                                <ui:SymbolIcon
+                                <ui:FASymbolIcon
                                     Grid.Row="0"
                                     Grid.Column="0"
                                     Margin="-7.5,-7.5,0,0"
@@ -323,7 +323,7 @@
                                     Foreground="{DynamicResource FavoriteApplicationIconColor}"
                                     IsVisible="{Binding Favorite}"
                                     Symbol="StarFilled" />
-                                <ui:SymbolIcon
+                                <ui:FASymbolIcon
                                     Grid.Row="0"
                                     Grid.Column="0"
                                     Margin="0,-7.5,-7.5,0"

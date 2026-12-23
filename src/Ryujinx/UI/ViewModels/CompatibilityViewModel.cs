@@ -72,13 +72,13 @@ namespace Ryujinx.Ava.UI.ViewModels
 
         private static void LoadOpenPakCatalogTitles()
         {
-            Dictionary<string, string> versions = new(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> titles = new(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, Ryujinx.Ava.Common.ServiceListing> listing in Ryujinx.Ava.Common.OpenPakServiceCatalog.SnapshotListings())
             {
                 if (listing.Value?.Enabled == true)
-                    versions[listing.Key] = listing.Value.Version ?? string.Empty;
+                    titles.Add(listing.Key);
             }
-            CompatibilityEntry.OpenPakCatalogVersions = versions;
+            CompatibilityEntry.OpenPakCatalogTitles = titles;
         }
 
         public CompatibilityViewModel() {}

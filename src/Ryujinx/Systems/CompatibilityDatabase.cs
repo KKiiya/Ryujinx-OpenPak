@@ -87,11 +87,13 @@ namespace Ryujinx.Ava.Systems
         public Optional<string> TitleId { get; }
 
         // [OpenPak] Online support on OpenPak: the built-in title table first, then
-        // the titles of the signed service catalog (loaded once when the list opens).
-        public static System.Collections.Generic.Dictionary<string, string> OpenPakCatalogVersions { get; set; }
+        // the active titles of the public OpenPak catalogue (loaded once when the list opens).
+        public static System.Collections.Generic.HashSet<string> OpenPakCatalogTitles { get; set; }
             = new(StringComparer.OrdinalIgnoreCase);
 
         public bool IsOpenPak => _openpak.Value.Listed;
+        // Dormant until OpenPak exposes version requirements again.
+        public bool ShowOpenPakBadge => false;
         public string OpenPakBadge => _openpak.Value.Version.Length > 0 ? "OpenPak · v" + _openpak.Value.Version : "OpenPak";
 
         private readonly Lazy<(bool Listed, string Version)> _openpak;
@@ -102,10 +104,10 @@ namespace Ryujinx.Ava.Systems
                 return (false, string.Empty);
             string id = TitleId.Value.ToLowerInvariant();
             string builtIn = Ryujinx.Ava.Systems.AppLibrary.ApplicationData.OpenPakVersionFor(id);
-            // Built-in titles need exactly their version (ApplicationData.IsOpenPakVersionOk), like catalog titles.
+            // Built-in titles keep their manually listed version; public catalogue titles have no version requirement.
             if (!string.IsNullOrEmpty(builtIn))
                 return (true, builtIn);
-            return OpenPakCatalogVersions.TryGetValue(id, out string v) ? (true, v ?? string.Empty) : (false, string.Empty);
+            return OpenPakCatalogTitles.Contains(id) ? (true, string.Empty) : (false, string.Empty);
         }
         public string[] Labels { get; }
         public LocaleKeys? Status { get; }

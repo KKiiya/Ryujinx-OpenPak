@@ -17,7 +17,7 @@ namespace Ryujinx.Common.Configuration
 
         public static ulong Get()
         {
-            if (!OpenPakAccount.IsLinked)
+            if (!OpenPakAccount.IsLinked || OpenPakAccount.OnlineBlocked)
             {
                 return 0;
             }

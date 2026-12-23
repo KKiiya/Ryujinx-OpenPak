@@ -645,6 +645,8 @@ namespace Ryujinx.OpenPak
                     }
                 }
 
+                Ryujinx.Common.Configuration.OpenPakAccount.RefreshMetadataForProfile(uid);
+
                 Logger.Info?.Print(LogClass.Application, $"[OpenPak] A firmware user signed in on the console server (linked: {login.Linked})");
                 return true;
             }

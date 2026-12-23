@@ -47,7 +47,7 @@ namespace Ryujinx.HLE.HOS.Applets
                     {
                         (bool ok, string error) = await OpenPakAccountLink.SignIn();
 
-                        _ok = ok && OpenPakAccount.IsLinked;
+                        _ok = ok && Ryujinx.OpenPak.OpenPakWebAccount.HasAccount;
 
                         Logger.Info?.Print(LogClass.ServiceAm, $"[login] OpenPak sign-in {(_ok ? "done, " + OpenPakAccount.Username : "failed: " + error)}");
                     }
