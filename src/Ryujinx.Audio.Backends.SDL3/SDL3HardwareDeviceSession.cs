@@ -168,9 +168,9 @@ namespace Ryujinx.Audio.Backends.SDL3
             {
                 SDL3AudioBuffer driverBuffer = new(buffer.DataPointer, GetSampleCount(buffer));
 
-                _ringBuffer.Write(buffer.Data, 0, buffer.Data.Length);
-
                 _queuedBuffers.Enqueue(driverBuffer);
+
+                _ringBuffer.Write(buffer.Data, 0, buffer.Data.Length);
             }
             else
             {

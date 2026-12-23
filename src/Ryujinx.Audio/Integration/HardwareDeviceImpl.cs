@@ -6,10 +6,13 @@ namespace Ryujinx.Audio.Integration
 {
     public class HardwareDeviceImpl : IHardwareDevice
     {
+        private const uint MaxQueuedAudioMilliseconds = 50;
+
         private readonly IHardwareDeviceSession _session;
         private readonly uint _channelCount;
         private readonly uint _sampleRate;
         private uint _currentBufferTag;
+        private ulong _queuedSampleCount;
 
         private readonly byte[] _buffer;
 
@@ -27,6 +30,17 @@ namespace Ryujinx.Audio.Integration
 
         public void AppendBuffer(ReadOnlySpan<short> data, uint channelCount)
         {
+            // The renderer's clock continues running when host playback stalls. Bound the
+            // backlog using backend consumption, not elapsed time, so it cannot accumulate
+            // seconds of delayed audio. Dropped frames must not count as queued samples.
+            ulong pendingSamples = _queuedSampleCount - _session.GetPlayedSampleCount();
+            ulong maxQueuedSamples = (ulong)_sampleRate * MaxQueuedAudioMilliseconds / 1000;
+
+            if (pendingSamples + Constants.TargetSampleCount > maxQueuedSamples)
+            {
+                return;
+            }
+
             data.CopyTo(MemoryMarshal.Cast<byte, short>(new Span<byte>(_buffer)));
 
             _session.QueueBuffer(new AudioBuffer
@@ -37,6 +51,7 @@ namespace Ryujinx.Audio.Integration
             });
 
             _currentBufferTag %= 4;
+            _queuedSampleCount += Constants.TargetSampleCount;
         }
 
         public void SetVolume(float volume)

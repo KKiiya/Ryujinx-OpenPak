@@ -3,6 +3,7 @@ using Ryujinx.Audio.Renderer.Dsp.Command;
 using Ryujinx.Audio.Renderer.Utils;
 using Ryujinx.Common;
 using Ryujinx.Common.Logging;
+using Ryujinx.Common.PreciseSleep;
 using System;
 using System.Threading;
 
@@ -36,13 +37,13 @@ namespace Ryujinx.Audio.Renderer.Dsp
 
         private long _lastTime;
         private long _playbackEnds;
-        private readonly ManualResetEvent _event;
+        private readonly IPreciseSleepEvent _event;
 
         private ManualResetEvent _pauseEvent;
 
         public AudioProcessor()
         {
-            _event = new ManualResetEvent(false);
+            _event = PreciseSleepHelper.CreateEvent();
         }
 
         private static uint GetHardwareChannelCount(IHardwareDeviceDriver deviceDriver)
@@ -73,8 +74,8 @@ namespace Ryujinx.Audio.Renderer.Dsp
 
             _mailbox = new Mailbox<MailboxMessage>();
             _sessionCommandList = new RendererSession[Constants.AudioRendererSessionCountMax];
-            _event.Reset();
-            _lastTime = PerformanceCounter.ElapsedNanoseconds;
+            _lastTime = PerformanceCounter.ElapsedTicks;
+            _playbackEnds = _lastTime;
             _pauseEvent = deviceDriver.GetPauseEvent();
 
             StartThread();
@@ -129,9 +130,9 @@ namespace Ryujinx.Audio.Renderer.Dsp
                 throw new InvalidOperationException("Audio Processor Wait response was invalid!");
             }
 
-            long increment = Constants.AudioProcessorMaxUpdateTimeTarget;
+            long increment = PerformanceCounter.TicksPerSecond * Constants.TargetSampleCount / Constants.TargetSampleRate;
 
-            long timeNow = PerformanceCounter.ElapsedNanoseconds;
+            long timeNow = PerformanceCounter.ElapsedTicks;
 
             if (timeNow > _playbackEnds)
             {
@@ -144,7 +145,7 @@ namespace Ryujinx.Audio.Renderer.Dsp
             // The number of frames we are behind where the timer says we should be.
             long framesBehind = (timeNow - _lastTime) / increment;
 
-            // The number of frames yet to play on the backend.
+            // Estimate pending frames from the schedule to limit catch-up after a late wakeup.
             long bufferedFrames = (_playbackEnds - timeNow) / increment + framesBehind;
 
             // If we've entered a situation where a lot of buffers will be queued on the backend,
@@ -155,14 +156,20 @@ namespace Ryujinx.Audio.Renderer.Dsp
                 _lastTime += increment * (bufferedFrames - TargetBufferedFrames);
             }
 
-            while (timeNow < _lastTime + increment)
-            {
-                _event.WaitOne(1);
+            long nextUpdate = _lastTime + increment;
 
-                timeNow = PerformanceCounter.ElapsedNanoseconds;
+            while (timeNow < nextUpdate)
+            {
+                // Use the same precise timer as kernel waits rather than polling with millisecond timeouts.
+                if (!_event.SleepUntil(nextUpdate))
+                {
+                    PreciseSleepHelper.SpinWaitUntilTimePoint(nextUpdate);
+                }
+
+                timeNow = PerformanceCounter.ElapsedTicks;
             }
 
-            _lastTime += increment;
+            _lastTime = nextUpdate;
         }
 
         private void StartThread()

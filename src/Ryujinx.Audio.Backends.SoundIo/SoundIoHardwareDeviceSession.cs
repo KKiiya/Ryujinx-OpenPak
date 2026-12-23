@@ -59,9 +59,9 @@ namespace Ryujinx.Audio.Backends.SoundIo
         {
             SoundIoAudioBuffer driverBuffer = new(buffer.DataPointer, GetSampleCount(buffer));
 
-            _ringBuffer.Write(buffer.Data, 0, buffer.Data.Length);
-
             _queuedBuffers.Enqueue(driverBuffer);
+
+            _ringBuffer.Write(buffer.Data, 0, buffer.Data.Length);
         }
 
         public override void SetVolume(float volume)

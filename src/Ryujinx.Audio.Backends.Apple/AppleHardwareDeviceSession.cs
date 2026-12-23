@@ -211,8 +211,8 @@ namespace Ryujinx.Audio.Backends.Apple
 
         public override void QueueBuffer(AudioBuffer buffer)
         {
-            _ringBuffer.Write(buffer.Data, 0, buffer.Data.Length);
             _queuedBuffers.Enqueue(new AppleAudioBuffer(buffer.DataPointer, GetSampleCount(buffer)));
+            _ringBuffer.Write(buffer.Data, 0, buffer.Data.Length);
         }
 
         public override void Start()
