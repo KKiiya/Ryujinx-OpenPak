@@ -1,0 +1,329 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build nightly version
+        id: ver
+        run: |
+          BASE=$(python3 - <<'PY'
+          import re
+          text = open('src/Ryujinx/Ryujinx.csproj', encoding='utf-8').read()
+          match = re.search(r'<Version>([^<]+)</Version>', text)
+          if not match:
+              raise SystemExit('Version not found in Ryujinx.csproj')
+          print(match.group(1).strip())
+          PY
+          )
+          DATE=$(date -u +%Y%m%d)
+          RUN_ID=$(( ${{ github.run_number }} * 1000 + ${{ github.run_attempt }} ))
+          VERSION="${BASE}-nightly.${DATE}.${RUN_ID}"
+          TAG="nightly-${BASE}-${DATE}-${RUN_ID}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Building OpenPak nightly $VERSION (tag $TAG)"
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Stamp nightly version
+        shell: pwsh
+        env:
+          OPENPAK_OFFICIAL_CLIENT_ID: ${{ secrets.OPENPAK_OFFICIAL_CLIENT_ID }}
+        run: |
+          python distribution/openpak/bake_release.py "${{ needs.prepare.outputs.version }}" "${{ github.sha }}" nightly
+
+      - name: Build Windows ${{ matrix.arch }}
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $arch = "${{ matrix.arch }}"
+          dotnet restore src/Ryujinx/Ryujinx.csproj -r "win-$arch"
+          dotnet publish src/Ryujinx/Ryujinx.csproj -c Release -r "win-$arch" --no-restore -p:Version=$version -p:IncludeSourceRevisionInInformationalVersion=false -o "publish/win-$arch"
+          python distribution/openpak/package_release.py windows $arch $version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-windows-${{ matrix.arch }}
+          path: OpenPak-Ryujinx-Windows-${{ matrix.arch }}.*
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Stamp nightly version
+        env:
+          OPENPAK_OFFICIAL_CLIENT_ID: ${{ secrets.OPENPAK_OFFICIAL_CLIENT_ID }}
+        run: |
+          python3 distribution/openpak/bake_release.py "${{ needs.prepare.outputs.version }}" "${{ github.sha }}" nightly
+
+      - name: Install appimagetool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          sudo mv "$RUNNER_TEMP/appimagetool" /usr/local/bin/appimagetool
+          curl -fsSL -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          curl -fsSL -o "$RUNNER_TEMP/runtime-aarch64" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64
+          sudo mkdir -p /usr/local/share/openpak-appimage
+          sudo install -m644 "$RUNNER_TEMP/runtime-x86_64" /usr/local/share/openpak-appimage/runtime-x86_64
+          sudo install -m644 "$RUNNER_TEMP/runtime-aarch64" /usr/local/share/openpak-appimage/runtime-aarch64
+
+      - name: Build Linux ${{ matrix.arch }}
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
+          ARCH="${{ matrix.arch }}"
+          dotnet restore src/Ryujinx/Ryujinx.csproj -r "linux-$ARCH"
+          dotnet publish src/Ryujinx/Ryujinx.csproj -c Release -r "linux-$ARCH" --no-restore -p:Version="$VERSION" -p:IncludeSourceRevisionInInformationalVersion=false -o "publish/linux-$ARCH"
+          python3 distribution/openpak/package_release.py linux "$ARCH" "$VERSION"
+          APPIMAGE_ARCH="x86_64"
+          if [ "$ARCH" = "arm64" ]; then APPIMAGE_ARCH="aarch64"; fi
+          APPIMAGE_NAME="OpenPak-Ryujinx-Linux-${ARCH}-${VERSION}.AppImage"
+          BUILDDIR="publish/linux-$ARCH" OUTDIR=. ARCH="$APPIMAGE_ARCH" \
+            APPIMAGETOOL_RUNTIME_FILE="/usr/local/share/openpak-appimage/runtime-${APPIMAGE_ARCH}" \
+            OUTPUT_NAME="$APPIMAGE_NAME" \
+            sh distribution/linux/appimage/build-appimage.sh
+          ls -lh "$APPIMAGE_NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-linux-${{ matrix.arch }}
+          path: |
+            OpenPak-Ryujinx-Linux-${{ matrix.arch }}.zip
+            OpenPak-Ryujinx-Linux-${{ matrix.arch }}-*.tar.gz
+            OpenPak-Ryujinx-Linux-${{ matrix.arch }}-*.tar.xz
+            OpenPak-Ryujinx-Linux-${{ matrix.arch }}-*.AppImage
+
+  publish:
+    needs: [prepare, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nightly-*
+          path: dist
+          merge-multiple: true
+
+      - name: Sort 7z assets after zip for older updaters
+        run: |
+          shopt -s nullglob
+          for f in dist/OpenPak-Ryujinx-Windows-*.7z; do
+            mv "$f" "${f%.7z}_7z.7z"
+          done
+
+      - name: Write checksums
+        working-directory: dist
+        run: |
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+
+      - name: Write nightly release notes
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          {
+            echo "Automated nightly build from main."
+            echo
+            echo "- Version: $VERSION"
+            echo "- Commit: ${{ github.sha }}"
+            echo "- Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > "$RUNNER_TEMP/nightly-notes.md"
+          cat "$RUNNER_TEMP/nightly-notes.md"
+
+      - name: Create nightly prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          FILES=$(find dist -maxdepth 1 -type f ! -name '*.7z' | sort; find dist -maxdepth 1 -type f -name '*.7z' | sort)
+          gh release create "$TAG" $FILES \
+            --title "OpenPak Nightly $VERSION" \
+            --notes-file "$RUNNER_TEMP/nightly-notes.md" \
+            --prerelease \
+            --target "${{ github.sha }}"
+
+  macos:
+    needs: [prepare, publish]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: LibHac feed fallback
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if curl -sf -m 20 -o /dev/null https://git.ryujinx.app/api/packages/projects/nuget/index.json; then
+            echo "git.ryujinx.app reachable, using it"; exit 0
+          fi
+          echo "::warning::git.ryujinx.app unreachable, using the LibHac package mirrored on the build-deps release"
+          mkdir -p "$RUNNER_TEMP/libhac"
+          gh release download build-deps -R "$GITHUB_REPOSITORY" -p "ryujinx.libhac.*.nupkg" -D "$RUNNER_TEMP/libhac"
+          ls -la "$RUNNER_TEMP/libhac"
+          dotnet nuget update source LibHacAlpha --source "$RUNNER_TEMP/libhac" --configfile nuget.config
+
+      - name: Stamp nightly version
+        env:
+          OPENPAK_OFFICIAL_CLIENT_ID: ${{ secrets.OPENPAK_OFFICIAL_CLIENT_ID }}
+        run: |
+          python3 distribution/openpak/bake_release.py "${{ needs.prepare.outputs.version }}" "${{ github.sha }}" nightly
+
+      - name: Build universal macOS .app
+        run: |
+          chmod +x distribution/macos/*.sh
+          ./distribution/macos/create_macos_build_ava.sh \
+            "$PWD" macos_tmp macos_out \
+            distribution/macos/entitlements.xml \
+            "${{ needs.prepare.outputs.version }}" "${{ github.sha }}" Release 0
+
+      - name: Rename artifact
+        id: art
+        run: |
+          SRC=$(ls macos_out/ryujinx-*-macos_universal.app.tar.gz | head -n1)
+          if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then
+            echo "::error::macOS build produced no artifact"; ls -la macos_out || true; exit 1
+          fi
+          DST="Ryujinx-OpenPak-${{ needs.prepare.outputs.version }}-macos_universal.tar.gz"
+          mv "$SRC" "$DST"
+          echo "file=$DST" >> "$GITHUB_OUTPUT"
+          ls -la "$DST"
+
+      - name: Build macOS DMG
+        id: dmg
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
+          STAGE="$RUNNER_TEMP/dmg-root"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp -R macos_out/Ryujinx.app "$STAGE/Ryujinx.app"
+          ln -s /Applications "$STAGE/Applications"
+          DMG="Ryujinx-OpenPak-${VERSION}-macos_universal.dmg"
+          hdiutil create -volname "Ryujinx OpenPak ${VERSION}" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+          echo "file=$DMG" >> "$GITHUB_OUTPUT"
+          ls -lh "$DMG"
+
+      - name: Wait for nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          for ((i = 0; i < 80; i++)); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release $TAG is available"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Release $TAG was not published by the nightly workflow"
+          exit 1
+
+      - name: Upload to the nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release upload "$TAG" "${{ steps.art.outputs.file }}" "${{ steps.dmg.outputs.file }}" \
+            --clobber --repo "${{ github.repository }}"
+
+      - name: Upload arch-named copies for the built-in updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          SRC="${{ steps.art.outputs.file }}"
+          BASE="Ryujinx-OpenPak-${{ needs.prepare.outputs.version }}-macos"
+          cp "$SRC" "$BASE-arm64.tar.gz"
+          cp "$SRC" "$BASE-x64.tar.gz"
+          gh release upload "$TAG" "$BASE-arm64.tar.gz" "$BASE-x64.tar.gz" \
+            --clobber --repo "${{ github.repository }}"
+
+      - name: Update checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          rm -rf "$RUNNER_TEMP/checksums"
+          mkdir -p "$RUNNER_TEMP/checksums"
+          gh release download "$TAG" --repo "${{ github.repository }}" --pattern SHA256SUMS.txt -D "$RUNNER_TEMP/checksums" || true
+          FILE="$RUNNER_TEMP/checksums/SHA256SUMS.txt"
+          touch "$FILE"
+          grep -v -E '  .*macos.*$' "$FILE" > "$FILE.new" || true
+          mv "$FILE.new" "$FILE"
+          shasum -a 256 "${{ steps.art.outputs.file }}" "${{ steps.dmg.outputs.file }}" | awk '{print $1 "  " $2}' >> "$FILE"
+          gh release upload "$TAG" "$FILE" --clobber --repo "${{ github.repository }}"
+
+  cleanup:
+    needs: [prepare, publish, macos]
+    if: ${{ always() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prune old nightly releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CURRENT_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --order desc \
+            --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease and (.tagName | startswith("nightly-"))) | .tagName' \
+            | tail -n +8 | while read -r old; do
+                if [ "$old" = "$CURRENT_TAG" ]; then
+                  continue
+                fi
+                gh release delete "$old" --yes --cleanup-tag --repo "$GITHUB_REPOSITORY"
+              done

@@ -2,6 +2,7 @@ using Avalonia.Threading;
 using Ryujinx.Ava.Common.Locale;
 using Ryujinx.Ava.UI.Helpers;
 using Ryujinx.Common;
+using Ryujinx.Common.Configuration;
 using Ryujinx.Common.Logging;
 using System;
 using System.Collections.Generic;
@@ -17,8 +18,11 @@ namespace Ryujinx.Ava.Systems
 {
     internal static partial class Updater
     {
+        private const string OpenPakLatestReleaseApi =
+            "https://api.github.com/repos/KKiiya/Ryujinx-OpenPak/releases/latest";
+
         private const string OpenPakReleasesApi =
-            "https://api.github.com/repos/KKiiya/Ryujinx-OpenPak/releases?per_page=10";
+            "https://api.github.com/repos/KKiiya/Ryujinx-OpenPak/releases?per_page=100";
 
         private const string OpenPakReleasesPage =
             "https://github.com/KKiiya/Ryujinx-OpenPak/releases";
@@ -44,8 +48,20 @@ namespace Ryujinx.Ava.Systems
             "release-assets.githubusercontent.com",
         ];
 
-        private sealed record OpenPakRelease(
+        private sealed record OpenPakBuildIdentity(
+            OpenPakUpdateChannel Channel,
             Version Version,
+            long NightlyDate,
+            long NightlyRun,
+            string DisplayVersion);
+
+        private sealed record OpenPakRelease(
+            OpenPakUpdateChannel Channel,
+            Version Version,
+            long NightlyDate,
+            long NightlyRun,
+            string Tag,
+            string DisplayVersion,
             string AssetName,
             string AssetUrl,
             string Digest,
@@ -103,7 +119,7 @@ namespace Ryujinx.Ava.Systems
 
             try
             {
-                if (!Version.TryParse(Program.Version, out Version currentVersion))
+                if (!TryGetInstalledIdentity(out OpenPakBuildIdentity current))
                 {
                     Logger.Warning?.Print(LogClass.Application,
                         $"[OpenPak] Cannot parse the running version ('{Program.Version}'); skipping update check.");
@@ -125,7 +141,7 @@ namespace Ryujinx.Ava.Systems
                     return;
                 }
 
-                if (release.Version <= currentVersion)
+                if (!IsReleaseNewer(release, current))
                 {
                     if (showVersionUpToDate)
                     {
@@ -143,7 +159,7 @@ namespace Ryujinx.Ava.Systems
                 if (string.IsNullOrEmpty(release.AssetUrl))
                 {
                     Logger.Warning?.Print(LogClass.Application,
-                        $"[OpenPak] Release {release.Version} has no build for this platform.");
+                        $"[OpenPak] Release {release.DisplayVersion} has no build for this platform.");
 
                     await ContentDialogHelper.CreateWarningDialog(
                         LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_UpdateNoAsset],
@@ -171,7 +187,7 @@ namespace Ryujinx.Ava.Systems
                     UserResult choice = await ContentDialogHelper.CreateUpdaterChoiceDialog(
                         LocaleManager.Instance[LocaleKeys.RyujinxUpdater],
                         LocaleManager.Instance[LocaleKeys.RyujinxUpdaterMessage],
-                        $"{currentVersion} -> {release.Version}",
+                        $"{current.DisplayVersion} -> {release.DisplayVersion}",
                         OpenPakReleasesPage);
 
                     accepted = choice == UserResult.Yes;
@@ -202,7 +218,7 @@ namespace Ryujinx.Ava.Systems
         {
             Ryujinx.Common.Configuration.OpenPakSystemUpdate.Check = async () =>
             {
-                if (!Version.TryParse(Program.Version, out Version currentVersion))
+                if (!TryGetInstalledIdentity(out OpenPakBuildIdentity current))
                 {
                     Logger.Info?.Print(LogClass.Application, $"[OpenPak] HOME Menu update check: local build '{Program.Version}', not updated");
 
@@ -211,7 +227,7 @@ namespace Ryujinx.Ava.Systems
 
                 OpenPakRelease release = await QueryOpenPakReleaseAsync();
 
-                if (release is null || release.Version <= currentVersion ||
+                if (release is null || !IsReleaseNewer(release, current) ||
                     string.IsNullOrEmpty(release.AssetUrl) || !OpenPakIsOwnReleaseUrl(release.AssetUrl))
                 {
                     return null;
@@ -219,7 +235,7 @@ namespace Ryujinx.Ava.Systems
 
                 _openpakHomeMenuRelease = release;
 
-                return release.Version.ToString();
+                return release.DisplayVersion;
             };
 
             Ryujinx.Common.Configuration.OpenPakSystemUpdate.Install = () => Dispatcher.UIThread.Post(async () =>
@@ -255,16 +271,16 @@ namespace Ryujinx.Ava.Systems
         {
             try
             {
-                if (!Version.TryParse(Program.Version, out Version currentVersion))
+                if (!TryGetInstalledIdentity(out OpenPakBuildIdentity current))
                 {
                     return null;
                 }
 
                 OpenPakRelease release = await QueryOpenPakReleaseAsync();
 
-                return release is not null && release.Version > currentVersion &&
+                return release is not null && IsReleaseNewer(release, current) &&
                        !string.IsNullOrEmpty(release.AssetUrl)
-                    ? release.Version.ToString()
+                    ? release.DisplayVersion
                     : null;
             }
             catch
@@ -277,7 +293,7 @@ namespace Ryujinx.Ava.Systems
         {
             try
             {
-                if (!Version.TryParse(Program.Version, out Version currentVersion))
+                if (!TryGetInstalledIdentity(out OpenPakBuildIdentity current))
                 {
                     return false;
                 }
@@ -285,7 +301,7 @@ namespace Ryujinx.Ava.Systems
                 OpenPakRelease release = await QueryOpenPakReleaseAsync();
 
                 return release is not null
-                    && release.Version > currentVersion
+                    && IsReleaseNewer(release, current)
                     && !string.IsNullOrEmpty(release.AssetUrl)
                     && OpenPakIsOwnReleaseUrl(release.AssetUrl);
             }
@@ -295,25 +311,201 @@ namespace Ryujinx.Ava.Systems
             }
         }
 
+        private static bool TryGetInstalledIdentity(out OpenPakBuildIdentity identity)
+        {
+            identity = null;
+
+            string raw = Program.Version ?? string.Empty;
+
+            if (ReleaseInformation.IsNightlyBuild)
+            {
+                int marker = raw.IndexOf("-nightly.", StringComparison.Ordinal);
+                if (marker <= 0)
+                {
+                    return false;
+                }
+
+                string baseText = raw[..marker];
+                string suffix = raw[(marker + "-nightly.".Length)..];
+                string[] parts = suffix.Split('.');
+
+                if (parts.Length < 2 ||
+                    parts[0].Length != 8 ||
+                    !Version.TryParse(baseText, out Version baseVersion) ||
+                    !long.TryParse(parts[0], out long date) ||
+                    !long.TryParse(parts[1], out long run))
+                {
+                    return false;
+                }
+
+                identity = new OpenPakBuildIdentity(OpenPakUpdateChannel.Nightly, baseVersion, date, run, raw);
+                return true;
+            }
+
+            int suffixIndex = raw.IndexOfAny(['-', '+', ' ']);
+            string core = suffixIndex >= 0 ? raw[..suffixIndex] : raw;
+            int end = 0;
+            while (end < core.Length && (char.IsDigit(core[end]) || core[end] == '.'))
+            {
+                end++;
+            }
+
+            core = core[..end].Trim('.');
+            if (core.Length == 0 || !Version.TryParse(core, out Version stableVersion))
+            {
+                return false;
+            }
+
+            identity = new OpenPakBuildIdentity(OpenPakUpdateChannel.Stable, stableVersion, 0, 0, stableVersion.ToString());
+            return true;
+        }
+
+        private static bool TryParseReleaseTag(
+            string rawTag,
+            bool prerelease,
+            out OpenPakUpdateChannel channel,
+            out Version version,
+            out long nightlyDate,
+            out long nightlyRun,
+            out string displayVersion)
+        {
+            channel = OpenPakUpdateChannel.Stable;
+            version = null;
+            nightlyDate = 0;
+            nightlyRun = 0;
+            displayVersion = string.Empty;
+
+            string tag = (rawTag ?? string.Empty).Trim();
+
+            if (tag.StartsWith("nightly-", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] parts = tag.Split('-');
+                if (parts.Length != 4 ||
+                    !Version.TryParse(parts[1], out version) ||
+                    parts[2].Length != 8 ||
+                    !long.TryParse(parts[2], out nightlyDate) ||
+                    !long.TryParse(parts[3], out nightlyRun) ||
+                    nightlyRun <= 0)
+                {
+                    return false;
+                }
+
+                channel = OpenPakUpdateChannel.Nightly;
+                displayVersion = $"{version}-nightly.{parts[2]}.{parts[3]}";
+                return true;
+            }
+
+            if (prerelease)
+            {
+                return false;
+            }
+
+            string stableTag = tag.TrimStart('v', 'V');
+            if (!Version.TryParse(stableTag, out version))
+            {
+                return false;
+            }
+
+            channel = OpenPakUpdateChannel.Stable;
+            displayVersion = version.ToString();
+            return true;
+        }
+
+        private static bool IsReleaseNewer(OpenPakRelease release, OpenPakBuildIdentity current)
+        {
+            if (release is null || current is null)
+            {
+                return false;
+            }
+
+            if (release.Channel != current.Channel)
+            {
+                return true;
+            }
+
+            if (release.Channel == OpenPakUpdateChannel.Nightly)
+            {
+                if (release.Version != current.Version)
+                {
+                    return release.Version > current.Version;
+                }
+
+                if (release.NightlyDate != current.NightlyDate)
+                {
+                    return release.NightlyDate > current.NightlyDate;
+                }
+
+                return release.NightlyRun > current.NightlyRun;
+            }
+
+            return release.Version > current.Version;
+        }
+
+        private static bool IsNewerNightly(OpenPakRelease candidate, OpenPakRelease other)
+        {
+            if (other is null)
+            {
+                return true;
+            }
+
+            if (candidate.Version != other.Version)
+            {
+                return candidate.Version > other.Version;
+            }
+
+            if (candidate.NightlyDate != other.NightlyDate)
+            {
+                return candidate.NightlyDate > other.NightlyDate;
+            }
+
+            return candidate.NightlyRun > other.NightlyRun;
+        }
+
         private static async Task<OpenPakRelease> QueryOpenPakReleaseAsync()
         {
+            OpenPakUpdateChannel targetChannel = OpenPakUpdateSettings.EffectiveChannel;
+
             using HttpClient http = ConstructHttpClient();
             http.Timeout = TimeSpan.FromSeconds(10);
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
-            using HttpResponseMessage response = await http.GetAsync(OpenPakReleasesApi);
-            if (!response.IsSuccessStatusCode)
+            if (targetChannel == OpenPakUpdateChannel.Stable)
+            {
+                using HttpResponseMessage response = await http.GetAsync(OpenPakLatestReleaseApi);
+                if (!response.IsSuccessStatusCode)
+                {
+                    Logger.Warning?.Print(LogClass.Application,
+                        $"[OpenPak] stable release check returned {(int)response.StatusCode}.");
+
+                    return null;
+                }
+
+                using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    OpenPakRelease latest = ReadStableRelease(doc.RootElement);
+                    if (latest is not null)
+                    {
+                        return latest;
+                    }
+                }
+
+                // The latest full release can be a utility release (e.g. build-deps) with no
+                // version tag. Fall back to scanning the list for the highest stable version.
+                return await QueryOpenPakStableListAsync(http);
+            }
+
+            using HttpResponseMessage nightlyResponse = await http.GetAsync(OpenPakReleasesApi);
+            if (!nightlyResponse.IsSuccessStatusCode)
             {
                 Logger.Warning?.Print(LogClass.Application,
-                    $"[OpenPak] Release check returned {(int)response.StatusCode}.");
+                    $"[OpenPak] nightly release check returned {(int)nightlyResponse.StatusCode}.");
 
                 return null;
             }
 
-            using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            JsonElement root = doc.RootElement;
-
-            if (root.ValueKind != JsonValueKind.Array)
+            using JsonDocument nightlyDoc = JsonDocument.Parse(await nightlyResponse.Content.ReadAsStringAsync());
+            if (nightlyDoc.RootElement.ValueKind != JsonValueKind.Array)
             {
                 return null;
             }
@@ -321,38 +513,95 @@ namespace Ryujinx.Ava.Systems
             OpenPakRelease newest = null;
             OpenPakRelease bestWithAsset = null;
 
-            foreach (JsonElement release in root.EnumerateArray())
+            foreach (JsonElement release in nightlyDoc.RootElement.EnumerateArray())
             {
                 if (release.TryGetProperty("draft", out JsonElement draft) && draft.GetBoolean())
                 {
                     continue;
                 }
 
-                if (release.TryGetProperty("prerelease", out JsonElement prerelease) && prerelease.GetBoolean())
+                bool prerelease = release.TryGetProperty("prerelease", out JsonElement prereleaseElement) &&
+                    prereleaseElement.ValueKind == JsonValueKind.True;
+
+                if (!prerelease || !release.TryGetProperty("tag_name", out JsonElement tagElement))
                 {
                     continue;
                 }
 
-                if (!release.TryGetProperty("tag_name", out JsonElement tagElement))
+                string tag = tagElement.GetString() ?? string.Empty;
+
+                if (!TryParseReleaseTag(tag, prerelease, out OpenPakUpdateChannel channel, out Version version,
+                    out long date, out long run, out string display) ||
+                    channel != OpenPakUpdateChannel.Nightly)
+                {
+                    Logger.Debug?.Print(LogClass.Application, $"[OpenPak] Skipping unparsable nightly release tag '{tag}'.");
+
+                    continue;
+                }
+
+                OpenPakRelease candidate = ReadPlatformAsset(release, channel, version, date, run, tag, display);
+
+                if (IsNewerNightly(candidate, newest))
+                {
+                    newest = candidate;
+                }
+
+                if (!string.IsNullOrEmpty(candidate.AssetUrl) && IsNewerNightly(candidate, bestWithAsset))
+                {
+                    bestWithAsset = candidate;
+                }
+            }
+
+            return bestWithAsset ?? newest;
+        }
+
+        private static async Task<OpenPakRelease> QueryOpenPakStableListAsync(HttpClient http)
+        {
+            using HttpResponseMessage response = await http.GetAsync(OpenPakReleasesApi);
+            if (!response.IsSuccessStatusCode)
+            {
+                Logger.Warning?.Print(LogClass.Application,
+                    $"[OpenPak] stable release list check returned {(int)response.StatusCode}.");
+
+                return null;
+            }
+
+            using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            OpenPakRelease newest = null;
+            OpenPakRelease bestWithAsset = null;
+
+            foreach (JsonElement release in doc.RootElement.EnumerateArray())
+            {
+                if (release.TryGetProperty("draft", out JsonElement draft) && draft.GetBoolean())
                 {
                     continue;
                 }
 
-                string tag = (tagElement.GetString() ?? "").TrimStart('v', 'V');
+                bool prerelease = release.TryGetProperty("prerelease", out JsonElement prereleaseElement) &&
+                    prereleaseElement.ValueKind == JsonValueKind.True;
 
-                if (!Version.TryParse(tag, out Version version))
-                {
-                    Logger.Debug?.Print(LogClass.Application, $"[OpenPak] Skipping unparsable release tag '{tag}'.");
-
-                    continue;
-                }
-
-                if (newest is not null && version < newest.Version)
+                if (prerelease || !release.TryGetProperty("tag_name", out JsonElement tagElement))
                 {
                     continue;
                 }
 
-                OpenPakRelease candidate = ReadPlatformAsset(release, version);
+                string tag = tagElement.GetString() ?? string.Empty;
+
+                if (!TryParseReleaseTag(tag, false, out OpenPakUpdateChannel channel, out Version version,
+                    out long date, out long run, out string display) ||
+                    channel != OpenPakUpdateChannel.Stable)
+                {
+                    Logger.Debug?.Print(LogClass.Application, $"[OpenPak] Skipping unparsable stable release tag '{tag}'.");
+
+                    continue;
+                }
+
+                OpenPakRelease candidate = ReadPlatformAsset(release, channel, version, date, run, tag, display);
 
                 if (newest is null || version > newest.Version)
                 {
@@ -369,11 +618,49 @@ namespace Ryujinx.Ava.Systems
             return bestWithAsset ?? newest;
         }
 
-        private static OpenPakRelease ReadPlatformAsset(JsonElement release, Version version)
+        private static OpenPakRelease ReadStableRelease(JsonElement release)
+        {
+            if (release.TryGetProperty("draft", out JsonElement draft) && draft.ValueKind == JsonValueKind.True)
+            {
+                return null;
+            }
+
+            if (release.TryGetProperty("prerelease", out JsonElement prerelease) && prerelease.ValueKind == JsonValueKind.True)
+            {
+                return null;
+            }
+
+            if (!release.TryGetProperty("tag_name", out JsonElement tagElement))
+            {
+                return null;
+            }
+
+            string tag = tagElement.GetString() ?? string.Empty;
+
+            if (!TryParseReleaseTag(tag, false, out OpenPakUpdateChannel channel, out Version version,
+                out long date, out long run, out string display) ||
+                channel != OpenPakUpdateChannel.Stable)
+            {
+                Logger.Debug?.Print(LogClass.Application, $"[OpenPak] Skipping unparsable stable release tag '{tag}'.");
+
+                return null;
+            }
+
+            return ReadPlatformAsset(release, channel, version, date, run, tag, display);
+        }
+
+        private static OpenPakRelease ReadPlatformAsset(
+            JsonElement release,
+            OpenPakUpdateChannel channel,
+            Version version,
+            long nightlyDate,
+            long nightlyRun,
+            string tag,
+            string displayVersion)
         {
             if (!release.TryGetProperty("assets", out JsonElement assets) || assets.ValueKind != JsonValueKind.Array)
             {
-                return new OpenPakRelease(version, null, null, null, null);
+                return new OpenPakRelease(channel, version, nightlyDate, nightlyRun, tag, displayVersion, null, null, null, null);
             }
 
             string platform = OperatingSystem.IsWindows() ? "windows"
@@ -437,7 +724,7 @@ namespace Ryujinx.Ava.Systems
                 }
             }
 
-            return new OpenPakRelease(version, assetName, assetUrl, digest, checksumUrl);
+            return new OpenPakRelease(channel, version, nightlyDate, nightlyRun, tag, displayVersion, assetName, assetUrl, digest, checksumUrl);
         }
 
         private static async Task DownloadAndInstallOpenPakReleaseAsync(OpenPakRelease release)

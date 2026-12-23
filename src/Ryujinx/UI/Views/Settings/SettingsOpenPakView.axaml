@@ -166,6 +166,21 @@
                                  Content="{ext:Locale Dialog_OpenPak_StartupViewGrid}"
                                  Click="StartupView_Click" />
                 </StackPanel>
+
+                <Separator Height="1" Margin="0,10,0,0" />
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="h1" Text="{ext:Locale Dialog_OpenPak_UpdateChannelTitle}" />
+                    <TextBlock
+                        Foreground="{DynamicResource SecondaryTextColor}"
+                        TextWrapping="Wrap"
+                        Text="{ext:Locale Dialog_OpenPak_UpdateChannelNote}" />
+                    <RadioButton Name="UpdateChannelStableRadio" GroupName="OpenPakUpdateChannel"
+                                 Content="{ext:Locale Dialog_OpenPak_UpdateChannelStable}"
+                                 Click="UpdateChannel_Click" />
+                    <RadioButton Name="UpdateChannelNightlyRadio" GroupName="OpenPakUpdateChannel"
+                                 Content="{ext:Locale Dialog_OpenPak_UpdateChannelNightly}"
+                                 Click="UpdateChannel_Click" />
+                </StackPanel>
             </StackPanel>
         </Border>
     </ScrollViewer>

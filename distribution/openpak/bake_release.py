@@ -5,10 +5,13 @@ import os
 import sys
 
 if len(sys.argv) < 3:
-    raise SystemExit("usage: bake_release.py <version> <git_hash>")
+    raise SystemExit("usage: bake_release.py <version> <git_hash> [release|nightly]")
 
 version = sys.argv[1]
 git_hash = sys.argv[2][:7]
+channel = sys.argv[3].strip().lower() if len(sys.argv) >= 4 else "release"
+if channel not in ("release", "nightly"):
+    raise SystemExit("channel must be release or nightly")
 client_id = os.environ.get("OPENPAK_OFFICIAL_CLIENT_ID", "").strip()
 pending = []
 
@@ -20,7 +23,7 @@ pending.append((
         private const string ConfigFileName = "%%RYUJINX_CONFIG_FILE_NAME%%";''',
     f'''        private const string BuildVersion = "{version}";
         private const string BuildGitHash = "{git_hash}";
-        private const string ReleaseChannelName = "release";
+        private const string ReleaseChannelName = "{channel}";
         private const string ConfigFileName = "Config.json";''',
 ))
 

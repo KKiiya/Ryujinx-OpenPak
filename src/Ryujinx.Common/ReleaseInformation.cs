@@ -8,6 +8,7 @@ namespace Ryujinx.Common
     {
         private const string CanaryChannel = "canary";
         private const string ReleaseChannel = "release";
+        private const string NightlyChannel = "nightly";
 
         private const string BuildVersion = "%%RYUJINX_BUILD_VERSION%%";
         private const string BuildGitHash = "%%RYUJINX_BUILD_GIT_HASH%%";
@@ -24,6 +25,8 @@ namespace Ryujinx.Common
         public static bool IsCanaryBuild => IsValid && ReleaseChannelName.Equals(CanaryChannel);
 
         public static bool IsReleaseBuild => IsValid && ReleaseChannelName.Equals(ReleaseChannel);
+
+        public static bool IsNightlyBuild => IsValid && ReleaseChannelName.Equals(NightlyChannel);
 
         public static string Version => IsValid ? BuildVersion : AssemblyVersion();
 

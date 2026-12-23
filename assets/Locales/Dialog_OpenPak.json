@@ -12374,6 +12374,106 @@
         "zh_CN": "无在线支持",
         "zh_TW": "無線上支援"
       }
+    },
+    {
+      "ID": "UpdateChannelTitle",
+      "Translations": {
+        "ar_SA": "قناة التحديث",
+        "de_DE": "Update-Kanal",
+        "el_GR": "Κανάλι ενημερώσεων",
+        "en_US": "Update channel",
+        "es_ES": "Canal de actualizaciones",
+        "fr_FR": "Canal de mise à jour",
+        "he_IL": "ערוץ עדכונים",
+        "it_IT": "Canale di aggiornamento",
+        "ja_JP": "更新チャンネル",
+        "ko_KR": "업데이트 채널",
+        "no_NO": "Oppdateringskanal",
+        "pl_PL": "Kanał aktualizacji",
+        "pt_BR": "Canal de atualização",
+        "ru_RU": "Канал обновлений",
+        "sv_SE": "Uppdateringskanal",
+        "th_TH": "ช่องทางการอัปเดต",
+        "tr_TR": "Güncelleme kanalı",
+        "uk_UA": "Канал оновлень",
+        "zh_CN": "更新通道",
+        "zh_TW": "更新通道"
+      }
+    },
+    {
+      "ID": "UpdateChannelNote",
+      "Translations": {
+        "ar_SA": "تتبع القناة المستقرة الإصدارات المستقرة، وتتبع الليلية البنيات الليلية. يسري تغيير القناة عند فحص التحديثات التالي.",
+        "de_DE": "Stabil folgt stabilen Versionen; Nightly folgt Nightly-Builds. Der Kanalwechsel gilt bei der nächsten Update-Prüfung.",
+        "el_GR": "Το Stable ακολουθεί σταθερές εκδόσεις και το Nightly ακολουθεί νυχτερινές εκδόσεις. Η αλλαγή ισχύει στον επόμενο έλεγχο ενημερώσεων.",
+        "en_US": "Stable follows stable releases; Nightly follows nightly builds. Changing the channel takes effect on the next update check.",
+        "es_ES": "Estable sigue las versiones estables; Nocturna sigue las compilaciones nocturnas. El cambio se aplica en la próxima búsqueda de actualizaciones.",
+        "fr_FR": "Stable suit les versions stables ; Nightly suit les builds nocturnes. Le changement s'applique à la prochaine recherche de mise à jour.",
+        "he_IL": "Stable עוקב אחר מהדורות יציבות ו-Nightly אחרי בניות ליליות. שינוי הערוץ יחול בבדיקת העדכונים הבאה.",
+        "it_IT": "Stabile segue le versioni stabili; Nightly segue le build notturne. Il cambio si applica al prossimo controllo aggiornamenti.",
+        "ja_JP": "安定版は安定版リリース、ナイトリーはナイトリービルドに従います。チャンネルの変更は次回の更新確認から適用されます。",
+        "ko_KR": "안정판은 안정 릴리스, 나이틀리는 나이틀리 빌드를 따릅니다. 채널 변경은 다음 업데이트 확인부터 적용됩니다.",
+        "no_NO": "Stabil følger stabile utgivelser; Nightly følger nattlige bygg. Kanalbyttet gjelder ved neste oppdateringssjekk.",
+        "pl_PL": "Stabilny śledzi stabilne wydania, a nocny kompilacje nocne. Zmiana kanału zadziała przy następnym sprawdzaniu aktualizacji.",
+        "pt_BR": "Estável segue versões estáveis; Nightly segue builds noturnas. A alteração vale na próxima verificação de atualizações.",
+        "ru_RU": "Stable следует стабильным выпускам, Nightly — ночным сборкам. Смена канала вступит в силу при следующей проверке обновлений.",
+        "sv_SE": "Stabil följer stabila utgåvor; Nightly följer nattliga byggen. Kanalbytet gäller vid nästa uppdateringskontroll.",
+        "th_TH": "Stable ตามรุ่นเสถียร และ Nightly ตามบิลด์รายคืน การเปลี่ยนช่องทางจะมีผลในการตรวจสอบอัปเดตครั้งถัดไป",
+        "tr_TR": "Kararlı, kararlı sürümleri; Nightly ise gecelik derlemeleri izler. Kanal değişikliği bir sonraki güncelleme denetiminde geçerli olur.",
+        "uk_UA": "Stable слідує стабільним випускам, Nightly — нічним збіркам. Зміна каналу набуде чинності під час наступної перевірки оновлень.",
+        "zh_CN": "稳定版跟随稳定版本，每夜版跟随每夜构建。切换通道将在下次检查更新时生效。",
+        "zh_TW": "穩定版跟隨穩定版本，每夜版跟隨每夜建置。切換通道將在下次檢查更新時生效。"
+      }
+    },
+    {
+      "ID": "UpdateChannelStable",
+      "Translations": {
+        "ar_SA": "مستقر",
+        "de_DE": "Stabil",
+        "el_GR": "Σταθερό",
+        "en_US": "Stable",
+        "es_ES": "Estable",
+        "fr_FR": "Stable",
+        "he_IL": "יציב",
+        "it_IT": "Stabile",
+        "ja_JP": "安定版",
+        "ko_KR": "안정",
+        "no_NO": "Stabil",
+        "pl_PL": "Stabilny",
+        "pt_BR": "Estável",
+        "ru_RU": "Стабильный",
+        "sv_SE": "Stabil",
+        "th_TH": "เสถียร",
+        "tr_TR": "Kararlı",
+        "uk_UA": "Стабільний",
+        "zh_CN": "稳定版",
+        "zh_TW": "穩定版"
+      }
+    },
+    {
+      "ID": "UpdateChannelNightly",
+      "Translations": {
+        "ar_SA": "ليلي",
+        "de_DE": "Nightly",
+        "el_GR": "Νυχτερινό",
+        "en_US": "Nightly",
+        "es_ES": "Nocturna",
+        "fr_FR": "Nightly",
+        "he_IL": "לילי",
+        "it_IT": "Nightly",
+        "ja_JP": "ナイトリー",
+        "ko_KR": "나이틀리",
+        "no_NO": "Nightly",
+        "pl_PL": "Nocny",
+        "pt_BR": "Nightly",
+        "ru_RU": "Ночной",
+        "sv_SE": "Nightly",
+        "th_TH": "ไนท์ลี่",
+        "tr_TR": "Nightly",
+        "uk_UA": "Нічний",
+        "zh_CN": "每夜版",
+        "zh_TW": "每夜版"
+      }
     }
   ]
 }

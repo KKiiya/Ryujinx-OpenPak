@@ -85,6 +85,7 @@ namespace Ryujinx.Ava.UI.Views.Settings
         private void Refresh()
         {
             RefreshStartupView();
+            RefreshUpdateChannel();
 
             bool linked = OpenPakAccount.IsLinked;
             NotLinkedPanel.IsVisible = !linked;
@@ -186,6 +187,23 @@ namespace Ryujinx.Ava.UI.Views.Settings
                        : Glyph.Home;
 
             ConfigurationState.Instance.UI.GameListViewMode.Value = (int)mode;
+        }
+
+        private void RefreshUpdateChannel()
+        {
+            OpenPakUpdateChannel channel = OpenPakUpdateSettings.EffectiveChannel;
+
+            UpdateChannelStableRadio.IsChecked = channel == OpenPakUpdateChannel.Stable;
+            UpdateChannelNightlyRadio.IsChecked = channel == OpenPakUpdateChannel.Nightly;
+        }
+
+        private void UpdateChannel_Click(object sender, RoutedEventArgs e)
+        {
+            OpenPakUpdateChannel channel = UpdateChannelNightlyRadio.IsChecked == true
+                ? OpenPakUpdateChannel.Nightly
+                : OpenPakUpdateChannel.Stable;
+
+            OpenPakUpdateSettings.SetChannel(channel);
         }
 
         private async Task LoadSocial()
