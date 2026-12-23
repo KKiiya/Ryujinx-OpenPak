@@ -361,46 +361,11 @@ namespace Ryujinx.Ava.UI.Views.Main
 
         internal static void SignOutActiveOpenPakAccount()
         {
-            Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager am = RyujinxApp.MainWindow?.AccountManager;
-            LibHac.HorizonClient client = RyujinxApp.MainWindow?.ViewModel?.LibHacHorizonManager?.RyujinxClient;
-            string uid = OpenPakAccount.ProfileUserId;
-            string miiB64 = OpenPakAccount.MiiData;
-
             OpenPakAccount.Clear();
 
-            // Remove the OpenPak-created profile (its data lives on the account and
-            // is re-downloaded on the next login). Never touch the default profile.
-            try
-            {
-                if (am != null && !string.IsNullOrEmpty(uid))
-                {
-                    foreach (Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile profile in am.GetAllUsers())
-                    {
-                        if (string.Equals(profile.UserId.ToString(), uid, StringComparison.OrdinalIgnoreCase) &&
-                            profile.UserId != Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager.DefaultUserId)
-                        {
-                            am.DeleteUser(profile.UserId);
-                            break;
-                        }
-                    }
-                }
-            }
-            catch
-            {
-            }
-
-            // Remove the account's Mii from the local Mii database.
-            try
-            {
-                if (client != null && !string.IsNullOrEmpty(miiB64))
-                {
-                    Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.RemoveMii(client, Convert.FromBase64String(miiB64));
-                }
-            }
-            catch
-            {
-            }
-
+            // Signing out only removes the OpenPak account link. The local profile (and its
+            // picture, Mii and saves) stays on the console as an unlinked profile, ready to be
+            // reused if its owner signs in again from that profile.
             string nextUid = OpenPakAccount.ProfileUserId;
             if (!string.IsNullOrEmpty(nextUid))
             {
@@ -448,8 +413,9 @@ namespace Ryujinx.Ava.UI.Views.Main
             byte[] miiBytes = Ryujinx.HLE.HOS.Services.Mii.OpenPakMiiSync.CreateMii();
 
             Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile bound = FindBoundProfile(am);
+            bool activeIsDefault = am.LastOpenedUser?.UserId == Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager.DefaultUserId;
             bool canReuseActiveProfile = !OpenPakWebAccount.ActiveNeedsFreshProfile &&
-                OpenPakWebAccount.StoredCount <= 1;
+                (OpenPakWebAccount.StoredCount <= 1 || !activeIsDefault);
 
             if (bound == null && reuseActiveProfile && canReuseActiveProfile && am.LastOpenedUser != null &&
                 !OpenPakAccount.BelongsToOtherAccount(am.LastOpenedUser.UserId.ToString()))
