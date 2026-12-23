@@ -396,6 +396,7 @@ namespace Ryujinx.Ava.Systems
             string assetUrl = null;
             string digest = null;
             string checksumUrl = null;
+            int bestPreference = 0;
 
             foreach (JsonElement asset in assets.EnumerateArray())
             {
@@ -411,20 +412,28 @@ namespace Ryujinx.Ava.Systems
                     continue;
                 }
 
-                if (assetName is not null || url is null || arches.Length == 0)
+                if (url is null || arches.Length == 0)
                 {
                     continue;
                 }
 
+                ArchiveKind kind = OpenPakArchiveKindFromUrl(name);
+
                 bool nameMatches = name.Contains(platform, StringComparison.OrdinalIgnoreCase) &&
                     arches.Any(arch => name.Contains(arch, StringComparison.OrdinalIgnoreCase)) &&
-                    OpenPakArchiveKindFromUrl(name) != ArchiveKind.Unknown;
+                    kind != ArchiveKind.Unknown;
 
                 if (nameMatches)
                 {
-                    assetName = name;
-                    assetUrl = url;
-                    digest = assetDigest;
+                    int preference = OperatingSystem.IsWindows() && kind == ArchiveKind.Zip ? 2 : 1;
+
+                    if (preference > bestPreference)
+                    {
+                        assetName = name;
+                        assetUrl = url;
+                        digest = assetDigest;
+                        bestPreference = preference;
+                    }
                 }
             }
 

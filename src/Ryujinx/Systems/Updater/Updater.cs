@@ -30,7 +30,8 @@ namespace Ryujinx.Ava.Systems
     {
         private static readonly string _homeDir = AppDomain.CurrentDomain.BaseDirectory;
         private static readonly string _updateDir = Path.Combine(Path.GetTempPath(), "Ryujinx", "update");
-        private static readonly string _updatePublishDir = Path.Combine(_updateDir, "publish");
+        private static readonly string _updateExtractDir = Path.Combine(_updateDir, "extracted");
+        private static readonly string _updatePublishDir = Path.Combine(_updateExtractDir, "publish");
 
         private static string _expectedUpdateSha256;
         private static bool _updateSuccessful;
@@ -190,7 +191,7 @@ namespace Ryujinx.Ava.Systems
             if (OperatingSystem.IsMacOS())
             {
                 string baseBundlePath = Path.GetFullPath(Path.Combine(executableDirectory, "..", ".."));
-                string newBundlePath = Path.Combine(_updateDir, "Ryujinx.app");
+                string newBundlePath = Path.Combine(_updateExtractDir, "Ryujinx.app");
                 string updaterScriptPath = Path.Combine(newBundlePath, "Contents", "Resources", "updater.sh");
                 string currentPid = Environment.ProcessId.ToString();
 
@@ -306,7 +307,7 @@ namespace Ryujinx.Ava.Systems
                 !actualSha256.Equals(_expectedUpdateSha256, StringComparison.OrdinalIgnoreCase))
             {
                 await localStream.DisposeAsync();
-                File.Delete(updateFile);
+                TryDeleteFile(updateFile);
                 throw new InvalidDataException("Downloaded update failed its SHA-256 checksum check.");
             }
 
@@ -351,7 +352,39 @@ namespace Ryujinx.Ava.Systems
 
         private static string GetUpdatePayloadRoot()
         {
-            return Directory.Exists(_updatePublishDir) ? _updatePublishDir : _updateDir;
+            return Directory.Exists(_updatePublishDir) ? _updatePublishDir : _updateExtractDir;
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                try
+                {
+                    if (!File.Exists(path))
+                    {
+                        return;
+                    }
+
+                    File.Delete(path);
+                    return;
+                }
+                catch (IOException) when (attempt < 7)
+                {
+                    System.Threading.Thread.Sleep(150 * (attempt + 1));
+                }
+                catch (UnauthorizedAccessException) when (attempt < 7)
+                {
+                    System.Threading.Thread.Sleep(150 * (attempt + 1));
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning?.Print(LogClass.Application, $"[OpenPak] Could not delete temporary update file: {ex.Message}");
+                    return;
+                }
+            }
+
+            Logger.Warning?.Print(LogClass.Application, $"[OpenPak] Could not delete temporary update file: {path}");
         }
 
         private static void InstallUpdate(FATaskDialog taskDialog, string updateFile)
@@ -359,26 +392,33 @@ namespace Ryujinx.Ava.Systems
             taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterExtracting];
             taskDialog.SetProgressBarState(0, FATaskDialogProgressState.Normal);
 
+            if (Directory.Exists(_updateExtractDir))
+            {
+                Directory.Delete(_updateExtractDir, true);
+            }
+
+            Directory.CreateDirectory(_updateExtractDir);
+
             switch (_archiveKind)
             {
                 case ArchiveKind.Zip:
-                    ExtractZipFile(updateFile, _updateDir);
+                    ExtractZipFile(updateFile, _updateExtractDir);
                     break;
                 case ArchiveKind.SevenZip:
-                    Extract7ZipFile(updateFile, _updateDir);
+                    Extract7ZipFile(updateFile, _updateExtractDir);
                     break;
                 case ArchiveKind.TarGz:
-                    ExtractTarGzipFile(updateFile, _updateDir);
+                    ExtractTarGzipFile(updateFile, _updateExtractDir);
                     break;
                 case ArchiveKind.TarXz when OperatingSystem.IsLinux() || OperatingSystem.IsMacOS():
-                    ExtractTarXzipFile(updateFile, _updateDir);
+                    ExtractTarXzipFile(updateFile, _updateExtractDir);
                     break;
                 default:
                     throw new NotSupportedException($"Unsupported update archive: {_archiveKind}");
             }
 
             taskDialog.SetProgressBarState(100, FATaskDialogProgressState.Normal);
-            File.Delete(updateFile);
+            TryDeleteFile(updateFile);
 
             string payloadRoot = GetUpdatePayloadRoot();
 

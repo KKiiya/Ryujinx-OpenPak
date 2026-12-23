@@ -135,7 +135,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          FILES=$(find dist -maxdepth 1 -type f | sort)
+          FILES=$(find dist -maxdepth 1 -type f ! -name '*.7z' | sort; find dist -maxdepth 1 -type f -name '*.7z' | sort)
           gh release create "${{ github.ref_name }}" $FILES \
             --title "OpenPak ${{ github.ref_name }}" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
