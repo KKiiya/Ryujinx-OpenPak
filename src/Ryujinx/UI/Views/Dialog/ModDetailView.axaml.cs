@@ -17,7 +17,7 @@ namespace Ryujinx.Ava.UI.Views.Dialog
 
         public static async Task Show(ModStoreItem item, ModStoreViewModel store)
         {
-            ContentDialog dialog = new()
+            FAContentDialog dialog = new()
             {
                 PrimaryButtonText = string.Empty,
                 SecondaryButtonText = string.Empty,

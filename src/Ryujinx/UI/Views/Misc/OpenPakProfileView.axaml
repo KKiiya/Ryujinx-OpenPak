@@ -82,13 +82,13 @@
             <StackPanel Grid.Row="0" Spacing="10">
                 <Button Name="AccountTabButton" Classes="navItem selected" Click="SelectAccountTab">
                     <Grid ColumnDefinitions="34,*" ColumnSpacing="8">
-                        <ui:SymbolIcon Symbol="Contact" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
+                        <ui:FASymbolIcon Symbol="Contact" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{ext:Locale Dialog_OpenPak_OpenPakAccountMenuHeader}" VerticalAlignment="Center" />
                     </Grid>
                 </Button>
                 <Button Name="FriendsTabButton" Classes="navItem" Click="SelectFriendsTab">
                     <Grid ColumnDefinitions="34,*" ColumnSpacing="8">
-                        <ui:SymbolIcon Symbol="People" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
+                        <ui:FASymbolIcon Symbol="People" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Spacing="2">
                             <TextBlock Text="{ext:Locale Dialog_OpenPak_FriendList}" FontWeight="SemiBold" />
                             <TextBlock Name="SidebarOnlineCountText" Text="" FontSize="11" Foreground="#33E86B" />
@@ -97,7 +97,7 @@
                 </Button>
                 <Button Name="RequestsTabButton" Classes="navItem" Click="SelectRequestsTab">
                     <Grid ColumnDefinitions="34,*,Auto" ColumnSpacing="8">
-                        <ui:SymbolIcon Symbol="Mail" FontSize="22" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
+                        <ui:FASymbolIcon Symbol="Mail" FontSize="22" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{ext:Locale Dialog_OpenPak_InvitesTitle}" VerticalAlignment="Center" />
                         <Border Name="InviteCountBadge" Grid.Column="2" Background="#FFE53935" CornerRadius="10"
                                 Padding="7,2" VerticalAlignment="Center" IsVisible="False">
@@ -108,25 +108,25 @@
                 </Button>
                 <Button Name="LobbyTabButton" Classes="navItem" Click="SelectLobbyTab">
                     <Grid ColumnDefinitions="34,*" ColumnSpacing="8">
-                        <ui:SymbolIcon Symbol="People" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
+                        <ui:FASymbolIcon Symbol="People" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{ext:Locale Dialog_OpenPak_LobbyTabCurrent}" VerticalAlignment="Center" />
                     </Grid>
                 </Button>
                 <Button Name="ActivityTabButton" Classes="navItem" Click="SelectActivityTab">
                     <Grid ColumnDefinitions="34,*" ColumnSpacing="8">
-                        <ui:SymbolIcon Symbol="Clock" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
+                        <ui:FASymbolIcon Symbol="Clock" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{ext:Locale Dialog_OpenPak_NxProfileEncontradosRecientemente}" VerticalAlignment="Center" />
                     </Grid>
                 </Button>
                 <Button Name="ReportProblemButton" Classes="navItem" Click="ReportProblem_Click">
                     <Grid ColumnDefinitions="34,*" ColumnSpacing="8">
-                        <ui:SymbolIcon Symbol="Help" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
+                        <ui:FASymbolIcon Symbol="Help" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{ext:Locale Dialog_OpenPak_ReportAProblem}" VerticalAlignment="Center" />
                     </Grid>
                 </Button>
                 <Button Name="EmulationTabButton" Classes="navItem" Click="SelectEmulationTab" IsVisible="False">
                     <Grid ColumnDefinitions="34,*" ColumnSpacing="8">
-                        <ui:SymbolIcon Symbol="Settings" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
+                        <ui:FASymbolIcon Symbol="Settings" FontSize="23" Foreground="#FFE4E8EB" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{ext:Locale Dialog_OpenPak_EmulationTitle}" VerticalAlignment="Center" />
                     </Grid>
                 </Button>
@@ -225,7 +225,7 @@
                         <StackPanel Name="AddFriendPanel" Spacing="7">
                             <TextBlock Classes="h1" Text="{ext:Locale Dialog_OpenPak_DashboardAddFriends}" />
                             <Grid ColumnDefinitions="*,Auto">
-                                <TextBox Grid.Column="0" Name="AddFriendBox" Watermark="{ext:Locale Dialog_OpenPak_NxProfileCodigoDeAmigoSw}" />
+                                <TextBox Grid.Column="0" Name="AddFriendBox" PlaceholderText="{ext:Locale Dialog_OpenPak_NxProfileCodigoDeAmigoSw}" />
                                 <Button Grid.Column="1" Name="AddFriendButton" Margin="8,0,0,0" Content="{ext:Locale Dialog_OpenPak_LobbyAddFriend}" />
                             </Grid>
                             <TextBlock Name="FriendsStatusText" TextWrapping="Wrap" FontSize="11" IsVisible="False" />
@@ -310,11 +310,11 @@
                                                 </StackPanel>
                                                 <Button Grid.Column="2" Click="AcceptRequest_Click" Tag="{Binding Pid}"
                                                         Width="38" Height="38" MinWidth="0" Padding="0" ToolTip.Tip="{ext:Locale Dialog_OpenPak_DashboardAcceptRequest}">
-                                                    <ui:SymbolIcon Symbol="Accept" FontSize="20" Foreground="#FF33D17A" />
+                                                    <ui:FASymbolIcon Symbol="Accept" FontSize="20" Foreground="#FF33D17A" />
                                                 </Button>
                                                 <Button Grid.Column="3" Click="DeclineRequest_Click" Tag="{Binding Pid}"
                                                         Width="38" Height="38" MinWidth="0" Padding="0" ToolTip.Tip="{ext:Locale Dialog_OpenPak_DashboardDeclineRequest}">
-                                                    <ui:SymbolIcon Symbol="Cancel" FontSize="20" Foreground="#FFF05252" />
+                                                    <ui:FASymbolIcon Symbol="Cancel" FontSize="20" Foreground="#FFF05252" />
                                                 </Button>
                                             </Grid>
                                         </Border>
@@ -339,11 +339,11 @@
                                                 </StackPanel>
                                                 <Button Grid.Column="2" Click="AcceptInvite_Click" Tag="{Binding Id}"
                                                         Width="38" Height="38" MinWidth="0" Padding="0" ToolTip.Tip="{ext:Locale Dialog_OpenPak_DashboardAcceptInvitation}">
-                                                    <ui:SymbolIcon Symbol="Accept" FontSize="20" Foreground="#FF33D17A" />
+                                                    <ui:FASymbolIcon Symbol="Accept" FontSize="20" Foreground="#FF33D17A" />
                                                 </Button>
                                                 <Button Grid.Column="3" Click="DeclineInvite_Click" Tag="{Binding Id}"
                                                         Width="38" Height="38" MinWidth="0" Padding="0" ToolTip.Tip="{ext:Locale Dialog_OpenPak_DashboardDeclineInvitation}">
-                                                    <ui:SymbolIcon Symbol="Cancel" FontSize="20" Foreground="#FFF05252" />
+                                                    <ui:FASymbolIcon Symbol="Cancel" FontSize="20" Foreground="#FFF05252" />
                                                 </Button>
                                             </Grid>
                                         </Border>
@@ -405,7 +405,7 @@
                             <Button Name="SelectedFriendRemoveButton" Click="RemoveFriend_Click" IsVisible="False"
                                     Width="36" Height="34" Padding="0" Background="#332B1111" BorderBrush="#66EF4444"
                                     ToolTip.Tip="{ext:Locale Dialog_OpenPak_DashboardRemoveFriend}">
-                                <ui:SymbolIcon Symbol="Delete" FontSize="19" Foreground="#FFF05252" />
+                                <ui:FASymbolIcon Symbol="Delete" FontSize="19" Foreground="#FFF05252" />
                             </Button>
                             <Button Name="SelectedFriendReportButton" Click="ReportSelectedProfile_Click"
                                     IsVisible="False" Content="{ext:Locale Dialog_OpenPak_NxProfileReportar}" />
@@ -521,11 +521,11 @@
                     <Border Grid.Row="1" Classes="consoleCard" Padding="20">
                         <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="9">
                             <TextBlock Grid.Row="0" FontSize="14" Opacity="0.9" Text="{ext:Locale Dialog_OpenPak_ReportErrorCodeLabel}" />
-                            <TextBox Grid.Row="1" Name="ProblemErrorCodeBox" MinHeight="40" Watermark="2618-0006" MaxLength="32" />
+                            <TextBox Grid.Row="1" Name="ProblemErrorCodeBox" MinHeight="40" PlaceholderText="2618-0006" MaxLength="32" />
                             <TextBlock Grid.Row="2" FontSize="14" Opacity="0.9" Text="{ext:Locale Dialog_OpenPak_ReportCommentLabel}" />
                             <TextBox Grid.Row="3" Name="ProblemCommentBox" AcceptsReturn="True" TextWrapping="Wrap"
                                      MinHeight="140" MaxLength="500" VerticalContentAlignment="Top"
-                                     Watermark="{ext:Locale Dialog_OpenPak_ReportCommentWatermark}" />
+                                     PlaceholderText="{ext:Locale Dialog_OpenPak_ReportCommentWatermark}" />
                             <CheckBox Grid.Row="4" Name="ProblemAttachLogCheck" IsChecked="True" Margin="0,4,0,0"
                                       Content="{ext:Locale Dialog_OpenPak_ReportAttachLog}" />
                             <Grid Grid.Row="5" ColumnDefinitions="*,Auto,Auto" Margin="0,4,0,0">

@@ -79,6 +79,17 @@ These changes remain in place and must not be removed with the shader fix:
 - `src/Ryujinx.Graphics.Gpu/Image/Texture.cs`: `Group.NotifyModified()` calls
   after CPU texture uploads.
 
+## Upstream 1.4.0 refresh
+
+The missing upstream Ryubing 1.4.0 changes were merged into this fork (including
+the Avalonia 12.1 UI update, per-program PTC disk cache ownership, the SDL
+controller database update, and the upstream threaded-renderer reference-queue
+and backend-thread-join fix). None of the slow-motion changes listed above were
+reverted. The only edit in a file listed as a guardrail is the upstream
+`ThreadedRenderer.cs` reference-queue thread-safety/backend-thread-join fix;
+the restored command loop and queue indexing were left in place. The guardrails
+below still apply.
+
 ## Guardrails for future graphics optimizations
 
 Do not reintroduce these without device-level validation on Splatoon 2 and

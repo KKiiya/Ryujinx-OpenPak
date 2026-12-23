@@ -98,6 +98,6 @@ This fork stands on the shoulders of the emulator it forks and the projects Ryuj
 - **[Ryujinx](https://github.com/Ryubing/Ryujinx)**, originally created by **gdkchan** and continued by
   the Ryubing community: the entire emulation core.
 - [LibHac](https://github.com/Thealexbarney/LibHac): filesystem.
-- [AmiiboAPI](https://www.amiiboapi.com): Amiibo emulation.
+- AmiiboAPI: Amiibo emulation.
 - [ldn_mitm](https://github.com/spacemeowx2/ldn_mitm): one of the available local-multiplayer modes.
 - [ShellLink](https://github.com/securifybv/ShellLink): Windows shortcut generation.

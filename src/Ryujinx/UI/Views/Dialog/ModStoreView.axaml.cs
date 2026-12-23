@@ -20,7 +20,7 @@ namespace Ryujinx.Ava.UI.Views.Dialog
 
         public static async Task Show(ulong titleId, string titleName)
         {
-            ContentDialog contentDialog = new()
+            FAContentDialog contentDialog = new()
             {
                 PrimaryButtonText = string.Empty,
                 SecondaryButtonText = string.Empty,

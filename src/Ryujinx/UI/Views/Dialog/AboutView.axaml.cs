@@ -22,7 +22,7 @@ namespace Ryujinx.Ava.UI.Views.Dialog
         {
             AboutWindowViewModel viewModel = new();
 
-            ContentDialog contentDialog = new()
+            FAContentDialog contentDialog = new()
             {
                 PrimaryButtonText = string.Empty,
                 SecondaryButtonText = string.Empty,

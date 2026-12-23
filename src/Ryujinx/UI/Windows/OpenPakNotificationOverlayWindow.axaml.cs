@@ -38,7 +38,7 @@ namespace Ryujinx.Ava.UI.Windows
             InitializeComponent();
 
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
-            SystemDecorations = SystemDecorations.None;
+            WindowDecorations = Avalonia.Controls.WindowDecorations.None;
             Background = Brushes.Transparent;
             // NOT Topmost: owned by the main window, so it sits above the game but NOT above other
             CanResize = false;

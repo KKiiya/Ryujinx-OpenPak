@@ -126,11 +126,11 @@ namespace Ryujinx.Ava.Systems
 
             string updateFile = Path.Combine(_updateDir, "update.bin");
 
-            TaskDialog taskDialog = new()
+            FATaskDialog taskDialog = new()
             {
                 Header = LocaleManager.Instance[LocaleKeys.RyujinxUpdater],
                 SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterDownloading],
-                IconSource = new SymbolIconSource { Symbol = Symbol.Download },
+                IconSource = new FASymbolIconSource { Symbol = FASymbol.Download },
                 ShowProgressBar = true,
                 XamlRoot = RyujinxApp.MainWindow,
             };
@@ -260,7 +260,7 @@ namespace Ryujinx.Ava.Systems
             Environment.Exit(0);
         }
 
-        private static async Task DownloadUpdateAsync(TaskDialog taskDialog, string downloadUrl, string updateFile)
+        private static async Task DownloadUpdateAsync(FATaskDialog taskDialog, string downloadUrl, string updateFile)
         {
             using HttpClient client = ConstructHttpClient();
             client.Timeout = TimeSpan.FromDays(1);
@@ -293,7 +293,7 @@ namespace Ryujinx.Ava.Systems
                         lastPercent = percent;
                         await Dispatcher.UIThread.InvokeAsync(() =>
                         {
-                            taskDialog.SetProgressBarState(percent, TaskDialogProgressState.Normal);
+                            taskDialog.SetProgressBarState(percent, FATaskDialogProgressState.Normal);
                             RyujinxApp.SetTaskbarProgressValue(writtenBytes, totalBytes);
                         });
                     }
@@ -345,7 +345,7 @@ namespace Ryujinx.Ava.Systems
 
         private static void Extract7ZipFile(string archivePath, string outputDirectoryPath)
         {
-            IArchive archive = ArchiveFactory.OpenArchive(archivePath);
+            using IArchive archive = ArchiveFactory.OpenArchive(archivePath);
             archive.WriteToDirectory(outputDirectoryPath);
         }
 
@@ -354,10 +354,10 @@ namespace Ryujinx.Ava.Systems
             return Directory.Exists(_updatePublishDir) ? _updatePublishDir : _updateDir;
         }
 
-        private static void InstallUpdate(TaskDialog taskDialog, string updateFile)
+        private static void InstallUpdate(FATaskDialog taskDialog, string updateFile)
         {
             taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterExtracting];
-            taskDialog.SetProgressBarState(0, TaskDialogProgressState.Normal);
+            taskDialog.SetProgressBarState(0, FATaskDialogProgressState.Normal);
 
             switch (_archiveKind)
             {
@@ -377,7 +377,7 @@ namespace Ryujinx.Ava.Systems
                     throw new NotSupportedException($"Unsupported update archive: {_archiveKind}");
             }
 
-            taskDialog.SetProgressBarState(100, TaskDialogProgressState.Normal);
+            taskDialog.SetProgressBarState(100, FATaskDialogProgressState.Normal);
             File.Delete(updateFile);
 
             string payloadRoot = GetUpdatePayloadRoot();
@@ -398,7 +398,7 @@ namespace Ryujinx.Ava.Systems
             List<(string Original, string Backup)> backups = [];
 
             taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterRenaming];
-            taskDialog.SetProgressBarState(0, TaskDialogProgressState.Normal);
+            taskDialog.SetProgressBarState(0, FATaskDialogProgressState.Normal);
 
             try
             {
@@ -428,12 +428,12 @@ namespace Ryujinx.Ava.Systems
 
                     Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        taskDialog.SetProgressBarState(GetPercentage(index, allFiles.Count), TaskDialogProgressState.Normal);
+                        taskDialog.SetProgressBarState(GetPercentage(index, allFiles.Count), FATaskDialogProgressState.Normal);
                     });
                 }
 
                 taskDialog.SubHeader = LocaleManager.Instance[LocaleKeys.UpdaterAddingFiles];
-                taskDialog.SetProgressBarState(0, TaskDialogProgressState.Normal);
+                taskDialog.SetProgressBarState(0, FATaskDialogProgressState.Normal);
 
                 MoveAllFilesOver(payloadRoot, _homeDir, taskDialog);
                 EnsureUnixExecutables();
@@ -524,7 +524,7 @@ namespace Ryujinx.Ava.Systems
                 return false;
             }
 
-            if (Program.Version.Contains("dirty") || !ReleaseInformation.IsValid)
+            if (Program.Version.Contains("dirty") || !ReleaseInformation.IsValid || RunningPlatform.IsIntelMac)
             {
                 if (showWarnings)
                 {
@@ -571,7 +571,7 @@ namespace Ryujinx.Ava.Systems
                 .Where(f => !new FileInfo(f).Attributes.HasFlag(FileAttributes.Hidden | FileAttributes.System));
         }
 
-        private static void MoveAllFilesOver(string root, string dest, TaskDialog taskDialog)
+        private static void MoveAllFilesOver(string root, string dest, FATaskDialog taskDialog)
         {
             int total = Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length;
             int moved = 0;
@@ -606,7 +606,7 @@ namespace Ryujinx.Ava.Systems
                 int current = moved;
                 Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    taskDialog.SetProgressBarState(GetPercentage(current, total), TaskDialogProgressState.Normal);
+                    taskDialog.SetProgressBarState(GetPercentage(current, total), FATaskDialogProgressState.Normal);
                 });
             }
         }

@@ -20,6 +20,7 @@ using System.Threading.Tasks;
 using AccAccountManager = Ryujinx.HLE.HOS.Services.Account.Acc.AccountManager;
 using AccUserProfile = Ryujinx.HLE.HOS.Services.Account.Acc.UserProfile;
 
+using Avalonia.Input.Platform;
 namespace Ryujinx.Ava.UI.Windows
 {
     /// <summary>

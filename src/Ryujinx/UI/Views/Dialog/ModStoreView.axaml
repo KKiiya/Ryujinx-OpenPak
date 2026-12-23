@@ -47,7 +47,7 @@
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="0 0 0 6">
             <TextBox
                 Grid.Column="0"
-                Watermark="{ext:Locale Dialog_OpenPak_ModStoreSearchPlaceholder}"
+                PlaceholderText="{ext:Locale Dialog_OpenPak_ModStoreSearchPlaceholder}"
                 Text="{Binding SearchText}"
                 KeyDown="OnSearchKeyDown" />
             <Button Grid.Column="1" Margin="6 0 0 0" Click="OnSearchClick">

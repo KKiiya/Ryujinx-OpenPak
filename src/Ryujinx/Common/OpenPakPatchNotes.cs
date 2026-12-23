@@ -87,7 +87,7 @@ namespace Ryujinx.Ava.Common
             try
             {
                 (string title, string body, string url)? release = await FetchLatestReleaseAsync();
-                ContentDialog dialog = new()
+                FAContentDialog dialog = new()
                 {
                     Title = release?.title ?? LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_PatchNoteTitle],
                     Content = release is { } latest ? BuildReleaseBody(latest.body, latest.url) : BuildBody(),

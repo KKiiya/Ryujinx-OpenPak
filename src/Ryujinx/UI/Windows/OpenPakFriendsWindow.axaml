@@ -184,7 +184,7 @@
         <StackPanel Grid.Row="3" Margin="0,10,0,0" Spacing="6">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBox Grid.Column="0" Name="AddFriendBox"
-                         Watermark="{ext:Locale Dialog_OpenPak_FriendCodeBoxWatermark}" />
+                         PlaceholderText="{ext:Locale Dialog_OpenPak_FriendCodeBoxWatermark}" />
                 <Button Grid.Column="1" Name="AddFriendButton" Margin="8,0,0,0"
                         Content="{ext:Locale Dialog_OpenPak_AddFriendButton}" />
             </Grid>

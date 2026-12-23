@@ -338,9 +338,8 @@ namespace Ryujinx.Ava.UI.ViewModels
         public bool IsAudioToolboxEnabled { get; set; }
         public bool IsCustomResolutionScaleActive => _resolutionScale == 4;
         public bool IsScalingFilterActive => _scalingFilter == (int)Ryujinx.Common.Configuration.ScalingFilter.Fsr;
-
-        public bool IsVulkanSelected =>
-            GraphicsBackendIndex == 1 || (GraphicsBackendIndex == 0 && !OperatingSystem.IsMacOS());
+        public bool IsVulkanSelected => (GraphicsBackend)GraphicsBackendIndex == GraphicsBackend.Vulkan && !OperatingSystem.IsMacOS();
+ 
         public bool UseHypervisor { get; set; }
         public bool GCLowLatency { get; set; }
         public bool DisableP2P { get; set; }

@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using FluentAvalonia.UI.Controls;
@@ -11,12 +12,15 @@ using Ryujinx.Ava.UI.Controls;
 using Ryujinx.Ava.UI.Helpers;
 using Ryujinx.Ava.UI.Models;
 using Ryujinx.Ava.UI.ViewModels.Input;
+using System.ComponentModel;
 
 namespace Ryujinx.Ava.UI.Views.Input
 {
     public partial class InputView : RyujinxControl<InputViewModel>
     {
         private bool _dialogOpen;
+        private bool _isEditingProfileName;
+        private InputViewModel _subscribedViewModel;
 
         public InputView()
         {
@@ -43,10 +47,23 @@ namespace Ryujinx.Ava.UI.Views.Input
 
         private void ReplaceViewModel(bool useGlobalConfig)
         {
-            ViewModel = new InputViewModel(this, useGlobalConfig); // Create new Input Page with the selected input config scope.
+            if (_subscribedViewModel != null)
+            {
+                _subscribedViewModel.PropertyChanged -= ViewModel_OnPropertyChanged;
+                _subscribedViewModel = null;
+            }
+
+            InputViewModel newViewModel = new InputViewModel(this, useGlobalConfig); // Create new Input Page with the selected input config scope.
+            newViewModel.PropertyChanged += ViewModel_OnPropertyChanged;
+            _subscribedViewModel = newViewModel;
+
+            ViewModel = newViewModel;
             InitializeComponent();
 
             SetupProfileBoxItemTemplate();
+
+            _isEditingProfileName = false;
+            UpdateProfileLinkIconVisibility();
 
             if (VisualRoot is not null)
             {
@@ -66,26 +83,27 @@ namespace Ryujinx.Ava.UI.Views.Input
                 var textBlock = new TextBlock
                 {
                     Text = profileName,
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Left,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     TextWrapping = TextWrapping.NoWrap,
                     MaxWidth = 170
                 };
                 Grid.SetColumn(textBlock, 0);
 
-                var linkIcon = new FluentAvalonia.UI.Controls.SymbolIcon
+                var linkIcon = new FASymbolIcon
                 {
-                    Symbol = FluentAvalonia.UI.Controls.Symbol.Link,
+                    Symbol = FASymbol.Link,
                     FontSize = 12,
                     Opacity = 0.6,
                     Margin = new Thickness(10, 0, 0, 0),
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                    VerticalAlignment = VerticalAlignment.Center
                 };
                 Grid.SetColumn(linkIcon, 1);
 
                 // Bind visibility to whether the profile is linked
                 linkIcon.Bind(
-                    FluentAvalonia.UI.Controls.SymbolIcon.IsVisibleProperty,
+                    IsVisibleProperty,
                     new Avalonia.Data.Binding(".")
                     {
                         Converter = ProfileNameLinkedConverter.Instance,
@@ -201,20 +219,20 @@ namespace Ryujinx.Ava.UI.Views.Input
                 MaxWidth = 360,
             });
 
-            ContentDialog contentDialog = new ContentDialog
+            FAContentDialog contentDialog = new FAContentDialog
             {
                 Title = LocaleManager.Instance[LocaleKeys.RyujinxConfirm],
                 PrimaryButtonText = LocaleManager.Instance[LocaleKeys.InputDialogYes],
                 CloseButtonText = LocaleManager.Instance[LocaleKeys.InputDialogNo],
-                DefaultButton = ContentDialogButton.Primary,
+                DefaultButton = FAContentDialogButton.Primary,
                 Content = content,
             }.ApplyStyles();
 
-            ContentDialogResult result = owner is not null
+            FAContentDialogResult result = owner is not null
                 ? await contentDialog.ShowAsync(owner)
                 : await ContentDialogHelper.ShowAsync(contentDialog);
 
-            if (result == ContentDialogResult.Primary)
+            if (result == FAContentDialogResult.Primary)
             {
                 ViewModel.ResetCurrentDeviceToDefaults();
             }
@@ -231,8 +249,44 @@ namespace Ryujinx.Ava.UI.Views.Input
             ViewModel?.LoadProfile();
         }
 
+        private void ViewModel_OnPropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(InputViewModel.IsProfileLinked))
+            {
+                UpdateProfileLinkIconVisibility();
+            }
+        }
+
+        private void ProfileBox_OnGotFocus(object sender, RoutedEventArgs e)
+        {
+            _isEditingProfileName = true;
+            UpdateProfileLinkIconVisibility();
+        }
+
+        private void ProfileBox_OnLostFocus(object sender, RoutedEventArgs e)
+        {
+            _isEditingProfileName = false;
+            UpdateProfileLinkIconVisibility();
+        }
+
+        private void UpdateProfileLinkIconVisibility()
+        {
+            if (ProfileLinkIcon == null)
+            {
+                return;
+            }
+
+            ProfileLinkIcon.IsVisible = !_isEditingProfileName && (ViewModel?.IsProfileLinked ?? false);
+        }
+
         public void Dispose()
         {
+            if (_subscribedViewModel != null)
+            {
+                _subscribedViewModel.PropertyChanged -= ViewModel_OnPropertyChanged;
+                _subscribedViewModel = null;
+            }
+
             ViewModel.Dispose();
         }
     }

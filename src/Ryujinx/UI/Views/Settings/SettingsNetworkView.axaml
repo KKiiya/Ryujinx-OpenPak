@@ -57,7 +57,7 @@
                         Width="250"
                         MaxLength="16"
                         ToolTip.Tip="{ext:Locale LdnPassphraseInputTooltip}"
-                        Watermark="{ext:Locale LdnPassphraseInputPublic}" />
+                        PlaceholderText="{ext:Locale LdnPassphraseInputPublic}" />
                     <Button
                         Name="GenLdnPassButton"
                         Grid.Column="1"
@@ -90,7 +90,7 @@
                         Text="{Binding LanPlayServer}"
                         Width="250"
                         ToolTip.Tip="{ext:Locale MultiplayerLanPlayServerTooltip}"
-                        Watermark="{ext:Locale MultiplayerLanPlayServerWatermark}" />
+                        PlaceholderText="{ext:Locale MultiplayerLanPlayServerWatermark}" />
                     <Button
                         Name="TestLanPlayButton"
                         MinWidth="90"
@@ -121,7 +121,7 @@
                         Text="{Binding LanPlayVirtualIp}"
                         Width="250"
                         ToolTip.Tip="{ext:Locale MultiplayerLanPlayVirtualIpTooltip}"
-                        Watermark="{ext:Locale MultiplayerLanPlayVirtualIpWatermark}" />
+                        PlaceholderText="{ext:Locale MultiplayerLanPlayVirtualIpWatermark}" />
                 </StackPanel>
                 <TextBlock  Margin="10,0,0,0"
                     VerticalAlignment="Center"
@@ -161,12 +161,12 @@
                     <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center"
                                Text="{ext:Locale Dialog_OpenPak_OverrideServerIp}" />
                     <TextBox Grid.Row="0" Grid.Column="1" Name="ServerIpBox" MaxLength="45"
-                             Watermark="{ext:Locale Dialog_OpenPak_OverrideServerIpHint}" />
+                             PlaceholderText="{ext:Locale Dialog_OpenPak_OverrideServerIpHint}" />
 
                     <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" VerticalAlignment="Center"
                                Text="{ext:Locale Dialog_OpenPak_OverrideNatIp}" />
                     <TextBox Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" Name="NatIpBox" MaxLength="45"
-                             Watermark="{ext:Locale Dialog_OpenPak_OverrideNatIpHint}" />
+                             PlaceholderText="{ext:Locale Dialog_OpenPak_OverrideNatIpHint}" />
                 </Grid>
 
                 <TextBlock Margin="10,0,0,0" Opacity="0.7" TextWrapping="Wrap" FontSize="11"

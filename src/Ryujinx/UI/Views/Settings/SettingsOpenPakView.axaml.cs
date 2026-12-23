@@ -509,7 +509,7 @@ namespace Ryujinx.Ava.UI.Views.Settings
 
             SKColor background = SKColors.White;
             byte[] chosenPng = null;
-            ContentDialog dialog = null;
+            FAContentDialog dialog = null;
 
             // Full background-colour picker (the exact control from Ryujinx's profile image
             // editor): a colour button that opens the full picker (ANY colour), instead of a
@@ -556,7 +556,7 @@ namespace Ryujinx.Ava.UI.Views.Settings
                 },
             };
 
-            dialog = new ContentDialog
+            dialog = new FAContentDialog
             {
                 Title = LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_ChoosePictureDialogTitle],
                 Content = content,

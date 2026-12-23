@@ -19,14 +19,14 @@
 
         <StackPanel Grid.Row="2" Spacing="4" Margin="0,0,0,10">
             <TextBlock FontSize="12" Opacity="0.85" Text="{ext:Locale Dialog_OpenPak_ReportErrorCodeLabel}" />
-            <TextBox Name="ErrorCodeBox" Watermark="2618-0006" MaxLength="32" />
+            <TextBox Name="ErrorCodeBox" PlaceholderText="2618-0006" MaxLength="32" />
         </StackPanel>
 
         <TextBlock Grid.Row="3" FontSize="12" Opacity="0.85" Margin="0,0,0,4"
                    Text="{ext:Locale Dialog_OpenPak_ReportCommentLabel}" />
         <TextBox Grid.Row="4" Name="CommentBox" AcceptsReturn="True" TextWrapping="Wrap"
                  MaxLength="500" VerticalContentAlignment="Top"
-                 Watermark="{ext:Locale Dialog_OpenPak_ReportCommentWatermark}" />
+                 PlaceholderText="{ext:Locale Dialog_OpenPak_ReportCommentWatermark}" />
 
         <CheckBox Grid.Row="5" Name="AttachLogCheck" IsChecked="True" Margin="0,10,0,0"
                   Content="{ext:Locale Dialog_OpenPak_ReportAttachLog}" />
