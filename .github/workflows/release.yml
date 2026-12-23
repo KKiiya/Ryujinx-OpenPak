@@ -118,6 +118,13 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Sort 7z assets after zip for older updaters
+        run: |
+          shopt -s nullglob
+          for f in dist/OpenPak-Ryujinx-Windows-*.7z; do
+            mv "$f" "${f%.7z}_7z.7z"
+          done
+
       - name: Write checksums
         working-directory: dist
         run: |
