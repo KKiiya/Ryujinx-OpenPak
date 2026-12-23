@@ -38,6 +38,7 @@ ln -s ./usr/lib/Ryujinx.sh AppDir/AppRun
 
 # Ensure necessary bins are set as executable
 chmod +x AppDir/AppRun AppDir/usr/bin/Ryujinx* AppDir/usr/lib/Ryujinx AppDir/usr/lib/Ryujinx.sh
+chmod -R a+rX AppDir
 
 mkdir -p "$OUTDIR"
 
