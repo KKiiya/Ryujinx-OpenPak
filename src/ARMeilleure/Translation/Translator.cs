@@ -256,76 +256,81 @@ namespace ARMeilleure.Translation
 
         internal TranslatedFunction Translate(ulong address, ExecutionMode mode, bool highCq, bool singleStep = false, bool pptcTranslation = false)
         {
-            System.Threading.Interlocked.Increment(ref JitActivityCounter);
+            Interlocked.Increment(ref JitActivityCounter);
 
-            ArmEmitterContext context = new(
-                Memory,
-                CountTable,
-                FunctionTable,
-                Stubs,
-                address,
-                highCq,
-                _ptc.State != PtcState.Disabled,
-                mode: Aarch32Mode.User,
-                isSingleStep: singleStep);
-
-            Logger.StartPass(PassName.Decoding);
-
-            Block[] blocks = Decoder.Decode(Memory, address, mode, highCq, singleStep ? DecoderMode.SingleInstruction : DecoderMode.MultipleBlocks);
-
-            Logger.EndPass(PassName.Decoding);
-
-            Logger.StartPass(PassName.Translation);
-
-            InstEmitFlowHelper.EmitCallDepthCheckAndIncrement(context, Const(address));
-            EmitSynchronization(context);
-
-            if (blocks[0].Address != address)
+            try
             {
-                context.Branch(context.GetLabel(address));
+                ArmEmitterContext context = new(
+                    Memory,
+                    CountTable,
+                    FunctionTable,
+                    Stubs,
+                    address,
+                    highCq,
+                    _ptc.State != PtcState.Disabled,
+                    mode: Aarch32Mode.User,
+                    isSingleStep: singleStep);
+
+                Logger.StartPass(PassName.Decoding);
+
+                Block[] blocks = Decoder.Decode(Memory, address, mode, highCq, singleStep ? DecoderMode.SingleInstruction : DecoderMode.MultipleBlocks);
+
+                Logger.EndPass(PassName.Decoding);
+
+                Logger.StartPass(PassName.Translation);
+
+                InstEmitFlowHelper.EmitCallDepthCheckAndIncrement(context, Const(address));
+                EmitSynchronization(context);
+
+                if (blocks[0].Address != address)
+                {
+                    context.Branch(context.GetLabel(address));
+                }
+
+                ControlFlowGraph cfg = EmitAndGetCFG(context, blocks, out Range funcRange, out Counter<uint> counter, pptcTranslation);
+
+                if (cfg == null)
+                {
+                    return null;
+                }
+
+                ulong funcSize = funcRange.End - funcRange.Start;
+
+                Logger.EndPass(PassName.Translation, cfg);
+
+                Logger.StartPass(PassName.RegisterUsage);
+
+                RegisterUsage.RunPass(cfg, mode);
+
+                Logger.EndPass(PassName.RegisterUsage);
+
+                OperandType retType = OperandType.I64;
+                OperandType[] argTypes = [OperandType.I64];
+
+                CompilerOptions options = highCq ? CompilerOptions.HighCq : CompilerOptions.None;
+
+                if (context.HasPtc && !singleStep)
+                {
+                    options |= CompilerOptions.Relocatable;
+                }
+
+                CompiledFunction compiledFunc = Compiler.Compile(cfg, argTypes, retType, options, RuntimeInformation.ProcessArchitecture);
+
+                if (context.HasPtc && !singleStep)
+                {
+                    Hash128 hash = Ptc.ComputeHash(Memory, address, funcSize);
+
+                    _ptc.WriteCompiledFunction(address, funcSize, hash, highCq, compiledFunc);
+                }
+
+                GuestFunction func = compiledFunc.MapWithPointer<GuestFunction>(JitCache, out nint funcPointer);
+
+                return new TranslatedFunction(func, funcPointer, counter, funcSize, highCq);
             }
-
-            ControlFlowGraph cfg = EmitAndGetCFG(context, blocks, out Range funcRange, out Counter<uint> counter, pptcTranslation);
-
-            if (cfg == null)
+            finally
             {
-                return null;
+                Allocators.ResetAll();
             }
-
-            ulong funcSize = funcRange.End - funcRange.Start;
-
-            Logger.EndPass(PassName.Translation, cfg);
-
-            Logger.StartPass(PassName.RegisterUsage);
-
-            RegisterUsage.RunPass(cfg, mode);
-
-            Logger.EndPass(PassName.RegisterUsage);
-
-            OperandType retType = OperandType.I64;
-            OperandType[] argTypes = [OperandType.I64];
-
-            CompilerOptions options = highCq ? CompilerOptions.HighCq : CompilerOptions.None;
-
-            if (context.HasPtc && !singleStep)
-            {
-                options |= CompilerOptions.Relocatable;
-            }
-
-            CompiledFunction compiledFunc = Compiler.Compile(cfg, argTypes, retType, options, RuntimeInformation.ProcessArchitecture);
-
-            if (context.HasPtc && !singleStep)
-            {
-                Hash128 hash = Ptc.ComputeHash(Memory, address, funcSize);
-
-                _ptc.WriteCompiledFunction(address, funcSize, hash, highCq, compiledFunc);
-            }
-
-            GuestFunction func = compiledFunc.MapWithPointer<GuestFunction>(JitCache, out nint funcPointer);
-
-            Allocators.ResetAll();
-
-            return new TranslatedFunction(func, funcPointer, counter, funcSize, highCq);
         }
 
         private void BackgroundTranslate()
