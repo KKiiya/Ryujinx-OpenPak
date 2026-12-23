@@ -6,24 +6,21 @@ using Ryujinx.HLE.FileSystem;
 using Ryujinx.HLE.HOS;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Ryujinx.Ava.Common
 {
     /// <summary>
-    /// [OpenPak] Downloads NPLN online patches from the signed OpenPak service catalog before a game is
-    /// loaded, like Citron does: the title index once per session, then the patch of the exact main
-    /// build being launched. Documents are verified by NplnPatchCatalog (HLE) and kept on disk as
-    /// signed envelopes; without network, the last verified copy keeps working.
+    /// [OpenPak] Reads the public OpenPak title catalogue once per session to identify supported
+    /// NPLN titles. Cached signed patches stay available to NplnPatchCatalog in HLE; the retired
+    /// service-catalog NPLN endpoints are not queried.
     /// </summary>
     public static class NplnPatchCatalogClient
     {
-        private static readonly TimeSpan _refreshInterval = TimeSpan.FromMinutes(15);
         private static readonly HttpClient _http = CreateClient();
         private static readonly object _lock = new();
         private static readonly Dictionary<ulong, bool> _titles = new();
@@ -59,68 +56,12 @@ namespace Ryujinx.Ava.Common
         }
 
         /// <summary>
-        /// Makes sure the verified patch for this game's main build is known before it is loaded.
-        /// Never throws: on any failure the game starts with whatever verified patch is cached.
+        /// Keeps the game launch path unobstructed; cached verified patches apply from HLE.
         /// </summary>
-        public static async Task PrepareForGameAsync(ApplicationData application, VirtualFileSystem virtualFileSystem)
+        public static Task PrepareForGameAsync(ApplicationData application, VirtualFileSystem virtualFileSystem)
         {
-            try
-            {
-                Start();
-                TimeSpan wait = _indexDeadline - DateTime.UtcNow;
-                if (wait > TimeSpan.Zero)
-                {
-                    await Task.WhenAny(_indexCheck, Task.Delay(wait));
-                }
-
-                ulong titleId = application.Id;
-                if (!IsCompatibleTitle(titleId))
-                {
-                    return;
-                }
-
-                string buildId = await Task.Run(() => ApplicationData.GetMainModuleId(virtualFileSystem,
-                    ConfigurationState.Instance.System.IntegrityCheckLevel, application.Path));
-                if (buildId.Length != 64)
-                {
-                    Logger.Warning?.Print(LogClass.Application, "[OpenPak] Cannot check NPLN patch: main build ID unavailable");
-
-                    return;
-                }
-
-                NplnPatch cached = NplnPatchCatalog.Cached(titleId, buildId, out ulong revision, out string tag);
-                if (cached is { Final: true })
-                {
-                    Logger.Info?.Print(LogClass.Application, $"[OpenPak] NPLN patch {cached.Id} is final; using verified local copy");
-
-                    return;
-                }
-
-                string target = $"{titleId:x16}-{buildId}";
-                if (!RefreshDue(target))
-                {
-                    return;
-                }
-
-                await DownloadPatchAsync(titleId, buildId, target, revision, tag);
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] NPLN patch check failed; retaining verified patches: {ex.Message}");
-            }
-        }
-
-        private static bool IsCompatibleTitle(ulong titleId)
-        {
-            lock (_lock)
-            {
-                if (_titles.TryGetValue(titleId, out bool enabled) && enabled)
-                {
-                    return true;
-                }
-            }
-
-            return NplnPatchCatalog.HasTitle(titleId);
+            Start();
+            return Task.CompletedTask;
         }
 
         private static async Task RefreshTitleIndexAsync()
@@ -129,37 +70,117 @@ namespace Ryujinx.Ava.Common
             {
                 LoadTitleIndexCache();
 
-                using HttpRequestMessage request = new(HttpMethod.Get, OpenPakServiceCatalog.Canonical + "/npln-title-index");
+                using HttpRequestMessage request = new(HttpMethod.Get, OpenPakServiceCatalog.TitlesUrl);
                 request.Headers.TryAddWithoutValidation("Cache-Control", "no-cache");
-                if (_indexTag.Length > 0)
-                {
-                    request.Headers.TryAddWithoutValidation("If-None-Match", _indexTag);
-                }
 
                 using HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-                if (response.StatusCode == HttpStatusCode.NotModified && _indexTag.Length > 0 && response.Headers.ETag?.ToString() == _indexTag)
-                {
-                    Logger.Info?.Print(LogClass.Application, "[OpenPak] NPLN title index unchanged; using verified local index");
-
-                    return;
-                }
-
                 response.EnsureSuccessStatusCode();
                 string body = await SignedServiceCache.ReadBoundedAsync(response);
-                NplnTitleIndex index = NplnPatchCatalog.VerifyTitleIndex(body, DateTimeOffset.UtcNow);
-                if (response.Headers.ETag?.ToString() != index.ETag)
+                Dictionary<ulong, bool> titles = ParseCatalogueTitles(body);
+                if (titles == null)
                 {
-                    throw new FormatException("Title index response tag mismatch.");
+                    throw new FormatException("Invalid OpenPak title catalogue.");
                 }
 
-                RememberTitleIndex(index);
-                SaveVerified(Path.Combine(CacheDirectory, "title-index", $"revision-{index.Revision}.json"), body);
-                Logger.Info?.Print(LogClass.Application, $"[OpenPak] NPLN title index verified, revision {index.Revision}, {index.Titles.Count} titles");
+                lock (_lock)
+                {
+                    _titles.Clear();
+                    foreach ((ulong title, bool enabled) in titles)
+                    {
+                        _titles[title] = enabled;
+                    }
+                }
+
+                int enabledCount = titles.Count(entry => entry.Value);
+                Logger.Info?.Print(LogClass.Application, $"[OpenPak] NPLN title support loaded from the catalogue: {enabledCount} title(s)");
             }
             catch (Exception ex)
             {
-                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] NPLN title index check failed; retaining verified index: {ex.Message}");
+                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] NPLN title catalogue check failed; retaining cached titles: {ex.Message}");
             }
+        }
+
+        private static Dictionary<ulong, bool> ParseCatalogueTitles(string json)
+        {
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(json);
+                JsonElement root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object ||
+                    !root.TryGetProperty("titles", out JsonElement entries) ||
+                    entries.ValueKind != JsonValueKind.Array)
+                {
+                    return null;
+                }
+
+                Dictionary<ulong, bool> titles = new();
+                foreach (JsonElement entry in entries.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    if (entry.TryGetProperty("console", out JsonElement console) &&
+                        console.ValueKind == JsonValueKind.String &&
+                        !string.Equals(console.GetString(), "Switch", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (!entry.TryGetProperty("backend", out JsonElement backend) ||
+                        backend.ValueKind != JsonValueKind.String ||
+                        (backend.GetString() ?? string.Empty).IndexOf("NPLN", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+
+                    bool enabled = false;
+                    if (entry.TryGetProperty("status", out JsonElement status) && status.ValueKind == JsonValueKind.String)
+                    {
+                        string value = (status.GetString() ?? string.Empty).Trim().ToLowerInvariant();
+                        enabled = value is "live" or "beta" or "alpha";
+                    }
+
+                    AddCatalogueTitles(titles, entry, enabled);
+                }
+
+                return titles;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void AddCatalogueTitles(Dictionary<ulong, bool> titles, JsonElement entry, bool enabled)
+        {
+            if (entry.TryGetProperty("title_id", out JsonElement single) && single.ValueKind == JsonValueKind.String)
+            {
+                AddCatalogueTitle(titles, single.GetString(), enabled);
+            }
+
+            if (entry.TryGetProperty("title_ids", out JsonElement ids) && ids.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement id in ids.EnumerateArray())
+                {
+                    if (id.ValueKind == JsonValueKind.String)
+                    {
+                        AddCatalogueTitle(titles, id.GetString(), enabled);
+                    }
+                }
+            }
+        }
+
+        private static void AddCatalogueTitle(Dictionary<ulong, bool> titles, string raw, bool enabled)
+        {
+            string text = (raw ?? string.Empty).Trim();
+            if (text.Length != 16 || !ulong.TryParse(text, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out ulong id))
+            {
+                return;
+            }
+
+            titles[id & ~0x1FFFUL] = enabled;
         }
 
         // Replays signed index history in revision order, so a partial list never forgets known titles.
@@ -212,85 +233,5 @@ namespace Ryujinx.Ava.Common
             }
         }
 
-        // At most one check per build every 15 minutes, remembered across restarts.
-        private static bool RefreshDue(string target)
-        {
-            string path = Path.Combine(CacheDirectory, "checks", target + ".txt");
-            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            try
-            {
-                if (File.Exists(path) && long.TryParse(File.ReadAllText(path).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long checkedAt) &&
-                    checkedAt > 0 && checkedAt <= now && now - checkedAt < (long)_refreshInterval.TotalSeconds)
-                {
-                    return false;
-                }
-
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllText(path, now.ToString(CultureInfo.InvariantCulture));
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] NPLN catalog check time not saved: {ex.Message}");
-            }
-
-            return true;
-        }
-
-        private static async Task DownloadPatchAsync(ulong titleId, string buildId, string target, ulong cachedRevision, string cachedTag)
-        {
-            using HttpRequestMessage request = new(HttpMethod.Get, $"{OpenPakServiceCatalog.Canonical}/npln-patches/{titleId:x16}/{buildId}");
-            if (!string.IsNullOrEmpty(cachedTag))
-            {
-                request.Headers.TryAddWithoutValidation("If-None-Match", cachedTag);
-            }
-
-            using HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-            if (response.StatusCode == HttpStatusCode.NotModified && !string.IsNullOrEmpty(cachedTag) && response.Headers.ETag?.ToString() == cachedTag)
-            {
-                Logger.Info?.Print(LogClass.Application, $"[OpenPak] NPLN patch unchanged; using verified local copy ({target})");
-
-                return;
-            }
-
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                Logger.Info?.Print(LogClass.Application, $"[OpenPak] No NPLN patch in the catalog for build {buildId}");
-
-                return;
-            }
-
-            response.EnsureSuccessStatusCode();
-            string body = await SignedServiceCache.ReadBoundedAsync(response);
-            NplnPatchManifest manifest = NplnPatchCatalog.VerifyManifest(body, DateTimeOffset.UtcNow);
-            if (manifest.Patches.Length != 1 || manifest.Patches[0].TitleId != titleId || manifest.Patches[0].BuildId != buildId ||
-                manifest.Patches[0].Module != "main" || string.IsNullOrEmpty(manifest.ETag) || response.Headers.ETag?.ToString() != manifest.ETag)
-            {
-                throw new FormatException("Patch response does not match the requested build.");
-            }
-
-            if (manifest.Revision < cachedRevision)
-            {
-                throw new FormatException("Patch catalog revision rollback rejected.");
-            }
-
-            SaveVerified(Path.Combine(CacheDirectory, "verified", $"{target}-revision-{manifest.Revision}.json"), body);
-            NplnPatchCatalog.Remember(manifest);
-            Logger.Info?.Print(LogClass.Application, $"[OpenPak] NPLN patch {manifest.Patches[0].Id} v{manifest.Patches[0].Version} downloaded and verified for build {buildId}");
-        }
-
-        private static void SaveVerified(string path, string envelope)
-        {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                string temporary = path + ".tmp";
-                File.WriteAllText(temporary, envelope);
-                File.Move(temporary, path, true);
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning?.Print(LogClass.Application, $"[OpenPak] NPLN patch cache write failed: {ex.Message}");
-            }
-        }
     }
 }

@@ -15,8 +15,6 @@ namespace Ryujinx.Ava.Common
 {
     public static class OpenPakServiceCatalog
     {
-        // Kept for the signed NPLN patch client that still uses the old service-catalog prefix.
-        public const string Canonical = "https://openpak.org/service-catalog/v1";
         public const string DefaultTitlesUrl = "https://openpak.org/api/v1/titles";
         private const int MaxBytes = 2 * 1024 * 1024;
         private const string CacheFileName = "titles.cache.json";
