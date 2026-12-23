@@ -589,12 +589,16 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
 
                 if (oldScale != _channel.TextureManager.RenderTargetScale)
                 {
-                    _context.SupportBufferUpdater.SetRenderTargetScale(_channel.TextureManager.RenderTargetScale);
-
                     UpdateViewportTransform();
                     UpdateScissorState();
                 }
             }
+
+            // [OpenPak, HOME Menu work] The support buffer is shared by every channel: give it this
+            // channel's render target scale again. A game started from the HOME Menu draws at 1x
+            // while the menu drew at 1.5x, and the game's own scale never changed from its default,
+            // so the stale 1.5x stayed in the buffer and shader fragment coordinates were wrong.
+            _context.SupportBufferUpdater.SetRenderTargetScale(_channel.TextureManager.RenderTargetScale);
 
             _channel.TextureManager.SetClipRegion(clipRegionWidth, clipRegionHeight);
 

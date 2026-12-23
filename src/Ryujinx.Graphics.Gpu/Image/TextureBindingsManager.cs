@@ -854,6 +854,10 @@ namespace Ryujinx.Graphics.Gpu.Image
         {
             Array.Clear(_textureState);
             Array.Clear(_imageState);
+
+            // [OpenPak, HOME Menu work] The support buffer is shared between channels: send the
+            // fragment render scale count again after a channel switch.
+            _lastFragmentTotal = -1;
         }
     }
 }

@@ -94,8 +94,13 @@ namespace Ryujinx.Graphics.Gpu.Memory
         /// <param name="scale">Scale value</param>
         public void SetRenderTargetScale(float scale)
         {
-            _data.RenderScale[0].X = scale;
-            DirtyRenderScale(0, 1); // Just the first element.
+            // [OpenPak, HOME Menu work] The support buffer is shared between channels: only mark
+            // the first scale dirty when this channel actually has a different one.
+            if (_data.RenderScale[0].X != scale)
+            {
+                _data.RenderScale[0].X = scale;
+                DirtyRenderScale(0, 1); // Just the first element.
+            }
         }
 
         /// <summary>
