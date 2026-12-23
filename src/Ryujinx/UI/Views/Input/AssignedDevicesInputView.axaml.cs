@@ -45,11 +45,7 @@ namespace Ryujinx.Ava.UI.Views.Input
 
             FAContentDialogResult result = await contentDialog.ShowAsync();
 
-            if (result == FAContentDialogResult.Primary)
-            {
-                viewModel.Save();
-            }
-            else
+            if (result != FAContentDialogResult.Primary)
             {
                 // Discard changes by reverting to original state
                 foreach (var original in originalAssignments)
@@ -67,8 +63,8 @@ namespace Ryujinx.Ava.UI.Views.Input
                 {
                     viewModel.AllowDuplicateDeviceAssignment = originalAllowDuplicate;
                 }
-                viewModel.RefreshModifiedState();
             }
+            viewModel.RefreshModifiedState();
         }
 
         private void AssignedDeviceCheckBox_OnCheckedChanged(object sender, RoutedEventArgs e)

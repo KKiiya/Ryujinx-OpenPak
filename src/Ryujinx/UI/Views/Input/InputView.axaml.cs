@@ -1,10 +1,13 @@
-using Avalonia.Controls;
-using Avalonia.Controls.Templates;
-using Avalonia.Interactivity;
 using Avalonia;
-using Avalonia.Input;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using FluentAvalonia.UI.Controls;
 using Ryujinx.Ava.Common.Locale;
 using Ryujinx.Ava.Systems.Configuration;
@@ -12,6 +15,7 @@ using Ryujinx.Ava.UI.Controls;
 using Ryujinx.Ava.UI.Helpers;
 using Ryujinx.Ava.UI.Models;
 using Ryujinx.Ava.UI.ViewModels.Input;
+using System;
 using System.ComponentModel;
 
 namespace Ryujinx.Ava.UI.Views.Input
@@ -21,6 +25,7 @@ namespace Ryujinx.Ava.UI.Views.Input
         private bool _dialogOpen;
         private bool _isEditingProfileName;
         private InputViewModel _subscribedViewModel;
+        private TextBox _profileNameEditor;
 
         public InputView()
         {
@@ -101,13 +106,12 @@ namespace Ryujinx.Ava.UI.Views.Input
                 };
                 Grid.SetColumn(linkIcon, 1);
 
-                // Bind visibility to whether the profile is linked
                 linkIcon.Bind(
                     IsVisibleProperty,
-                    new Avalonia.Data.Binding(".")
+                    new Binding(nameof(InputViewModel.BoundProfileNameForCurrentDevice))
                     {
-                        Converter = ProfileNameLinkedConverter.Instance,
-                        ConverterParameter = ViewModel
+                        Source = ViewModel,
+                        Converter = new FuncValueConverter<string, bool>(boundProfile => boundProfile == profileName),
                     });
 
                 grid.Children.Add(textBlock);
@@ -117,14 +121,6 @@ namespace Ryujinx.Ava.UI.Views.Input
             });
 
             ProfileBox.ItemTemplate = dataTemplate;
-        }
-
-        public void RefreshProfileBoxItemTemplate()
-        {
-            // Force the ComboBox to re-render its items
-            var itemsSource = ProfileBox.ItemsSource;
-            ProfileBox.ItemsSource = null;
-            ProfileBox.ItemsSource = itemsSource;
         }
 
         private async void PlayerIndexBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -167,20 +163,75 @@ namespace Ryujinx.Ava.UI.Views.Input
                     return;
                 }
 
-                ViewModel.IsModified = false;
+                ViewModel.RevertChanges();
                 ViewModel.PlayerId = ViewModel.PlayerIdChoose;
 
             }
         }
 
-        private void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ProfileBox_OnTemplateApplied(object sender, TemplateAppliedEventArgs e)
         {
-            if (sender is FAComboBox faComboBox)
+            _profileNameEditor = e.NameScope.Get<TextBox>("EditableText");
+            Border popup = e.NameScope.Get<Border>("PopupBorder");
+            Control items = popup.Child;
+            popup.Child = null;
+            Grid content = new() { RowDefinitions = new RowDefinitions("*,Auto") };
+            content.Children.Add(items);
+            Button add = new()
             {
-                faComboBox.IsDropDownOpen = false;
-            }
+                Content = "+",
+                FontSize = 18,
+                Margin = new Thickness(4),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+            };
+            ToolTip.SetTip(add, LocaleManager.Instance[LocaleKeys.ControllerSettingsAddProfileToolTip]);
+            add.Click += CreateProfile_OnClick;
+            Grid.SetRow(add, 1);
+            content.Children.Add(add);
+            popup.Child = content;
+        }
 
-            ViewModel.RefreshModifiedState();
+        private void ProfileBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (e.AddedItems.Count > 0 && e.AddedItems[0] is string profileName && profileName != ViewModel.SelectedProfile)
+            {
+                ProfileBox.IsDropDownOpen = false;
+                ViewModel.LoadProfile(profileName);
+            }
+        }
+
+        private void ProfileBox_OnTextSubmitted(FAComboBox sender, FAComboBoxTextSubmittedEventArgs e)
+        {
+            // Only the profile Save button commits a typed name.
+            e.Handled = true;
+        }
+
+        private void ProfileBox_OnDropDownClosed(object sender, EventArgs e)
+        {
+            // FAComboBox restores focus to its editor on close; normal selection should leave it unfocused.
+            Dispatcher.UIThread.Post(() =>
+            {
+                Focus();
+                _profileNameEditor.SelectionStart = _profileNameEditor.SelectionEnd;
+            }, DispatcherPriority.Background);
+        }
+
+        private void CreateProfile_OnClick(object sender, RoutedEventArgs e)
+        {
+            ProfileBox.IsDropDownOpen = false;
+            InputViewModel model = ViewModel;
+            model.CreateProfile();
+            string name = model.ProfileName;
+            // Run after the normal dropdown-close focus restoration.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ViewModel == model && model.ProfileName == name)
+                {
+                    _profileNameEditor.Focus();
+                    _profileNameEditor.SelectAll();
+                }
+            }, DispatcherPriority.Background);
         }
 
         private async void AssignedDevicesButton_OnClick(object sender, RoutedEventArgs e)
@@ -241,12 +292,6 @@ namespace Ryujinx.Ava.UI.Views.Input
         private void LinkProfileButton_OnClick(object sender, RoutedEventArgs e)
         {
             ViewModel?.LinkCurrentProfileToCurrentDevice();
-            RefreshProfileBoxItemTemplate();
-        }
-
-        private void LoadProfileButton_OnClick(object sender, RoutedEventArgs e)
-        {
-            ViewModel?.LoadProfile();
         }
 
         private void ViewModel_OnPropertyChanged(object sender, PropertyChangedEventArgs e)

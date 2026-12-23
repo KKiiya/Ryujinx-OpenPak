@@ -9151,6 +9151,31 @@
       }
     },
     {
+      "ID": "ControllerSettingsNewProfileName",
+      "Translations": {
+        "ar_SA": "ملف تعريف جديد",
+        "de_DE": "Neues Profil",
+        "el_GR": "Νέο προφίλ",
+        "en_US": "New Profile",
+        "es_ES": "Nuevo Perfil",
+        "fr_FR": "Nouveau Profil",
+        "he_IL": "פרופיל חדש",
+        "it_IT": "Nuovo profilo",
+        "ja_JP": "新しいプロファイル",
+        "ko_KR": "새 프로필",
+        "no_NO": "Ny profil",
+        "pl_PL": "Nowy profil",
+        "pt_BR": "Novo perfil",
+        "ru_RU": "Новый профиль",
+        "sv_SE": "Ny profil",
+        "th_TH": "โปรไฟล์ใหม่",
+        "tr_TR": "Yeni Profil",
+        "uk_UA": "Новий профіль",
+        "zh_CN": "新建配置",
+        "zh_TW": "新建設定檔"
+      }
+    },
+    {
       "ID": "ControllerSettingsAddProfileToolTip",
       "Translations": {
         "ar_SA": "إضافة ملف شخصي",

@@ -56,8 +56,8 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
         partial void OnProfileNameChanged(string value)
         {
-            OnPropertyChanged(nameof(IsProfileLinked));
-            OnPropertyChanged(nameof(CanDeleteOrSaveProfile));
+            OnPropertiesChanged(nameof(IsProfileLinked), nameof(CanSaveProfile), nameof(CanBindSelectedProfile));
+            RefreshModifiedState();
         }
 
         [ObservableProperty]
@@ -68,11 +68,13 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
         private bool _isLoaded;
         private bool _enableDynamicGamepadSwap;
-        private bool _suppressProfileLoad;
         private bool _dynamicInputSwapFirstUseWarningShown;
         private bool? _allowDuplicateDeviceAssignment;
         private List<PlayerInputAssignment> _workingPlayerInputAssignments;
         private string _originalProfileName; // Tracks profile name before editing for rename detection
+        private string _appliedProfileName;
+        // Saved snapshots stay in memory until settings are applied; null marks a deletion.
+        private readonly Dictionary<string, string> _profileChanges = new(StringComparer.Ordinal);
 
         private static readonly InputConfigJsonSerializerContext _serializerContext = new(JsonHelper.GetDefaultSerializerOptions());
 
@@ -103,6 +105,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
         public ObservableCollection<PlayerInputDeviceAssignmentItem> PlayerInputDevices { get; set; }
         internal ObservableCollection<ControllerModel> Controllers { get; set; }
         public AvaloniaList<string> ProfilesList { get; set; }
+        public string SelectedProfile => _originalProfileName;
 
         public bool UseGlobalConfig;
 
@@ -111,32 +114,15 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
         public bool IsController => CurrentDeviceType == DeviceType.Controller;
         public bool IsKeyboard => CurrentDeviceType == DeviceType.Keyboard;
         public bool CanOpenAssignedDevices => ShowSettings && EnableDynamicGamepadSwap;
-        public bool CanDeleteOrSaveProfile => ShowSettings && !IsDefaultProfileName(ProfileName) && Device != 0;
-        public bool CanEditProfileName => !IsDefaultProfileName(ProfileName);
+        public bool CanSaveProfile => ShowSettings && CanEditProfileName && !IsDefaultProfileName(ProfileName);
+        public bool CanDeleteProfile => ShowSettings && CanEditProfileName && ProfilesList.Contains(_originalProfileName);
+        public bool CanEditProfileName => !IsDefaultProfileName(_originalProfileName);
         public bool IsRight { get; set; }
         public bool IsLeft { get; set; }
         public bool HasLed => (SelectedGamepad?.Features & GamepadFeaturesFlag.Led) != 0;
         public bool CanClearLed => SelectedGamepad?.Name?.ContainsIgnoreCase("DualSense") == true;
 
         public event Action NotifyChangesEvent;
-
-        public string ChosenProfile
-        {
-            get;
-            set
-            {
-                field = value;
-                if (!_suppressProfileLoad)
-                {
-                    LoadProfile();
-                }
-                if (value != null && ProfilesList.Contains(value))
-                {
-                    _originalProfileName = value;
-                }
-                OnPropertyChanged();
-            }
-        }
 
         public object ConfigViewModel
         {
@@ -297,10 +283,11 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
                 _isLoaded = false;
                 LoadConfiguration();
                 LoadDevice();
-                LoadProfiles();
+                LoadProfiles(selectBoundProfile: true);
 
                 _isLoaded = true;
                 _isChangeTrackingActive = true;
+                RefreshModifiedState();
                 OnPropertyChanged();
             }
         }
@@ -355,7 +342,6 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
                 }
 
                 LoadInputDriver();
-                LoadProfiles();
             }
 
             OnPropertyChanged(nameof(Controller));
@@ -408,17 +394,14 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
                 if (selected == DeviceType.None)
                 {
                     // When switching to disabled, reset profile to default
-                    string defaultProfile = GetCurrentProfileDefaultName();
-                    _suppressProfileLoad = true;
-                    ProfileName = defaultProfile;
-                    ChosenProfile = defaultProfile;
-                    _suppressProfileLoad = false;
+                    SetSelectedProfile(GetCurrentProfileDefaultName());
                 }
                 else
                 {
                     if (_isLoaded)
                     {
                         LoadSelectedDeviceDefaults();
+                        LoadProfiles();
                     }
                     else if (_device < Devices.Count)
                     {
@@ -430,7 +413,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
                 FindPairedDeviceInConfigFile();
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(SelectedDeviceItem));
-                OnPropertyChanged(nameof(CanDeleteOrSaveProfile));
+                OnPropertyChanged(nameof(CanSaveProfile));
                 NotifyChanges();
             }
         }
@@ -796,7 +779,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
         private void LoadPlayerInputDevices(bool preserveEdits = false)
         {
-            PlayerInputAssignment assignment = GetPersistedPlayerInputAssignment();
+            PlayerInputAssignment assignment = GetWorkingPlayerInputAssignment(_playerId);
             Dictionary<(DeviceType Type, string Id), PlayerInputDeviceAssignmentItem> editedItems = preserveEdits
                 ? PlayerInputDevices.ToDictionary(item => (item.DeviceType, item.Id))
                 : null;
@@ -1152,12 +1135,6 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
             !string.IsNullOrWhiteSpace(ProfileName) &&
             string.Equals(ProfileName, GetBoundProfileNameForCurrentDevice(), StringComparison.Ordinal);
 
-        public bool IsProfileNameLinked(string profileName)
-        {
-            return !string.IsNullOrWhiteSpace(profileName) &&
-                   string.Equals(profileName, GetBoundProfileNameForCurrentDevice(), StringComparison.Ordinal);
-        }
-
         private void ReplaceBoundProfileName(string previousProfileName, string nextProfileName)
         {
             if (string.IsNullOrWhiteSpace(previousProfileName) ||
@@ -1168,46 +1145,36 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
             string replacementProfileName = GetProfileNameOrDefault(nextProfileName);
 
-            foreach (PlayerInputDeviceAssignmentItem item in PlayerInputDevices)
+            foreach (PlayerInputDeviceAssignmentItem item in PlayerInputDevices.Where(item => item.DeviceType == CurrentDeviceType))
             {
                 if (string.Equals(item.BoundProfileName, previousProfileName, StringComparison.Ordinal))
                 {
                     item.BoundProfileName = replacementProfileName;
                 }
             }
-        }
 
-        private void SetSelectedProfileSilently(string profileName)
-        {
-            bool wasSuppressingProfileLoad = _suppressProfileLoad;
-            _suppressProfileLoad = true;
-
-            try
+            AssignedInputDeviceType type = IsKeyboard ? AssignedInputDeviceType.Keyboard : AssignedInputDeviceType.Controller;
+            foreach (AssignedInputDevice device in GetWorkingPlayerInputAssignments().SelectMany(assignment => assignment.Devices))
             {
-                ProfileName = profileName;
-                ChosenProfile = profileName;
-            }
-            finally
-            {
-                _suppressProfileLoad = wasSuppressingProfileLoad;
+                if (device.Type == type && device.ProfileName == previousProfileName)
+                {
+                    device.ProfileName = GetPersistedProfileName(nextProfileName);
+                }
             }
         }
 
-        private void ApplySelectedProfileSilently(string profileName)
+        private void SetSelectedProfile(string profileName)
         {
-            SetSelectedProfileSilently(profileName);
-
-            if (TryLoadProfileConfiguration(profileName, out InputConfig profileConfig))
-            {
-                LoadConfiguration(profileConfig, false);
-            }
+            _originalProfileName = profileName;
+            ProfileName = profileName;
+            OnPropertiesChanged(nameof(CanEditProfileName), nameof(CanSaveProfile), nameof(CanDeleteProfile));
+            RefreshProfileBindingState();
+            OnPropertyChanged(nameof(SelectedProfile));
         }
 
         private void RefreshProfileBindingState()
         {
-            OnPropertyChanged(nameof(CanBindSelectedProfile));
-            OnPropertyChanged(nameof(IsProfileLinked));
-            OnPropertyChanged(nameof(BoundProfileNameForCurrentDevice));
+            OnPropertiesChanged(nameof(CanBindSelectedProfile), nameof(IsProfileLinked), nameof(BoundProfileNameForCurrentDevice));
         }
 
         public string BoundProfileNameForCurrentDevice => GetBoundProfileNameForCurrentDevice();
@@ -1215,7 +1182,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
         public bool CanBindSelectedProfile =>
             ShowSettings &&
             !string.IsNullOrWhiteSpace(ProfileName) &&
-            ProfilesList.Contains(ProfileName) &&
+            ProfileName == _originalProfileName && ProfilesList.Contains(ProfileName) &&
             !IsProfileLinked;
 
         public void LinkCurrentProfileToCurrentDevice()
@@ -1343,14 +1310,10 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
         private void LoadSelectedDeviceDefaults()
         {
-            if (_device > 0 && _device < Devices.Count && Devices[_device].Type != DeviceType.None)
-            {
-                LoadControllers();
-            }
-
             LoadConfiguration(LoadPreferredConfigurationForCurrentDevice(), false);
-            SetSelectedProfileSilently(GetBoundProfileNameForCurrentDevice());
-            RefreshProfileBindingState();
+            LoadControllers();
+            SetSelectedProfile(GetBoundProfileNameForCurrentDevice());
+            _appliedProfileName = _originalProfileName;
         }
 
         private void LoadCurrentDeviceDefaultProfile()
@@ -1395,14 +1358,16 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
             string path = GetProfilePath(profileName);
 
-            if (!File.Exists(path))
+            if (!ProfileExists(path))
             {
                 return false;
             }
 
             try
             {
-                config = JsonHelper.DeserializeFromFile(path, _serializerContext.InputConfig);
+                config = _profileChanges.TryGetValue(path, out string json)
+                    ? JsonHelper.Deserialize(json, _serializerContext.InputConfig)
+                    : JsonHelper.DeserializeFromFile(path, _serializerContext.InputConfig);
             }
             catch (JsonException)
             {
@@ -1413,7 +1378,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
                 return false;
             }
 
-            if (config == null)
+            if (IsKeyboard ? config is not StandardKeyboardInputConfig : config is not StandardControllerInputConfig)
             {
                 return false;
             }
@@ -1423,6 +1388,10 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
                 config.Id = GetConfigDeviceId(currentDevice);
                 config.Name = currentDevice.Name;
                 config.PlayerIndex = _playerId;
+                if (_playerId == PlayerIndex.Handheld)
+                {
+                    config.ControllerType = ControllerType.Handheld;
+                }
             }
 
             return true;
@@ -1445,7 +1414,8 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
             bool configChanged = !ConfigsMatch(GetSelectedDeviceConfig(), GetDisplayedInputConfig(GetPersistedInputConfig()));
             bool playerAssignmentsChanged = !PlayerAssignmentsMatch(GetEditedPlayerInputAssignment(), GetPersistedPlayerInputAssignment());
 
-            return duplicateDeviceAssignmentChanged || configChanged || playerAssignmentsChanged;
+            return duplicateDeviceAssignmentChanged || configChanged || playerAssignmentsChanged ||
+                _profileChanges.Count > 0 || ProfileName != _originalProfileName || _originalProfileName != _appliedProfileName;
         }
 
         private static bool ConfigsMatch(InputConfig currentConfig, InputConfig otherConfig)
@@ -1467,6 +1437,10 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
                     _serializerContext.InputConfig);
 
             comparableConfig.Name = string.Empty;
+            // Device routing and dynamic swap are compared through PlayerInputAssignment.
+            comparableConfig.Id = string.Empty;
+            comparableConfig.PlayerIndex = default;
+            comparableConfig.EnableDynamicGamepadSwap = false;
 
             if (comparableConfig is StandardControllerInputConfig controllerConfig &&
                 controllerConfig.Led is { EnableLed: false, TurnOffLed: false, UseRainbow: false, LedColor: 0 })
@@ -1579,7 +1553,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
                     LoadConfiguration(displayedConfig);
                     LoadDevice();
-                    LoadProfiles();
+                    LoadProfiles(selectBoundProfile: true);
                     FindPairedDeviceInConfigFile();
                     IsModified = false;
                     NotifyChanges();
@@ -1589,6 +1563,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
             {
                 _isChangeTrackingActive = true; // Enable configuration change tracking
             }
+            RefreshModifiedState();
         }
 
         private async void HandleOnGamepadConnected(string id)
@@ -1840,42 +1815,37 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
             return path;
         }
 
-        private void LoadProfiles()
+        private void LoadProfiles(bool selectBoundProfile = false)
         {
-            bool wasSuppressingProfileLoad = _suppressProfileLoad;
-            _suppressProfileLoad = true;
+            string basePath = GetProfileBasePath();
+            Directory.CreateDirectory(basePath);
+            ProfilesList.Clear();
+            ProfilesList.Add(GetCurrentProfileDefaultName());
+            ProfilesList.AddRange(Directory.EnumerateFiles(basePath, "*.json")
+                .Concat(_profileChanges.Keys.Where(path => Path.GetDirectoryName(path) == basePath))
+                .Where(ProfileExists).Select(Path.GetFileNameWithoutExtension).Distinct().Order());
 
-            try
+            if (selectBoundProfile)
             {
-                ProfilesList.Clear();
-
-                string basePath = GetProfileBasePath();
-
-                if (!Directory.Exists(basePath))
-                {
-                    Directory.CreateDirectory(basePath);
-                }
-
-                ProfilesList.Add(GetCurrentProfileDefaultName());
-
-                foreach (string profile in Directory.GetFiles(basePath, "*.json", SearchOption.AllDirectories))
-                {
-                    ProfilesList.Add(Path.GetFileNameWithoutExtension(profile));
-                }
-
-                string selectedProfile = GetBoundProfileNameForCurrentDevice();
-
-                if (!ProfilesList.Contains(selectedProfile))
+                string profileName = GetBoundProfileNameForCurrentDevice();
+                if (!ProfilesList.Contains(profileName))
                 {
                     ClearInvalidBindingForCurrentDevice();
-                    selectedProfile = GetCurrentProfileDefaultName();
+                    profileName = GetCurrentProfileDefaultName();
                 }
 
-                ApplySelectedProfileSilently(selectedProfile);
-            }
-            finally
-            {
-                _suppressProfileLoad = wasSuppressingProfileLoad;
+                // Default uses the player's saved configuration during initialization.
+                if (IsDefaultProfileName(profileName))
+                {
+                    SetSelectedProfile(profileName);
+                }
+                else if (TryLoadProfileConfiguration(profileName, out InputConfig profileConfig))
+                {
+                    LoadConfiguration(profileConfig, false);
+                    LoadControllers();
+                    SetSelectedProfile(profileName);
+                }
+                _appliedProfileName = _originalProfileName;
             }
 
             RefreshProfileBindingState();
@@ -1968,163 +1938,88 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
             return true;
         }
 
-        public async void LoadProfile()
+        public async void LoadProfile(string profileName)
         {
-            if (Device == 0)
+            if (!ShowSettings || !ProfilesList.Contains(profileName))
             {
                 return;
             }
 
-            InputConfig config = null;
-
-            if (string.IsNullOrWhiteSpace(ProfileName))
+            if (!TryLoadProfileConfiguration(profileName, out InputConfig config))
             {
+                await ContentDialogHelper.CreateErrorDialog(LocaleManager.Instance.UpdateAndGetDynamicValue(
+                    LocaleKeys.DialogProfileInvalidProfileErrorMessage, profileName));
                 return;
             }
 
-            if (ProfileName == GetCurrentProfileDefaultName())
-            {
-                config = LoadDefaultConfiguration();
-            }
-            else
-            {
-                string path = GetProfilePath(ProfileName);
-
-                if (!File.Exists(path))
-                {
-                    int index = ProfilesList.IndexOf(ProfileName);
-                    if (index != -1)
-                    {
-                        ProfilesList.RemoveAt(index);
-                    }
-
-                    return;
-                }
-
-                try
-                {
-                    config = JsonHelper.DeserializeFromFile(path, _serializerContext.InputConfig);
-                }
-                catch (JsonException) { }
-                catch (InvalidOperationException)
-                {
-                    Logger.Error?.Print(LogClass.Configuration, $"Profile {ProfileName} is incompatible with the current input configuration system.");
-
-                    await ContentDialogHelper.CreateErrorDialog(LocaleManager.Instance.UpdateAndGetDynamicValue(LocaleKeys.DialogProfileInvalidProfileErrorMessage, ProfileName));
-
-                    return;
-                }
-            }
-
-            if (config != null)
-            {
-                _isLoaded = false;
-
-                string currentDeviceId = Config?.Id ??
-                    (TryGetCurrentDevice(out (DeviceType Type, string Id, string Name) currentDevice)
-                        ? GetConfigDeviceId(currentDevice)
-                        : null);
-                if (string.IsNullOrEmpty(currentDeviceId))
-                {
-                    Logger.Warning?.Print(LogClass.Configuration, $"Ignoring profile load for {ProfileName} because no active input device is selected.");
-                    return;
-                }
-
-                config.Id = currentDeviceId; // Set current device id instead of changing device(independent profiles)
-
-                LoadConfiguration(config, false);
-
-                //LoadDevice();  This line of code hard-links profiles to controllers, the commented line allows profiles to be applied to all controllers
-
-                _isLoaded = true;
-
-                // Track the original profile name for rename detection
-                _originalProfileName = ProfileName;
-
-                RefreshProfileBindingState();
-                RefreshModifiedState();
-                NotifyChanges();
-            }
+            LoadConfiguration(config, false);
+            LoadControllers();
+            SetSelectedProfile(profileName);
+            RefreshModifiedState();
         }
+
+        public void CreateProfile()
+        {
+            InputConfig config = GetSelectedDeviceConfig();
+            if (config == null)
+            {
+                return;
+            }
+
+            string baseName = LocaleManager.Instance[LocaleKeys.ControllerSettingsNewProfileName];
+            string name = baseName;
+            for (int suffix = 2; ProfilesList.Contains(name, StringComparer.OrdinalIgnoreCase); suffix++)
+            {
+                name = $"{baseName} {suffix}";
+            }
+
+            _profileChanges[GetProfilePath(name)] = JsonHelper.Serialize(config, _serializerContext.InputConfig);
+            LoadProfiles();
+            LoadProfile(name);
+        }
+
+        private bool ProfileExists(string path) =>
+            _profileChanges.TryGetValue(path, out string json) ? json != null : File.Exists(path);
 
         public async void SaveProfile()
         {
-            if (Device == 0)
+            InputConfig config = GetSelectedDeviceConfig();
+            if (config == null || !CanEditProfileName)
             {
                 return;
             }
 
-            if (ConfigViewModel == null)
+            string name = ProfileName;
+            if (string.IsNullOrWhiteSpace(name) || IsDefaultProfileName(name) ||
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name != name.TrimEnd(' ', '.') ||
+                ProfilesList.Any(profile => profile != _originalProfileName && string.Equals(profile, name, StringComparison.OrdinalIgnoreCase)))
             {
+                await ContentDialogHelper.CreateErrorDialog(LocaleManager.Instance[LocaleKeys.DialogProfileInvalidProfileNameErrorMessage]);
                 return;
             }
 
-            if (ProfileName == GetCurrentProfileDefaultName())
+            string json = JsonHelper.Serialize(config, _serializerContext.InputConfig);
+            if (name != _originalProfileName)
             {
-                await ContentDialogHelper.CreateErrorDialog(LocaleManager.Instance[LocaleKeys.DialogProfileDefaultProfileOverwriteErrorMessage]);
-
-                return;
+                StageProfileDeletion(_originalProfileName);
+                ReplaceBoundProfileName(_originalProfileName, name);
             }
-            else
-            {
-                bool validFileName = ProfileName.IndexOfAny(Path.GetInvalidFileNameChars()) == -1;
 
-                if (validFileName)
-                {
-                    // Delete old profile file if renaming (but keep default profile)
-                    if (_originalProfileName != null && !string.Equals(ProfileName, _originalProfileName, StringComparison.Ordinal) && ProfilesList.Contains(_originalProfileName))
-                    {
-                        if (!IsDefaultProfileName(_originalProfileName))
-                        {
-                            string oldPath = GetProfilePath(_originalProfileName);
-                            if (File.Exists(oldPath))
-                            {
-                                File.Delete(oldPath);
-                                ProfilesList.Remove(_originalProfileName);
-                            }
-                            // Only update bindings when renaming from a non-default profile
-                            ReplaceBoundProfileName(_originalProfileName, ProfileName);
-                        }
-                    }
-
-                    string path = GetProfilePath(ProfileName);
-
-                    InputConfig config = IsKeyboard
-                        ? (ConfigViewModel as KeyboardInputViewModel)?.Config.GetConfig()
-                        : (ConfigViewModel as ControllerInputViewModel)?.Config.GetConfig();
-
-                    if (config != null && _controller >= 0 && _controller < Controllers.Count)
-                    {
-                        config.ControllerType = Controllers[_controller].Type;
-                    }
-
-                    await File.WriteAllTextAsync(path, JsonHelper.Serialize(config, _serializerContext.InputConfig));
-
-                    // Update profile list
-                    if (!ProfilesList.Contains(ProfileName))
-                    {
-                        ProfilesList.Add(ProfileName);
-                    }
-
-                    ChosenProfile = ProfileName;
-                    _originalProfileName = ProfileName;
-                }
-                else
-                {
-                    await ContentDialogHelper.CreateErrorDialog(LocaleManager.Instance[LocaleKeys.DialogProfileInvalidProfileNameErrorMessage]);
-                }
-
-                IsModified = false;
-            }
+            _profileChanges[GetProfilePath(name)] = json;
+            LoadProfiles();
+            SetSelectedProfile(name);
+            RefreshModifiedState();
         }
 
         public async void RemoveProfile()
         {
-            if (ProfileName == GetCurrentProfileDefaultName() || ProfilesList.IndexOf(ProfileName) == -1)
+            if (!CanDeleteProfile)
             {
                 return;
             }
 
+            string name = _originalProfileName;
+            string path = GetProfilePath(name);
             UserResult result = await ContentDialogHelper.CreateConfirmationDialog(
                 LocaleManager.Instance[LocaleKeys.DialogProfileDeleteProfileTitle],
                 LocaleManager.Instance[LocaleKeys.DialogProfileDeleteProfileMessage],
@@ -2132,30 +2027,51 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
                 LocaleManager.Instance[LocaleKeys.InputDialogNo],
                 LocaleManager.Instance[LocaleKeys.RyujinxConfirm]);
 
-            if (result == UserResult.Yes)
+            if (result == UserResult.Yes && path == GetProfilePath(_originalProfileName))
             {
-                string path = GetProfilePath(ProfileName);
-
-                if (File.Exists(path))
-                {
-                    File.Delete(path);
-                }
-
-                ReplaceBoundProfileName(ProfileName, null);
+                StageProfileDeletion(name);
+                ReplaceBoundProfileName(name, null);
                 LoadProfiles();
-
-                ApplySelectedProfileSilently(ProfilesList[0].ToString());
-                RefreshModifiedState();
+                LoadProfile(GetCurrentProfileDefaultName());
             }
+        }
+
+        private void StageProfileDeletion(string name)
+        {
+            string path = GetProfilePath(name);
+            if (File.Exists(path))
+            {
+                _profileChanges[path] = null;
+            }
+            else
+            {
+                _profileChanges.Remove(path);
+            }
+        }
+
+        private void CommitProfileChanges()
+        {
+            // Delete first so case-only renames work on Windows.
+            foreach (string path in _profileChanges.Where(change => change.Value == null).Select(change => change.Key))
+            {
+                File.Delete(path);
+            }
+            foreach ((string path, string json) in _profileChanges.Where(change => change.Value != null))
+            {
+                File.WriteAllText(path, json);
+            }
+            _profileChanges.Clear();
         }
 
         public void RevertChanges()
         {
+            _profileChanges.Clear();
             _allowDuplicateDeviceAssignment = null;
             _workingPlayerInputAssignments = null;
             _isLoaded = false;
             LoadConfiguration();
             LoadDevice();
+            LoadProfiles(selectBoundProfile: true);
             _isLoaded = true;
 
             OnPropertyChanged();
@@ -2206,7 +2122,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
             }
 
             // Apply the selected device and its configuration regardless of the selected profile.
-            // Profile files are written separately by SaveProfile.
+            // Profile files still require an explicit SaveProfile snapshot before Apply writes them.
             if (Device == 0)
             {
                 newConfig.RemoveAll(inputConfig => inputConfig.PlayerIndex == PlayerId);
@@ -2236,6 +2152,7 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
             // Atomically replace and signal input change.
             // NOTE: Do not modify InputConfig.Value directly as other code depends on the on-change event.
+            CommitProfileChanges();
             _mainWindow.ViewModel.AppHost?.NpadManager.ReloadConfiguration(newConfig, newAssignments, ConfigurationState.Instance.Hid.EnableKeyboard, ConfigurationState.Instance.Hid.EnableMouse);
 
             if (UseGlobalConfig && Program.UseExtraConfig)
@@ -2256,6 +2173,8 @@ namespace Ryujinx.Ava.UI.ViewModels.Input
 
             _allowDuplicateDeviceAssignment = null;
             _workingPlayerInputAssignments = null;
+            _appliedProfileName = _originalProfileName;
+            RefreshModifiedState();
         }
 
         private void RemoveDuplicateDeviceAssignmentsForCurrentPlayer(List<PlayerInputAssignment> assignments, PlayerInputAssignment currentAssignment)
