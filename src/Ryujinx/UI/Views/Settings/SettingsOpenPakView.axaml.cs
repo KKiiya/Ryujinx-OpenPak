@@ -84,9 +84,6 @@ namespace Ryujinx.Ava.UI.Views.Settings
 
         private void Refresh()
         {
-            RefreshStartupView();
-            RefreshUpdateChannel();
-
             bool linked = OpenPakAccount.IsLinked;
             NotLinkedPanel.IsVisible = !linked;
             LinkedPanel.IsVisible = linked;
@@ -165,45 +162,6 @@ namespace Ryujinx.Ava.UI.Views.Settings
         private void NotificationsToggle_Changed(object sender, RoutedEventArgs e)
         {
             OpenPakNotificationSettings.Enabled = NotificationsToggle.IsChecked == true;
-        }
-
-        /// <summary>
-        /// </summary>
-        private void RefreshStartupView()
-        {
-            Glyph mode = (Glyph)ConfigurationState.Instance.UI.GameListViewMode.Value;
-
-            StartupViewHomeRadio.IsChecked = mode == Glyph.Home;
-            StartupViewListRadio.IsChecked = mode == Glyph.List;
-            StartupViewGridRadio.IsChecked = mode == Glyph.Grid;
-        }
-
-        /// <summary>
-        /// </summary>
-        private void StartupView_Click(object sender, RoutedEventArgs e)
-        {
-            Glyph mode = StartupViewListRadio.IsChecked == true ? Glyph.List
-                       : StartupViewGridRadio.IsChecked == true ? Glyph.Grid
-                       : Glyph.Home;
-
-            ConfigurationState.Instance.UI.GameListViewMode.Value = (int)mode;
-        }
-
-        private void RefreshUpdateChannel()
-        {
-            OpenPakUpdateChannel channel = OpenPakUpdateSettings.EffectiveChannel;
-
-            UpdateChannelStableRadio.IsChecked = channel == OpenPakUpdateChannel.Stable;
-            UpdateChannelNightlyRadio.IsChecked = channel == OpenPakUpdateChannel.Nightly;
-        }
-
-        private void UpdateChannel_Click(object sender, RoutedEventArgs e)
-        {
-            OpenPakUpdateChannel channel = UpdateChannelNightlyRadio.IsChecked == true
-                ? OpenPakUpdateChannel.Nightly
-                : OpenPakUpdateChannel.Stable;
-
-            OpenPakUpdateSettings.SetChannel(channel);
         }
 
         private async Task LoadSocial()

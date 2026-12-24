@@ -1,13 +1,16 @@
+using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Gommon;
 using Ryujinx.Ava.Common.Locale;
+using Ryujinx.Ava.Systems.Configuration;
 using Ryujinx.Ava.UI.Controls;
 using Ryujinx.Ava.UI.Helpers;
 using Ryujinx.Ava.UI.ViewModels;
 using Ryujinx.Ava.Utilities;
+using Ryujinx.Common.Configuration;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -24,6 +27,49 @@ namespace Ryujinx.Ava.UI.Views.Settings
                 Commands.Create(() => AddDirButton(GameDirPathBox, ViewModel.GameDirectories));
             AddAutoloadDirButton.Command =
                 Commands.Create(() => AddDirButton(AutoloadDirPathBox, ViewModel.AutoloadDirectories));
+        }
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+
+            RefreshStartupView();
+            RefreshUpdateChannel();
+        }
+
+        private void RefreshStartupView()
+        {
+            Glyph mode = (Glyph)ConfigurationState.Instance.UI.GameListViewMode.Value;
+
+            StartupViewHomeRadio.IsChecked = mode == Glyph.Home;
+            StartupViewListRadio.IsChecked = mode == Glyph.List;
+            StartupViewGridRadio.IsChecked = mode == Glyph.Grid;
+        }
+
+        private void StartupView_Click(object sender, RoutedEventArgs e)
+        {
+            Glyph mode = StartupViewListRadio.IsChecked == true ? Glyph.List
+                       : StartupViewGridRadio.IsChecked == true ? Glyph.Grid
+                       : Glyph.Home;
+
+            ConfigurationState.Instance.UI.GameListViewMode.Value = (int)mode;
+        }
+
+        private void RefreshUpdateChannel()
+        {
+            OpenPakUpdateChannel channel = OpenPakUpdateSettings.EffectiveChannel;
+
+            UpdateChannelStableRadio.IsChecked = channel == OpenPakUpdateChannel.Stable;
+            UpdateChannelNightlyRadio.IsChecked = channel == OpenPakUpdateChannel.Nightly;
+        }
+
+        private void UpdateChannel_Click(object sender, RoutedEventArgs e)
+        {
+            OpenPakUpdateChannel channel = UpdateChannelNightlyRadio.IsChecked == true
+                ? OpenPakUpdateChannel.Nightly
+                : OpenPakUpdateChannel.Stable;
+
+            OpenPakUpdateSettings.SetChannel(channel);
         }
 
         private async Task AddDirButton(TextBox addDirBox, AvaloniaList<string> directories)
