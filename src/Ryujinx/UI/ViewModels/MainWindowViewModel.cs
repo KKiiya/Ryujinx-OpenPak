@@ -2182,7 +2182,7 @@ namespace Ryujinx.Ava.UI.ViewModels
 
             // [OpenPak] Pre-launch online gate. Online presents the anonymous NEX id
             //   - the remote beta kill-switch is active / unreachable / this app version is too
-            //   - this title is on a version the server doesn't support;
+            //   - this is MK8DX 3.0.3 without the genuine CTGPDX mod (the server checks game versions);
             //   - no online profile exists yet (a guest profile counts as linked).
             // Surface the reason(s) in a single dialog; offline play is never affected.
             Ryujinx.Ava.Common.ServiceLaunchPolicy.ResetOnlineBlock();
@@ -2306,7 +2306,7 @@ namespace Ryujinx.Ava.UI.ViewModels
             // right version AND is linked (same gate as above), and hasn't said "don't ask
             // again". On accept, a progress dialog downloads + installs it into the title's
             // local cache folder so the game stutters far less from the first match.
-            if (application.IsOpenPakVersionOk && Ryujinx.Common.Configuration.OpenPakAccount.IsLinked
+            if (application.IsOpenPakShaderCacheVersion && Ryujinx.Common.Configuration.OpenPakAccount.IsLinked
                 && !Ryujinx.Ava.Common.OpenPakCacheSync.IsSkipped(application.IdString))
             {
                 long shaderSize = await Ryujinx.Ava.Common.OpenPakCacheSync.ShaderAvailableAsync(application);

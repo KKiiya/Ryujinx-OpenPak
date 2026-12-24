@@ -424,8 +424,8 @@ namespace Ryujinx.Ava.Systems.AppLibrary
         [JsonIgnore]
         public bool IsOpenPakCompatible => !string.IsNullOrEmpty(OpenPakCompatibleVersion);
 
-        // The single game version OpenPak currently supports for this title: the
-        // installed version must be exactly this one, neither older nor newer (see IsOpenPakVersionOk).
+        // The game version known to work with OpenPak, shown to the player. It does not block any
+        // other version: the server decides that (see IsOpenPakVersionOk).
         [JsonIgnore]
         public string OpenPakCompatibleVersion => OpenPakVersionFor(IdBaseString);
 
@@ -532,24 +532,21 @@ namespace Ryujinx.Ava.Systems.AppLibrary
         [JsonIgnore]
         public bool IsCtgpdxVariant => IdBaseString == Mk8dxBaseId && Version == CtgpdxVersion && IsCtgpdxInstalled;
 
-        // Reaches OpenPak online when the installed version is exactly the vanilla compatible
-        // version, OR the CTGPDX variant (MK8DX 3.0.3 + verified CTGPDX).
-        //
-        // Each title has ONE supported version because the NEX access key and the protocol shape
-        // are version-specific: a mismatched build doesn't play badly, it fails to talk to the
-        // the lobby. Gating it here turns a confusing mid-match failure into a clear "wrong
-        // version" applet before launch.
-        //
-        // This was temporarily bypassed to test vanilla MK8DX 3.0.3 online against the CTGPDX
-        // crash; the test is over, so it is enforced again.
+        // The server decides which game versions may connect, so the emulator does not check them.
+        // The one exception is not about the version: MK8DX 3.0.3 is the CTGPDX variant, and only the
+        // emulator can see whether the mod is the genuine one. Local builds skip this too.
         [JsonIgnore]
         public bool IsOpenPakVersionOk =>
-            // [OpenPak] DEV / unstamped local builds skip the exact-version gate so ANY version
-            // of a compatible title can be tested online; stamped releases keep the strict check.
-            //
-            // ("4.0.1" == "4.0.1.0").
+            IsOpenPakCompatible && (!IsUnverifiedCtgpdx || !Ryujinx.Common.ReleaseInformation.IsValid);
+
+        // The shared shader caches are made with these versions: they are not offered to another one.
+        [JsonIgnore]
+        public bool IsOpenPakShaderCacheVersion =>
             IsOpenPakCompatible && (Ryujinx.Common.OpenPakGameVersion.IsExactly(Version, OpenPakCompatibleVersion)
                 || IsCtgpdxVariant || !Ryujinx.Common.ReleaseInformation.IsValid);
+
+        private bool IsUnverifiedCtgpdx => IdBaseString == Mk8dxBaseId
+            && Ryujinx.Common.OpenPakGameVersion.IsExactly(Version, CtgpdxVersion) && !IsCtgpdxVariant;
 
         // Splatoon 2 uses schedule byaml; Scarlet and Violet use event BCAT and Legends: Z-A
         // and Sword/Shield use it for OpenPak's Mystery Gifts. Switch Sports refuses online without its
