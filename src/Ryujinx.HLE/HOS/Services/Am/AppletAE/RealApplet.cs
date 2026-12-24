@@ -8,6 +8,7 @@ using Ryujinx.HLE.HOS.Kernel.Threading;
 using Ryujinx.HLE.HOS.SystemState;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
@@ -28,6 +29,9 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
         // The applet's ends of the two data channels.
         public AppletSession Normal;
         public AppletSession Interactive;
+
+        // Everything handed to the applet: what it shares is given back when it is over.
+        public ConcurrentQueue<byte[]> Received = new();
 
         public AppletStateMgr State;
         public KEvent PopInDataEvent;
@@ -119,6 +123,13 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
 
         /// <summary>The process of the overlay applet (overlayDisp), when it runs.</summary>
         public static ulong OverlayPid { get; private set; }
+
+        /// <summary>
+        /// The software keyboard opened from a page of the browser takes the lower part of the screen, the
+        /// page stays visible above it.
+        /// </summary>
+        public static bool DrawsOverCaller(ulong pid) =>
+            TryGet(pid, out RealApplet applet) && applet.AppletId == AppletId.SoftwareKeyboard && applet.Mode == LibraryAppletMode.PartialForeground;
 
         public static bool IsOverlay(ulong pid) => pid != 0 && pid == OverlayPid;
 
@@ -265,6 +276,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                 if (!IsSystemProgram(title))
                 {
                     Ryujinx.HLE.HOS.Services.Olsc.OlscTransferQueue.OnApplicationStarted(device, title.Id);
+                    HomeMenuLibrary.NotifyPlayed(title.Id);
                 }
 
                 Logger.Notice.Print(LogClass.ServiceAm, $"HOME Menu: {title.Name} [{title.Id:X16}] started as process {pid}.");
@@ -316,9 +328,19 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
 
             application.Exited = true;
 
+            foreach (RealApplet applet in AppletsOver(application.Pid))
+            {
+                RequestFinish(applet);
+            }
+
             if (!IsSystemProgram(application.Title))
             {
                 Ryujinx.HLE.HOS.Services.Olsc.OlscTransferQueue.OnApplicationExited(device, application.Title.Id);
+
+                if (application.Pid != 0)
+                {
+                    HomeMenuLibrary.NotifyPlayed(application.Title.Id);
+                }
             }
 
             if (application.Title.Id == StarterId)
@@ -342,6 +364,12 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                 // after it ran again leaves some, which read its memory).
                 if (system.KernelContext.Processes.TryGetValue(application.Pid, out KProcess ended) && ended.State == ProcessState.Exited)
                 {
+                    // The address space of an exited process is freed three seconds later. The wait below can take
+                    // longer, and its memory was then looked up in an address space already gone: nothing went back
+                    // to the pool, and the next game had no memory to start. Kept until that is done.
+                    Ryujinx.Memory.IRefCounted addressSpace = ended.CpuMemory as Ryujinx.Memory.IRefCounted;
+                    addressSpace?.IncrementReferenceCount();
+
                     int renderers = Ryujinx.Audio.Renderer.Server.AudioRendererManager.DisposeAllFor(ended.CpuMemory);
 
                     if (renderers > 0)
@@ -355,6 +383,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                     }
 
                     ReleaseMemory(system, ended);
+                    addressSpace?.DecrementReferenceCount();
                 }
 
                 // Its place in arp (the properties of the running applications: two places, the
@@ -413,6 +442,18 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             Pause(device, application, false);
 
             StateFor(device.System, application.CallerPid).SetFocus(false);
+
+            // An applet the game had opened is still over it: the focus is that applet's.
+            List<RealApplet> over = AppletsOver(application.Pid);
+
+            if (over.Count != 0)
+            {
+                over[^1].State.SetFocus(true);
+                HomeMenuStatus.Set(over[^1].AppletId.ToString());
+
+                return;
+            }
+
             device.System.AppletState.SetFocus(true);
 
             HomeMenuStatus.Set(StatusOf(application.Title));
@@ -477,6 +518,12 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             Vi.SystemSharedBuffer.Show(device, pid);
 
             device.System.AppletState.SetFocus(false);
+
+            foreach (RealApplet applet in AppletsOver(application.Pid))
+            {
+                applet.State.SetFocus(false);
+            }
+
             StateFor(device.System, pid).SetFocus(true);
 
             // As on a console, the game is suspended while the HOME Menu is in front: it no
@@ -487,10 +534,59 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             HomeMenuStatus.Set("");
         }
 
-        // The game suspended (pause) or running again.
+        // The applets a process opened over itself (the web browser), and the ones those opened.
+        private static List<RealApplet> AppletsOver(ulong pid)
+        {
+            List<RealApplet> applets = [];
+
+            if (pid == 0)
+            {
+                return applets;
+            }
+
+            foreach (RealApplet applet in _applets.Values)
+            {
+                if (applet.CallerPid == pid && !applet.Exited)
+                {
+                    applets.Add(applet);
+                    applets.AddRange(AppletsOver(applet.Pid));
+                }
+            }
+
+            return applets;
+        }
+
+        // What the status says once an applet is over: the applet or the game under it.
+        private static string StatusUnder(RealApplet applet)
+        {
+            if (TryGet(applet.CallerPid, out RealApplet caller))
+            {
+                return caller.AppletId.ToString();
+            }
+
+            RunningApplication application = _application;
+
+            return application is { Exited: false } && application.Pid == applet.CallerPid ? StatusOf(application.Title) : "";
+        }
+
+        // The game suspended (pause) or running again, with the applets it opened.
         private static void Pause(Switch device, RunningApplication application, bool pause)
         {
-            if (application == null || application.Pid == 0 || !device.System.KernelContext.Processes.TryGetValue(application.Pid, out KProcess process) ||
+            if (application == null)
+            {
+                return;
+            }
+
+            foreach (RealApplet applet in AppletsOver(application.Pid))
+            {
+                if (device.System.KernelContext.Processes.TryGetValue(applet.Pid, out KProcess over) &&
+                    over.State is not (ProcessState.Exiting or ProcessState.Exited) && over.IsPaused != pause)
+                {
+                    over.SetActivity(pause);
+                }
+            }
+
+            if (application.Pid == 0 || !device.System.KernelContext.Processes.TryGetValue(application.Pid, out KProcess process) ||
                 process.State is ProcessState.Exiting or ProcessState.Exited || process.IsPaused == pause)
             {
                 return;
@@ -794,12 +890,22 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
 
                 Logger.Notice.Print(LogClass.ServiceAm, $"Applet {applet.AppletId} started as process {pid} (caller {applet.CallerPid}, mode {applet.Mode}).");
 
-                HomeMenuStatus.Set(homebrew ? "Homebrew:" + System.IO.Path.GetFileNameWithoutExtension(path) : applet.AppletId.ToString());
+                // Without the HOME Menu, a game started alone keeps its own status.
+                if (HomeMenuStatus.Running)
+                {
+                    HomeMenuStatus.Set(homebrew ? "Homebrew:" + System.IO.Path.GetFileNameWithoutExtension(path) : applet.AppletId.ToString());
+                }
 
                 // The caller leaves the foreground. The applet is told it has it once it shows
                 // its first frame (see OnFirstFrame): told at once, it reads the news while it
                 // is still setting itself up, drops it, and then ignores every button.
                 StateFor(system, applet.CallerPid).SetFocus(false);
+
+                // A homebrew waits for the foreground before anything else, and keeps the news.
+                if (homebrew)
+                {
+                    GiveFocus(applet, "homebrew");
+                }
 
                 System.Diagnostics.Stopwatch running = System.Diagnostics.Stopwatch.StartNew();
                 long span = 0, requestsBefore = 0, askedBefore = 0, busiest = 0;
@@ -1025,6 +1131,11 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                 ReleaseMemory(system, over);
             }
 
+            while (applet.Received.TryDequeue(out byte[] received))
+            {
+                IStorage.ReleaseMemory(received);
+            }
+
             _applets.TryRemove(pid, out _);
             device.Processes.ClearProcess(pid);
 
@@ -1038,7 +1149,10 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
             applet.Exited = true;
             applet.OnExited?.Invoke();
 
-            HomeMenuStatus.Set(TryGet(applet.CallerPid, out RealApplet caller) ? caller.AppletId.ToString() : "");
+            if (HomeMenuStatus.Running)
+            {
+                HomeMenuStatus.Set(StatusUnder(applet));
+            }
 
             StateFor(system, applet.CallerPid).SetFocus(true);
         }
@@ -1062,7 +1176,9 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE
                 {
                     ulong released = process.MemoryManager.ReleaseOwnedMemory();
 
-                    Logger.Notice.Print(LogClass.ServiceAm, $"Process {process.Pid}: {released / (1024 * 1024)} MiB given back.");
+                    (ulong free, ulong total) = process.MemoryManager.GetPoolSize();
+
+                    Logger.Notice.Print(LogClass.ServiceAm, $"Process {process.Pid}: {released / (1024 * 1024)} MiB given back, {free / 1024} KiB free of {total / 1024} KiB.");
                 }
                 catch (Exception e)
                 {

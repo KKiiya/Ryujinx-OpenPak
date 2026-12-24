@@ -102,6 +102,8 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
 
             transferMem.Creator.CpuMemory.Read(transferMem.Address, data);
 
+            IStorage.KeepMemory(data, transferMem);
+
             context.Device.System.KernelContext.Syscall.CloseHandle(handle);
 
             MakeObject(context, new IStorage(data));

@@ -543,6 +543,8 @@ namespace Ryujinx.HLE.Loaders.Processes
         /// <param name="pid">The process ID to clear</param>
         public void ClearProcess(ulong pid)
         {
+            _device.System.LibHacHorizonManager.RemoveProcessClient(pid);
+
             lock (_pidLock)
             {
                 if (_processesByPid.TryRemove(pid, out _))

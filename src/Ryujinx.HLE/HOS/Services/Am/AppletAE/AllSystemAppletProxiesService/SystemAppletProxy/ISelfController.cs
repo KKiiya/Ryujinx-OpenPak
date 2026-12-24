@@ -275,7 +275,8 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
             // that takes several MiB out of their fixed memory budget.
             bool systemApplet = context.Device.Processes.GetProcess(_pid)?.ProgramId is >= 0x0100000000001000 and <= 0x0100000000001FFF;
 
-            if (!systemApplet || System.Environment.GetEnvironmentVariable("OPENPAK_SHARED_FB") != "1")
+            // Always for an applet started by the emulator over a game (the web browser).
+            if (!systemApplet || (System.Environment.GetEnvironmentVariable("OPENPAK_SHARED_FB") != "1" && !RealAppletManager.TryGet(_pid, out _)))
             {
                 return ResultCode.NotImplemented;
             }

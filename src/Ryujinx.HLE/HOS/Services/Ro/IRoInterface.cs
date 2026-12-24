@@ -459,6 +459,13 @@ namespace Ryujinx.HLE.HOS.Services.Ro
                             info.NroMappedAddress = nroMappedAddress;
 
                             _nroInfos.Add(info);
+
+                            // The web engine of the browser is one of these modules: it was recompiled while its first
+                            // pages were drawn. Only for the applets of the firmware, games are left as they are.
+                            if (Am.AppletAE.RealAppletManager.IsSystemAppletProgram(_owner.TitleId))
+                            {
+                                _owner.Context.PrepareModule(nroMappedAddress + (ulong)info.Executable.TextOffset, (ulong)info.Executable.Text.Length, Convert.ToHexString(info.Hash, 0, 16));
+                            }
                         }
                     }
                 }

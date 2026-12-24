@@ -366,7 +366,7 @@ namespace Ryujinx.HLE.Loaders.Processes
                 0,
                 personalMmHeapPagesCount);
 
-            context.Device.System.LibHacHorizonManager.InitializeApplicationClient(new ProgramId(programId), in npdm);
+            LibHac.HorizonClient fsClient = context.Device.System.LibHacHorizonManager.InitializeApplicationClient(new ProgramId(programId), in npdm);
 
             Result result;
 
@@ -452,6 +452,8 @@ namespace Ryujinx.HLE.Loaders.Processes
                 return ProcessResult.Failed;
             }
 
+            context.Device.System.LibHacHorizonManager.SetProcessClient(process.Pid, fsClient);
+
             process.SetServiceAccessList(npdm.ServiceAccessControlData);
 
             for (int index = 0; index < executables.Length; index++)
@@ -515,7 +517,13 @@ namespace Ryujinx.HLE.Loaders.Processes
             }
 
             // Register everything in arp service.
-            device.System.ServiceTable.ArpWriter.AcquireRegistrar(out IRegistrar registrar);
+            if (device.System.ServiceTable.ArpWriter.AcquireRegistrar(out IRegistrar registrar).IsFailure)
+            {
+                Logger.Error?.Print(LogClass.Loader, $"No free application instance for {programId:x16}: services that look up the running application won't find it");
+
+                return processResult;
+            }
+
             registrar.SetApplicationControlProperty(MemoryMarshal.Cast<byte, Horizon.Sdk.Ns.ApplicationControlProperty>(applicationControlProperties.ByteSpan)[0]);
             // TODO: Handle Version and StorageId when it will be needed.
             registrar.SetApplicationLaunchProperty(new ApplicationLaunchProperty()
@@ -527,7 +535,8 @@ namespace Ryujinx.HLE.Loaders.Processes
                 ApplicationKind = ApplicationKind.Application,
             });
 
-            device.System.ServiceTable.ArpReader.GetApplicationInstanceId(out ulong applicationInstanceId, process.Pid);
+            // The instance has no process id until the updater below stores it, so the id comes from the registrar.
+            registrar.Issue(out ulong applicationInstanceId);
             device.System.ServiceTable.ArpWriter.AcquireApplicationProcessPropertyUpdater(out IUpdater updater, applicationInstanceId);
             updater.SetApplicationProcessProperty(process.Pid, new ApplicationProcessProperty() { ProgramIndex = programIndex });
 

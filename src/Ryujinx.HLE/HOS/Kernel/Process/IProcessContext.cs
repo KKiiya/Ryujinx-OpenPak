@@ -13,5 +13,6 @@ namespace Ryujinx.HLE.HOS.Kernel.Process
         IExecutionContext CreateExecutionContext(ExceptionCallbacks exceptionCallbacks);
         void Execute(IExecutionContext context, ulong codeAddress);
         void InvalidateCacheRegion(ulong address, ulong size);
+        void PrepareModule(ulong address, ulong size, string name) { }
     }
 }

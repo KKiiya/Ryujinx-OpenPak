@@ -30,6 +30,7 @@ namespace Ryujinx.Cpu.Jit
 
         private void UnmapHandler(ulong address, ulong size)
         {
+            _translator.ForgetModules(address, size);
             _translator.InvalidateJitCacheRegion(address, size);
         }
 
@@ -62,6 +63,12 @@ namespace Ryujinx.Cpu.Jit
         {
             _translator.FunctionTable.SignalCodeRange(address, size);
             _translator.PrepareCodeRange(address, size);
+        }
+
+        /// <inheritdoc/>
+        public void PrepareModule(ulong address, ulong size, string name)
+        {
+            _translator.PrepareModule(address, size, name);
         }
 
         public void Dispose()

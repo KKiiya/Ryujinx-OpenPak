@@ -1275,11 +1275,29 @@ namespace Ryujinx.Ava.UI.Windows
                         DlcPaths = ApplicationLibrary?.DownloadableContents.Items
                             .Where(d => d.IsEnabled && d.Dlc.TitleIdBase == (app.Id & ~0x1FFFUL))
                             .Select(d => d.Dlc.ContainerPath).Distinct().ToArray() ?? [],
+                        LastPlayed = app.LastPlayed?.ToUniversalTime(),
                     });
                 }
 
                 return titles;
             });
+
+            // A game started from the HOME Menu gets its play date here: the emulation itself only
+            // records the program it was started with, which is the HOME Menu.
+            Ryujinx.HLE.HOS.HomeMenuLibrary.Played = id =>
+            {
+                ApplicationLibrary.LoadAndSaveMetaData($"{id:x16}", metadata => metadata.UpdatePreGame());
+
+                foreach (ApplicationData app in ViewModel.Applications.ToArray())
+                {
+                    if (app.Id == id)
+                    {
+                        app.LastPlayed = DateTime.UtcNow;
+                    }
+                }
+            };
+
+            Ryujinx.HLE.HOS.OpenPakShopDownloads.Changed = ShopDownloadChanged;
 
             Ryujinx.HLE.HOS.HomeMenuLibrary.Delete = title =>
             {
@@ -1774,6 +1792,22 @@ namespace Ryujinx.Ava.UI.Windows
             System.Threading.Tasks.Task.Run(() => OpenPakEventNotifications.LibraryLoaded(titles));
         }
 
+        // [OpenPak] A download of the eShop: told when it starts or fails; once installed, the
+        // library is read again, which tells the new game and shows it in the HOME Menu.
+        private void ShopDownloadChanged(Ryujinx.HLE.HOS.OpenPakShopDownloadState state, ulong id, string name)
+        {
+            if (state != Ryujinx.HLE.HOS.OpenPakShopDownloadState.Installed)
+            {
+                OpenPakEventNotifications.ShopDownload(name, state == Ryujinx.HLE.HOS.OpenPakShopDownloadState.Failed);
+
+                return;
+            }
+
+            // A reading in progress began before the file was there: this one waits for it.
+            System.Threading.SpinWait.SpinUntil(() => !_isLoading, TimeSpan.FromMinutes(2));
+            Dispatcher.UIThread.Post(LoadApplications);
+        }
+
         // [OpenPak, HOME Menu work] While the HOME Menu runs, a game put in a game folder is added
         // at once: the library is read again (the HOME Menu then lists it) and the game is told.
         private readonly List<System.IO.FileSystemWatcher> _gameFolderWatchers = [];
@@ -1886,7 +1920,15 @@ namespace Ryujinx.Ava.UI.Windows
             {
                 ApplicationLibrary.DesiredLanguage = ConfigurationState.Instance.System.Language;
 
-                ApplicationLibrary.LoadApplications(ConfigurationState.Instance.UI.GameDirs);
+                List<string> gameDirs = [.. ConfigurationState.Instance.UI.GameDirs.Value ?? []];
+
+                // [OpenPak] What the OpenPak eShop installed.
+                if (System.IO.Directory.Exists(Ryujinx.HLE.HOS.OpenPakShopDownloads.Folder))
+                {
+                    gameDirs.Add(Ryujinx.HLE.HOS.OpenPakShopDownloads.Folder);
+                }
+
+                ApplicationLibrary.LoadApplications(gameDirs);
 
                 List<string> autoloadDirs = ConfigurationState.Instance.UI.AutoloadDirs.Value;
                 autoloadDirs.ForEach(dir => Logger.Info?.Print(LogClass.Application, $"Auto loading DLC & updates from: {dir}"));

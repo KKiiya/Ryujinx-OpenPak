@@ -10,7 +10,7 @@ namespace Ryujinx.HLE.HOS.Applets
 {
     static class AppletManager
     {
-        public static IApplet Create(AppletId applet, Horizon system)
+        public static IApplet Create(AppletId applet, Horizon system, ulong callerPid = 0)
         {
             switch (applet)
             {
@@ -35,7 +35,7 @@ namespace Ryujinx.HLE.HOS.Applets
                 // BrowserApplet returns a proper web result (ExitReason=ExitButton), the graceful
                 // "user closed the page" path the SDK expects.
                 case AppletId.LibAppletWhitelisted:
-                    return new BrowserApplet(system);
+                    return new BrowserApplet(system, callerPid);
                 case AppletId.MiiEdit:
                     Logger.Warning?.Print(LogClass.Application, $"Please use the Mii Editor inside Actions/Tools");
                     return new DummyApplet(system);
@@ -44,7 +44,7 @@ namespace Ryujinx.HLE.HOS.Applets
                 case AppletId.MyPage:
                     return new MyPageApplet(system);
                 case AppletId.Lhub:
-                    return new Nso.NsoApplet(system);
+                    return new Nso.NsoApplet(system) { CallerPid = callerPid };
             }
 
             Logger.Warning?.Print(LogClass.Application, $"Applet {applet} not implemented!");

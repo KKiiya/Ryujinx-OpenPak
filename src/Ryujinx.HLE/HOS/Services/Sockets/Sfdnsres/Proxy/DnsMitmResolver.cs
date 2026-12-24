@@ -1,4 +1,5 @@
 using Ryujinx.Common.Logging;
+using Ryujinx.HLE.HOS.Applets.Browser;
 using Ryujinx.HLE.HOS.Services.Sockets.Nsd;
 using Ryujinx.OpenPak;
 using System;
@@ -238,6 +239,11 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Sfdnsres.Proxy
                     HostName = name,
                     Aliases = [],
                 };
+            }
+
+            if (LocalPageAddress.TryResolve(name, out IPAddress pageAddress))
+            {
+                return HostEntryFor(name, pageAddress);
             }
 
             if (TryResolveHostsFile(name, out IPAddress hostsAddress))

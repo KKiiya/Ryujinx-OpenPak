@@ -197,6 +197,12 @@ namespace Ryujinx.Ava.Common
             OpenPakConsoleToasts.Show(LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NotifScreenshotSaved],
                 LocaleManager.Instance[LocaleKeys.Dialog_OpenPak_NotifScreenshotText], png);
 
+        /// <summary>A download of the OpenPak eShop started, or failed.</summary>
+        public static void ShopDownload(string name, bool failed) =>
+            OpenPakConsoleToasts.Show(
+                LocaleManager.Instance[failed ? LocaleKeys.Dialog_OpenPak_NotifDownloadFailed : LocaleKeys.Dialog_OpenPak_NotifDownloading],
+                name, Ryujinx.Common.EmbeddedResources.Read("Ryujinx/Assets.UIImages.Logo_OpenPak.png"));
+
         // ---- Games added to the library ----
 
         private static string KnownTitlesPath => Path.Combine(AppDataManager.BaseDirPath, "openpak_known_titles.txt");

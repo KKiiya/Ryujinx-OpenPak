@@ -6,6 +6,7 @@ using Ryujinx.HLE.HOS.Kernel;
 using Ryujinx.HLE.HOS.Kernel.Threading;
 using Ryujinx.Horizon.Common;
 using System;
+using System.Threading.Tasks;
 
 namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.LibraryAppletCreator
 {
@@ -70,7 +71,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
             }
             else
             {
-                _applet = AppletManager.Create(appletId, system);
+                _applet = AppletManager.Create(appletId, system, callerPid);
                 _applet.AppletStateChanged += OnAppletStateChanged;
             }
             _normalSession.DataAvailable += OnNormalOutData;
@@ -86,9 +87,9 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
         {
             if (_eshop)
             {
-                AnswerEshop(device.System);
+                Task shop = AnswerEshop(device.System, callerPid);
 
-                return () => true;
+                return () => shop.IsCompleted;
             }
 
             if (_real == null)
@@ -118,15 +119,21 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
 
         // The eShop: the store opened in the browser, the user selection answered as cancelled
         // (ResultCancelledByUser 0x27C and no user, as the selection answers B): the HOME Menu
-        // stays where it was.
-        private void AnswerEshop(Horizon system)
+        // stays where it was. In the browser of the console, answered once the store is closed.
+        private async Task AnswerEshop(Horizon system, ulong callerPid)
         {
-            Applets.Browser.BrowserApplet.OpenOpenPakShop(system);
+            Task shop = Applets.Browser.BrowserApplet.OpenOpenPakShop(system, callerPid);
+
+            if (Applets.Browser.ConsoleBrowser.IsAvailable(system.Device, callerPid))
+            {
+                await shop;
+            }
 
             byte[] answer = new byte[0x18];
 
             BitConverter.TryWriteBytes(answer.AsSpan(0, 8), 0x27CUL);
             _normalSession.GetConsumer().Push(answer);
+            _real.Exited = true;
             _stateChangedEvent.ReadableEvent.Signal();
         }
 
@@ -188,7 +195,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
         {
             if (_eshop)
             {
-                AnswerEshop(context.Device.System);
+                AnswerEshop(context.Device.System, _real.CallerPid);
 
                 return ResultCode.Success;
             }
@@ -289,6 +296,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
                 _eshop = true;
             }
 
+            HandOver(data.Data);
             _normalSession.Push(data.Data);
 
             return ResultCode.Success;
@@ -316,9 +324,24 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
         {
             IStorage data = GetObject<IStorage>(context, 0);
 
+            HandOver(data.Data);
             _interactiveSession.Push(data.Data);
 
             return ResultCode.Success;
+        }
+
+        // An applet of the firmware may map the memory of a handle storage, kept until it is over. Those of
+        // the emulator only read the data.
+        private void HandOver(byte[] data)
+        {
+            if (_real != null)
+            {
+                _real.Received.Enqueue(data);
+            }
+            else
+            {
+                IStorage.ReleaseMemory(data);
+            }
         }
 
         [CommandCmif(104)]
@@ -426,7 +449,7 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
         // IsCompleted() -> bool
         public ResultCode IsCompleted(ServiceCtx context)
         {
-            context.ResponseData.Write(_real == null || _real.Exited);
+            context.ResponseData.Write(_real?.Exited ?? _applet is not Applets.Nso.NsoApplet { Completed: false });
 
             return ResultCode.Success;
         }

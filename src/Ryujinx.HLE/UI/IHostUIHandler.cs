@@ -2,6 +2,7 @@ using Ryujinx.HLE.HOS.Applets;
 using Ryujinx.HLE.HOS.Applets.MyPage;
 using Ryujinx.HLE.HOS.Services.Account.Acc;
 using Ryujinx.HLE.HOS.Services.Am.AppletOE.ApplicationProxyService.ApplicationProxy.Types;
+using System;
 
 namespace Ryujinx.HLE.UI
 {
@@ -75,6 +76,16 @@ namespace Ryujinx.HLE.UI
         /// </summary>
         /// <returns>True when the invitation was sent.</returns>
         bool DisplayFriendInvitationDialog(FriendInvitationRequest request) => false;
+
+        /// <summary>
+        /// Displays a web applet page inside the emulator. Blocks until the page view is ready,
+        /// so it must not be called from the UI thread.
+        /// </summary>
+        /// <param name="title">Title shown above the page</param>
+        /// <param name="url">Address of the page</param>
+        /// <param name="onClosed">Called once the view is closed, by the user or by disposing the result</param>
+        /// <returns>A handle that closes the view, or null when the host can't display web pages</returns>
+        IDisposable DisplayWebApplet(string title, Uri url, Action onClosed) => null;
 
         /// <summary>
         /// Takes a screenshot from the current renderer and saves it in the screenshots folder.

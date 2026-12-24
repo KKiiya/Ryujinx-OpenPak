@@ -188,6 +188,15 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Lib
                 TitleId = 0x0100000000001000, // qlaunch systemAppletMenu title ID
             };
 
+            // An applet started by another one (the keyboard by the web browser): it works differently for
+            // the HOME Menu.
+            if (_real != null && RealAppletManager.TryGet(_real.CallerPid, out RealApplet caller) &&
+                context.Device.Processes.TryGetProcess(caller.Pid, out var callerProcess))
+            {
+                appletIdentifyInfo.AppletId = caller.AppletId;
+                appletIdentifyInfo.TitleId = callerProcess.ProgramId;
+            }
+
             context.ResponseData.WriteStruct(appletIdentifyInfo);
 
             return ResultCode.Success;

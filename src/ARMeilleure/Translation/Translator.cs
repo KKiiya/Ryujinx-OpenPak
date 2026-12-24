@@ -34,6 +34,7 @@ namespace ARMeilleure.Translation
         internal TranslatorQueue Queue { get; }
         internal IMemoryManager Memory { get; }
 
+        private readonly ModuleProfiler _modules;
         private Thread[] _backgroundTranslationThreads;
         private volatile int _threadCount;
 
@@ -47,6 +48,7 @@ namespace ARMeilleure.Translation
             JitCache = new JitCache(allocator);
             
             _ptc = new Ptc(JitCache);
+            _modules = new ModuleProfiler(this);
 
             Queue = new TranslatorQueue();
 
@@ -74,6 +76,50 @@ namespace ARMeilleure.Translation
                 _ptc.Profiler.StaticCodeStart = address;
                 _ptc.Profiler.StaticCodeSize = size;
             }
+        }
+
+        /// <summary>
+        /// Tells that a module was loaded, its functions used the last time are translated in the background.
+        /// </summary>
+        /// <param name="name">Name for the contents of the module, a hash of them</param>
+        public void PrepareModule(ulong address, ulong size, string name)
+        {
+            // No path when the disk cache is off.
+            if (!string.IsNullOrEmpty(_ptc.CachePathActual))
+            {
+                _modules.Add(address, size, System.IO.Path.GetDirectoryName(_ptc.CachePathActual), name);
+            }
+        }
+
+        public void ForgetModules(ulong address, ulong size)
+        {
+            _modules.Remove(address, size);
+        }
+
+        internal bool TranslateAhead(ulong address, ExecutionMode mode, bool highCq)
+        {
+            if (Functions.ContainsKey(address))
+            {
+                return false; // called meanwhile
+            }
+
+            TranslatedFunction func = Translate(address, mode, highCq, pptcTranslation: true);
+
+            if (func == null)
+            {
+                return false;
+            }
+
+            if (Functions.GetOrAdd(address, func.GuestSize, func) != func)
+            {
+                JitCache.Unmap(func.FuncPointer);
+
+                return false;
+            }
+
+            RegisterFunction(address, func);
+
+            return true;
         }
 
         public void Execute(State.ExecutionContext context, ulong address)
@@ -159,6 +205,7 @@ namespace ARMeilleure.Translation
             if (Interlocked.Decrement(ref _threadCount) == 0)
             {
                 Queue.Dispose();
+                _modules.Stop();
 
                 Thread[] backgroundTranslationThreads = Interlocked.Exchange(ref _backgroundTranslationThreads, null);
 
@@ -234,6 +281,8 @@ namespace ARMeilleure.Translation
                 {
                     _ptc.Profiler.AddEntry(address, mode, highCq: false);
                 }
+
+                _modules.Record(address, mode, highCq: false);
 
                 RegisterFunction(address, func);
             }
@@ -353,6 +402,8 @@ namespace ARMeilleure.Translation
                 {
                     _ptc.Profiler.UpdateEntry(request.Address, request.Mode, highCq: true);
                 }
+
+                _modules.Record(request.Address, request.Mode, highCq: true);
 
                 RegisterFunction(request.Address, func);
             }

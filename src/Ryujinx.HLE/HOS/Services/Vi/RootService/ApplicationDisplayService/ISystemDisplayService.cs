@@ -221,7 +221,14 @@ namespace Ryujinx.HLE.HOS.Services.Vi.RootService.ApplicationDisplayService
 
             if (_acquirableEventHandle == 0)
             {
-                if (context.Process.HandleTable.GenerateHandle(_shared.AcquirableEvent(context), out _acquirableEventHandle) != Ryujinx.Horizon.Common.Result.Success)
+                Ryujinx.HLE.HOS.Kernel.Threading.KReadableEvent acquirable = _shared.AcquirableEvent(context);
+
+                if (acquirable == null)
+                {
+                    return ResultCode.InvalidValue;
+                }
+
+                if (context.Process.HandleTable.GenerateHandle(acquirable, out _acquirableEventHandle) != Ryujinx.Horizon.Common.Result.Success)
                 {
                     throw new System.InvalidOperationException("Out of handles!");
                 }

@@ -367,6 +367,15 @@ namespace Ryujinx.HLE.HOS.Services.Vi
         {
             BufferQueueProducer producer = Producer(context);
 
+            if (producer == null)
+            {
+                // The applet is being closed: its layer goes before its process does.
+                slot = -1;
+                fence = AndroidFence.NoFence;
+
+                return Status.NoInit;
+            }
+
             Status status = producer.DequeueBuffer(out slot, out fence, false, Width, Height, PixelFormat.Rgba8888, 0);
 
             if (status == Status.Success || status == (Status)1 /* buffer needs reallocation */)
@@ -406,19 +415,24 @@ namespace Ryujinx.HLE.HOS.Services.Vi
                 Fence = fence,
             };
 
-            return Producer(context).QueueBuffer(slot, ref input, out _);
+            return Producer(context)?.QueueBuffer(slot, ref input, out _) ?? Status.NoInit;
         }
 
         public void Cancel(ServiceCtx context, int slot)
         {
             AndroidFence fence = AndroidFence.NoFence;
 
-            Producer(context).CancelBuffer(slot, ref fence);
+            Producer(context)?.CancelBuffer(slot, ref fence);
         }
 
         public KReadableEvent AcquirableEvent(ServiceCtx context)
         {
-            BufferQueueCore core = Producer(context).Core;
+            BufferQueueCore core = Producer(context)?.Core;
+
+            if (core == null)
+            {
+                return null;
+            }
 
             // The queue only raises its "a buffer is free" event for a client that asked for
             // it; through the binder that is what fetching the native handle does.

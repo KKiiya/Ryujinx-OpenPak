@@ -78,6 +78,11 @@ namespace Ryujinx.HLE.HOS
             _cpuContext.InvalidateCacheRegion(address, size);
         }
 
+        public void PrepareModule(ulong address, ulong size, string name)
+        {
+            _cpuContext.PrepareModule(address, size, name);
+        }
+
         public void Dispose()
         {
             if (_memoryManager is IRefCounted rc)

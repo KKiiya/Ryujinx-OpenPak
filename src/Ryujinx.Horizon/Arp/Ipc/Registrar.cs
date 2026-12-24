@@ -4,23 +4,26 @@ using Ryujinx.Horizon.Sdk.Arp.Detail;
 using Ryujinx.Horizon.Sdk.Ns;
 using Ryujinx.Horizon.Sdk.Sf;
 using Ryujinx.Horizon.Sdk.Sf.Hipc;
-using System;
 
 namespace Ryujinx.Horizon.Arp.Ipc
 {
     partial class Registrar : IRegistrar, IServiceObject
     {
         private readonly ApplicationInstance _applicationInstance;
+        private readonly ulong _applicationInstanceId;
 
-        public Registrar(ApplicationInstance applicationInstance)
+        public Registrar(ApplicationInstance applicationInstance, ulong applicationInstanceId)
         {
             _applicationInstance = applicationInstance;
+            _applicationInstanceId = applicationInstanceId;
         }
 
         [CmifCommand(0)]
         public Result Issue(out ulong applicationInstanceId)
         {
-            throw new NotImplementedException();
+            applicationInstanceId = _applicationInstanceId;
+
+            return Result.Success;
         }
 
         [CmifCommand(1)]

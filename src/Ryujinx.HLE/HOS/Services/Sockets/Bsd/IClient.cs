@@ -645,7 +645,11 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                     if (!hadUnexpected)
                     {
                         updateCount = accumUpdate + deadFdCount;
-                        errno = updateCount > 0 ? LinuxError.SUCCESS : LinuxError.ETIMEDOUT;
+
+                        // A poll on sockets that runs out of time is not an error: it returns 0, as it did when it
+                        // blocked here. Splatoon 2 polls a connection being opened with whatever is left of a delay;
+                        // given an error when that was a few ms, it closed the connection (communication error).
+                        errno = updateCount > 0 || !hasEventFd ? LinuxError.SUCCESS : LinuxError.ETIMEDOUT;
                     }
 
                     context.PollResult = updateCount;
@@ -1089,7 +1093,12 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
                 }
             }
 
-            return WriteBsdResult(context, 0, errno);
+            WriteBsdResult(context, 0, errno);
+
+            // The length of the value read, after the result and the error.
+            context.ResponseData.Write(errno == LinuxError.SUCCESS ? (int)bufferSize : 0);
+
+            return ResultCode.Success;
         }
 
         [CommandCmif(18)]

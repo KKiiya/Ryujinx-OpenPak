@@ -15,6 +15,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Ryujinx.HLE.HOS.Applets.Browser
@@ -31,18 +32,21 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
 
         private readonly Horizon _system;
         private readonly object _bridgeLock = new();
-        private WebAppletLocalServer _activeServer;
+        private Action _cancelPage;
         private bool _bridgePending;
         private bool _exitRequested;
 
-        public BrowserApplet(Horizon system)
+        private readonly ulong _callerPid;
+
+        public BrowserApplet(Horizon system, ulong callerPid = 0)
         {
             _system = system;
+            _callerPid = callerPid;
         }
 
         public bool RequestExit()
         {
-            WebAppletLocalServer server;
+            Action cancelPage;
 
             lock (_bridgeLock)
             {
@@ -52,12 +56,49 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 }
 
                 _exitRequested = true;
-                server = _activeServer;
+                cancelPage = _cancelPage;
             }
 
-            server?.RequestCancel();
+            cancelPage?.Invoke();
 
             return true;
+        }
+
+        private void BeginPage()
+        {
+            lock (_bridgeLock)
+            {
+                _bridgePending = true;
+                _exitRequested = false;
+                _cancelPage = null;
+            }
+        }
+
+        private void EndPage()
+        {
+            lock (_bridgeLock)
+            {
+                _bridgePending = false;
+                _exitRequested = false;
+                _cancelPage = null;
+            }
+        }
+
+        // Registers what closes the current page, and closes it at once if the game already asked to.
+        private void SetCancelPage(Action cancelPage)
+        {
+            bool exitRequested;
+
+            lock (_bridgeLock)
+            {
+                _cancelPage = cancelPage;
+                exitRequested = _exitRequested;
+            }
+
+            if (exitRequested)
+            {
+                cancelPage?.Invoke();
+            }
         }
 
         private bool IsExitRequested()
@@ -136,7 +177,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             }
 
             // [OpenPak] Share and Lobby applets exist as pages on the OpenPak console server, the
-            // same pages a real Switch browser applet would load. Run the page in the host browser
+            // same pages a real Switch browser applet would load. Show the page over the game
             // through a loopback bridge that supplies the window.nx helpers and proxies the
             // page's same-origin OpenPak requests.
             if (_shimKind is ShimKind.Share or ShimKind.Lobby)
@@ -145,14 +186,30 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 return ResultCode.Success;
             }
 
-            // [OpenPak] The eShop button opens the OpenPak Shop page in the host browser
-            // through the same bridge the Share and Lobby applets use. An eshop_url.txt next
-            // to Ryujinx.exe still overrides the page with another address.
+            // [OpenPak] The eShop button opens the OpenPak Shop page through the same bridge the
+            // Share and Lobby applets use. An eshop_url.txt next to Ryujinx.exe still overrides
+            // the page with another address. The game is answered once the shop is closed.
             if (_shimKind == ShimKind.Shop)
             {
-                OpenOpenPakShop(_system);
+                BeginPage();
+
+                _ = Task.Run(async () =>
+                {
+                    await RunOpenPakShopAsync(_system, _callerPid, SetCancelPage);
+                    PushExitButtonResponse();
+                    EndPage();
+                });
+
+                return ResultCode.Success;
             }
 
+            PushExitButtonResponse();
+
+            return ResultCode.Success;
+        }
+
+        private void PushExitButtonResponse()
+        {
             byte[] response;
             string responseDescription;
 
@@ -183,18 +240,97 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             _normalSession.Push(response);
 
             AppletStateChanged?.Invoke(this, null);
+        }
 
-            return ResultCode.Success;
+        /// <summary>
+        /// Shows a page in the browser of the console when the HOME Menu asks for it, otherwise in the web view
+        /// of the emulator, or in the host browser when neither is available.
+        /// </summary>
+        /// <param name="callerPid">Process that asks for the page</param>
+        /// <param name="view">Handle that closes the view, null when the host browser was used</param>
+        /// <returns>True if the page was opened</returns>
+        private static bool TryShowPage(Horizon system, ulong callerPid, string title, string url, Action onClosed, out IDisposable view)
+        {
+            view = system == null ? null : ConsoleBrowser.TryOpen(system.Device, callerPid, url, null, onClosed);
+
+            return view != null || TryShowHostPage(system, title, url, onClosed, out view);
+        }
+
+        private static bool TryShowHostPage(Horizon system, string title, string url, Action onClosed, out IDisposable view)
+        {
+            view = null;
+
+            try
+            {
+                view = system?.Device.UIHandler?.DisplayWebApplet(title, new Uri(url), onClosed);
+
+                if (view != null)
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] web view failed: {ex.GetType().Name}: {ex.Message}");
+            }
+
+            Logger.Info?.Print(LogClass.ServiceAm, "[OpenPak][webapplet] no web view available, using the host browser");
+
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] could not open host browser: {ex.Message}");
+
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Shows the page of a bridge and waits for its result.
+        /// </summary>
+        /// <returns>The result of the page, or null if it couldn't be opened or timed out</returns>
+        private static async Task<WebAppletPageResult> RunPageAsync(Horizon system, ulong callerPid, string title, WebAppletLocalServer server, IEnumerable<BrowserArgument> forwarded, TimeSpan browserTimeout)
+        {
+            // Set before the page can load, a browser tab needs to be watched and our own view doesn't.
+            server.SetEmbedded(true);
+
+            IDisposable view = null;
+
+            if (system != null && ConsoleBrowser.IsAvailable(system.Device, callerPid))
+            {
+                server.UseConsoleAddress();
+                view = ConsoleBrowser.TryOpen(system.Device, callerPid, server.LocalUrl, forwarded, server.RequestCancel);
+
+                if (view == null)
+                {
+                    server.UseHostAddress();
+                }
+            }
+
+            if (view == null && !TryShowHostPage(system, title, server.LocalUrl, server.RequestCancel, out view))
+            {
+                return null;
+            }
+
+            using (view)
+            {
+                if (view == null)
+                {
+                    server.SetEmbedded(false);
+                }
+
+                return await server.WaitForResultAsync(view != null ? Timeout.InfiniteTimeSpan : browserTimeout);
+            }
         }
 
         private void StartBrowserAppletBridge(string lobbyParameter)
         {
-            lock (_bridgeLock)
-            {
-                _bridgePending = true;
-                _exitRequested = false;
-                _activeServer = null;
-            }
+            BeginPage();
 
             string titleId = (_system.Device.Processes.ActiveApplication?.ProgramId ?? 0).ToString("x16");
             string shimKind = _shimKind.ToString();
@@ -285,61 +421,18 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                         screenshotContentType,
                         token);
 
-                    bool exitRequested;
+                    SetCancelPage(server.RequestCancel);
 
-                    lock (_bridgeLock)
-                    {
-                        _activeServer = server;
-                        exitRequested = _exitRequested;
-                    }
-
-                    if (exitRequested)
-                    {
-                        server.RequestCancel();
-                    }
-                    else
+                    if (!IsExitRequested())
                     {
                         Logger.Info?.Print(LogClass.ServiceAm,
                             $"[OpenPak][webapplet] bridge opened {shimKind} page {upstreamHost}{upstreamPathAndQuery} at {server.LocalUrl} (screenshot={screenshot?.Length ?? 0} bytes)");
 
-                        try
-                        {
-                            Process.Start(new ProcessStartInfo
-                            {
-                                FileName = server.LocalUrl,
-                                UseShellExecute = true,
-                            });
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] could not open host browser: {ex.Message}");
-                            server.Dispose();
-                            server = null;
-                            lock (_bridgeLock)
-                            {
-                                _activeServer = null;
-                            }
-                        }
-                    }
+                        result = await RunPageAsync(_system, _callerPid, $"OpenPak {shimKind}", server, GetPageArguments(), TimeSpan.FromMinutes(10));
 
-                    if (server != null)
-                    {
-                        result = await server.WaitForResultAsync(TimeSpan.FromMinutes(10));
-
-                        if (result == null)
-                        {
-                            Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] bridge timed out shim={shimKind}");
-                            result = new WebAppletPageResult
-                            {
-                                Result = "cancel",
-                                CallbackUrl = shimKind == "Share" ? "https://localhost/share/result=cancel" : "https://localhost/lobby/",
-                            };
-                        }
-                        else
-                        {
-                            Logger.Info?.Print(LogClass.ServiceAm,
-                                $"[OpenPak][webapplet] bridge result shim={shimKind} result={result.Result} service={result.Service} id={result.Id}");
-                        }
+                        Logger.Info?.Print(LogClass.ServiceAm, result == null
+                            ? $"[OpenPak][webapplet] bridge not opened or timed out shim={shimKind}"
+                            : $"[OpenPak][webapplet] bridge result shim={shimKind} result={result.Result} service={result.Service} id={result.Id}");
                     }
                 }
             }
@@ -349,14 +442,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             }
             finally
             {
-                lock (_bridgeLock)
-                {
-                    if (ReferenceEquals(_activeServer, server))
-                    {
-                        _activeServer = null;
-                    }
-                }
-
+                SetCancelPage(null);
                 server?.Dispose();
             }
 
@@ -377,11 +463,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             _normalSession.Push(response);
             AppletStateChanged?.Invoke(this, null);
 
-            lock (_bridgeLock)
-            {
-                _bridgePending = false;
-                _exitRequested = false;
-            }
+            EndPage();
         }
 
         private string ResolveWebAppletToken()
@@ -430,6 +512,19 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             }
 
             return token ?? string.Empty;
+        }
+
+        /// <summary>
+        /// What the page information of the browser needs from the game: the user, and if the address is shown whole.
+        /// </summary>
+        private List<BrowserArgument> GetPageArguments()
+        {
+            return _arguments.FindAll(argument => argument.Type switch
+            {
+                WebArgTLVType.UserID => argument.Value.Length == 16 && argument.Value.AsSpan().ContainsAnyExcept((byte)0),
+                WebArgTLVType.DisplayUrlKind => argument.Value.Length == 1,
+                _ => false,
+            });
         }
 
         private uint? GetUInt32Argument(WebArgTLVType type)
@@ -533,10 +628,16 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
 
         /// <summary>
         /// [OpenPak] The eShop: the OpenPak Shop page (hac.lp1.savanna.srv.nintendo.net/top)
-        /// served through the host-browser bridge, with the OpenPak account token handed to
+        /// shown over the game through the bridge, with the OpenPak account token handed to
         /// the page. "eshop_url.txt" next to Ryujinx.exe still opens another address instead.
         /// </summary>
-        public static void OpenOpenPakShop(Horizon system)
+        /// <returns>A task that ends when the shop is closed</returns>
+        public static Task OpenOpenPakShop(Horizon system, ulong callerPid)
+        {
+            return Task.Run(() => RunOpenPakShopAsync(system, callerPid, _ => { }));
+        }
+
+        private static async Task RunOpenPakShopAsync(Horizon system, ulong callerPid, Action<Action> setCancelPage)
         {
             try
             {
@@ -545,8 +646,23 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
 
                 if (File.Exists(cfg) && File.ReadAllText(cfg).Trim() is { Length: > 0 } content)
                 {
-                    Process.Start(new ProcessStartInfo { FileName = content, UseShellExecute = true });
-                    Logger.Info?.Print(LogClass.ServiceAm, $"[eShop redirect] opened {content} in host browser");
+                    TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    setCancelPage(() => closed.TrySetResult());
+
+                    if (TryShowPage(system, callerPid, "eShop", content, () => closed.TrySetResult(), out IDisposable view))
+                    {
+                        Logger.Info?.Print(LogClass.ServiceAm, $"[eShop redirect] opened {content}");
+
+                        // Nothing tells when a tab of the host browser is closed, so don't wait for it.
+                        if (view != null)
+                        {
+                            using (view)
+                            {
+                                await closed.Task;
+                            }
+                        }
+                    }
+
                     return;
                 }
             }
@@ -555,10 +671,10 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 Logger.Warning?.Print(LogClass.ServiceAm, $"[eShop redirect] config read failed: {ex.Message}");
             }
 
-            _ = Task.Run(() => RunOpenPakShopBridgeAsync(system));
+            await RunOpenPakShopBridgeAsync(system, callerPid, setCancelPage);
         }
 
-        private static async Task RunOpenPakShopBridgeAsync(Horizon system)
+        private static async Task RunOpenPakShopBridgeAsync(Horizon system, ulong callerPid, Action<Action> setCancelPage)
         {
             const string UpstreamHost = "hac.lp1.savanna.srv.nintendo.net";
             const string UpstreamPath = "/top";
@@ -598,18 +714,20 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 Logger.Info?.Print(LogClass.ServiceAm,
                     $"[OpenPak][webapplet] opened Shop page {UpstreamHost}{UpstreamPath} at {server.LocalUrl} (token={(string.IsNullOrEmpty(token) ? "none" : "present")})");
 
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = server.LocalUrl,
-                    UseShellExecute = true,
-                });
+                setCancelPage(server.RequestCancel);
 
-                WebAppletPageResult result = await server.WaitForResultAsync(TimeSpan.FromMinutes(60));
+                WebAppletPageResult result = await RunPageAsync(system, callerPid, "OpenPak Shop", server, null, TimeSpan.FromMinutes(60));
 
                 Logger.Info?.Print(LogClass.ServiceAm,
                     result == null
-                        ? "[OpenPak][webapplet] Shop bridge timed out"
+                        ? "[OpenPak][webapplet] Shop not opened or timed out"
                         : $"[OpenPak][webapplet] Shop closed result={result.Result}");
+
+                // Like the console: what was chosen in the shop is downloaded once the shop has closed.
+                foreach ((string taskId, string titleId) in server.ShopDownloads)
+                {
+                    OpenPakShopDownloads.Start(taskId, titleId, token, system.Device.FileSystem.KeySet);
+                }
             }
             catch (Exception ex)
             {
@@ -618,6 +736,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             }
             finally
             {
+                setCancelPage(null);
                 server?.Dispose();
             }
         }

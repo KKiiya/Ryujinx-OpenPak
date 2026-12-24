@@ -1,0 +1,23 @@
+<window:StyleableWindow
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ext="clr-namespace:Ryujinx.Ava.Common.Markup"
+    xmlns:window="clr-namespace:Ryujinx.Ava.UI.Windows"
+    x:Class="Ryujinx.Ava.UI.Windows.WebAppletWindow"
+    CanResize="False"
+    ShowInTaskbar="False">
+    <Grid RowDefinitions="Auto,*">
+        <TextBlock
+            Name="PageTitle"
+            Margin="16,0"
+            VerticalAlignment="Center"
+            FontWeight="SemiBold" />
+        <Button
+            Name="CloseButton"
+            Margin="8"
+            HorizontalAlignment="Right"
+            Click="CloseButton_OnClick"
+            Content="{ext:Locale SettingsButtonClose}" />
+        <Panel Name="PageHost" Grid.Row="1" />
+    </Grid>
+</window:StyleableWindow>

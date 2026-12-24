@@ -10,11 +10,13 @@ using Ryujinx.Common.Configuration;
 using Ryujinx.Common.Logging;
 using Ryujinx.HLE.Exceptions;
 using Ryujinx.HLE.FileSystem;
+using Ryujinx.HLE.HOS.Applets.Browser;
 using Ryujinx.HLE.HOS.Services.Ssl.Types;
 using Ryujinx.OpenPak;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -207,12 +209,14 @@ namespace Ryujinx.HLE.HOS.Services.Ssl
 
                 requiredSize = 0;
                 hasAllCertificates = false;
+                bool trustedOnly = false;
 
                 foreach (CaCertificateId id in ids)
                 {
                     if (id == CaCertificateId.All || (uint)id == 0xFFFFFFFEu)
                     {
                         hasAllCertificates = true;
+                        trustedOnly = id != CaCertificateId.All;
 
                         break;
                     }
@@ -220,14 +224,30 @@ namespace Ryujinx.HLE.HOS.Services.Ssl
 
                 if (hasAllCertificates)
                 {
-                    entries = new CertStoreEntry[_certificates.Count];
-                    requiredSize = (_certificates.Count + 1) * Unsafe.SizeOf<BuiltInCertificateInfo>();
+                    // 0xFFFFFFFE leaves out the certificates kept only to be refused. The web applets
+                    // read at most 127 entries, end marker included, and firmware 22 has 127
+                    // certificates: with all of them the list is taken as broken.
+                    entries = [.. _certificates.Values.Where(entry => !trustedOnly || entry.Status == TrustedCertStatus.EnabledTrusted)];
 
-                    int i = 0;
-
-                    foreach (CertStoreEntry entry in _certificates.Values)
+                    // For the pages the emulator serves to the web applets.
+                    if (trustedOnly && LocalPageCertificates.Authority is byte[] authority)
                     {
-                        entries[i++] = entry;
+                        entries =
+                        [
+                            .. entries,
+                            new CertStoreEntry
+                            {
+                                Id = CaCertificateId.OpenPakLocalPages,
+                                Status = TrustedCertStatus.EnabledTrusted,
+                                Data = authority,
+                            },
+                        ];
+                    }
+
+                    requiredSize = (entries.Length + 1) * Unsafe.SizeOf<BuiltInCertificateInfo>();
+
+                    foreach (CertStoreEntry entry in entries)
+                    {
                         requiredSize += (entry.Data.Length + 3) & ~3;
                     }
 

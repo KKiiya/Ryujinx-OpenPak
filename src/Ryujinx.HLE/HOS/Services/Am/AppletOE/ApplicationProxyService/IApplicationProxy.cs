@@ -16,7 +16,9 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletOE.ApplicationProxyService
         // GetCommonStateGetter() -> object<nn::am::service::ICommonStateGetter>
         public ResultCode GetCommonStateGetter(ServiceCtx context)
         {
-            MakeObject(context, new ICommonStateGetter(context));
+            // A homebrew started from the album is an application too, with a message queue of its own. Given
+            // the one of the games, it waited forever for the foreground after a game was left with HOME.
+            MakeObject(context, new ICommonStateGetter(context, _pid));
 
             return ResultCode.Success;
         }
@@ -63,10 +65,8 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletOE.ApplicationProxyService
         {
             // [OpenPak, HOME Menu work] A program of the firmware run in the place of a game (the
             // initial setup) opens the applets of the firmware, as the HOME Menu does; games keep
-            // the emulator's own.
-            bool firmware = AppletAE.RealAppletManager.CallerIsSystemApplet(context.Device, _pid);
-
-            MakeObject(context, new ILibraryAppletCreator(firmware ? _pid : 0));
+            // the emulator's own, except for the web pages (see ConsoleBrowser).
+            MakeObject(context, new ILibraryAppletCreator(_pid));
 
             return ResultCode.Success;
         }

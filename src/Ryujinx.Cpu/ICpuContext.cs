@@ -59,5 +59,16 @@ namespace Ryujinx.Cpu
         /// <param name="address">CPU virtual address where the code starts</param>
         /// <param name="size">Size of the code range in bytes</param>
         void PrepareCodeRange(ulong address, ulong size);
+
+        /// <summary>
+        /// Indicates that a module was loaded by the running program, at an address that changes every time.
+        /// </summary>
+        /// <remarks>
+        /// Some execution engines might use this to recompile ahead what was used of the module before.
+        /// </remarks>
+        /// <param name="address">CPU virtual address where the code of the module starts</param>
+        /// <param name="size">Size of the code in bytes</param>
+        /// <param name="name">Name for the contents of the module, a hash of them</param>
+        void PrepareModule(ulong address, ulong size, string name) { }
     }
 }

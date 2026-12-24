@@ -110,6 +110,11 @@ namespace Ryujinx.HLE.HOS.Services.Nifm.StaticService
         {
             Logger.Stub?.PrintStub(LogClass.ServiceNifm);
 
+            // The state of the request changed: a program may wait for this before it reads it (the
+            // web applets take the console as offline until then).
+            _event0.ReadableEvent.Signal();
+            _event1.ReadableEvent.Signal();
+
             return ResultCode.Success;
         }
 

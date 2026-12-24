@@ -370,6 +370,39 @@ namespace Ryujinx.HLE.HOS.Services.Am.AppletAE.AllSystemAppletProxiesService.Sys
                 }
             }
         }
+
+        [CommandCmif(120)] // 11.0.0+
+        // GetAppletLaunchedHistory() -> (s32, buffer<nn::am::service::AppletId, 6>)
+        // The applet that asks, then the one that started it, and so on up to the game or the HOME Menu.
+        public ResultCode GetAppletLaunchedHistory(ServiceCtx context)
+        {
+            ulong position = context.Request.ReceiveBuff[0].Position;
+            int capacity = (int)(context.Request.ReceiveBuff[0].Size / sizeof(int));
+            int count = 0;
+            ulong pid = _pid;
+
+            while (count < capacity)
+            {
+                bool isApplet = RealAppletManager.TryGet(pid, out RealApplet applet);
+                AppletId id = isApplet ? applet.AppletId
+                    : RealAppletManager.CallerIsSystemApplet(context.Device, pid) ? AppletId.QLaunch
+                    : AppletId.Application;
+
+                context.Memory.Write(position + (ulong)(count++ * sizeof(int)), (int)id);
+
+                if (!isApplet)
+                {
+                    break;
+                }
+
+                pid = applet.CallerPid;
+            }
+
+            context.ResponseData.Write(count);
+
+            return ResultCode.Success;
+        }
+
         [CommandCmif(30)]
         // GetHomeButtonReaderLockAccessor() -> object<nn::am::service::ILockAccessor>
         public ResultCode GetHomeButtonReaderLockAccessor(ServiceCtx context)

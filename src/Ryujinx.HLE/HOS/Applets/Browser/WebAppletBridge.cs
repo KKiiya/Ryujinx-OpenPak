@@ -7,7 +7,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -27,7 +29,8 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
     }
 
     /// <summary>
-    /// Small loopback HTTP server that hosts an OpenPak web-applet page in the host browser.
+    /// Small loopback HTTP server that hosts an OpenPak web-applet page for the emulator's web view
+    /// (or the host browser, when no web view is available).
     /// The page keeps its normal same-origin API calls, which are forwarded to the OpenPak
     /// console server, while a small script shim supplies the window.nx functions the page
     /// expects from the Switch browser applet.
@@ -45,20 +48,26 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
         private CancellationTokenSource _pendingClose;
         private CancellationTokenSource _livenessWatchdog;
         private bool _pageAlive;
+        private volatile bool _embedded;
+        private bool _console;
+        private volatile X509Certificate2 _certificate;
 
         private readonly string _shimKind;
         private readonly string _upstreamHost;
         private readonly string _upstreamPathAndQuery;
         private readonly string _localPagePath;
-        private readonly byte[] _pageBytes;
+        private readonly string _localQuery;
+        private readonly string _page;
+        private volatile byte[] _pageBytes;
         private readonly byte[] _screenshot;
         private readonly string _screenshotName;
         private readonly string _screenshotContentType;
         private readonly string _token;
-        private readonly string _localBase;
+        private readonly Dictionary<string, string> _shopDownloads = [];
+        private string _localBase;
 
         public int Port { get; }
-        public string LocalUrl { get; }
+        public string LocalUrl { get; private set; }
 
         public WebAppletLocalServer(
             string shimKind,
@@ -76,6 +85,8 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             _upstreamHost = upstreamHost;
             _upstreamPathAndQuery = upstreamPathAndQuery;
             _localPagePath = localPagePath;
+            _localQuery = localQuery;
+            _page = Encoding.UTF8.GetString(page.BodyBytes);
             _screenshot = screenshot;
             _screenshotName = string.IsNullOrEmpty(screenshotName) ? "screenshot.jpg" : screenshotName;
             _screenshotContentType = string.IsNullOrEmpty(screenshotContentType) ? "image/jpeg" : screenshotContentType;
@@ -84,11 +95,41 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             _listener = new TcpListener(IPAddress.Loopback, 0);
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-            _localBase = $"http://127.0.0.1:{Port}";
-            LocalUrl = _localBase + localPagePath + localQuery;
+            SetBase($"http://127.0.0.1:{Port}");
 
-            string html = Encoding.UTF8.GetString(page.BodyBytes);
-            html = html.Replace("https://localhost", _localBase, StringComparison.Ordinal);
+            _acceptTask = Task.Run(AcceptLoopAsync);
+        }
+
+        /// <summary>
+        /// Serves the page for the browser of the console. To be called before the page is opened.
+        /// </summary>
+        public void UseConsoleAddress()
+        {
+            _console = true;
+
+            // The browser shows the address of the page and if it is encrypted: like on the console.
+            _certificate = LocalPageCertificates.Get(_upstreamHost);
+            LocalPageAddress.Add(Port, _upstreamHost);
+            SetBase($"https://{_upstreamHost}");
+        }
+
+        /// <summary>
+        /// Back to serving the page for the web view or browser of the host.
+        /// </summary>
+        public void UseHostAddress()
+        {
+            _console = false;
+            _certificate = null;
+            LocalPageAddress.Remove(Port);
+            SetBase($"http://127.0.0.1:{Port}");
+        }
+
+        private void SetBase(string localBase)
+        {
+            _localBase = localBase;
+            LocalUrl = _localBase + _localPagePath + _localQuery;
+
+            string html = _page.Replace("https://localhost", _localBase, StringComparison.Ordinal);
             if (_shimKind == "Shop")
             {
                 html = html.Replace("eshop://success", _localBase + "/__applet/shop/closed", StringComparison.Ordinal);
@@ -96,12 +137,27 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
 
             html = InjectBridge(html);
             _pageBytes = Encoding.UTF8.GetBytes(html);
+        }
 
-            _acceptTask = Task.Run(AcceptLoopAsync);
+        /// <summary>
+        /// Selects how the end of the page is detected. The emulator's own web view reports when it
+        /// is closed, while a browser tab can only be guessed from what the page sends.
+        /// </summary>
+        public void SetEmbedded(bool embedded)
+        {
+            _embedded = embedded;
 
-            // If the browser tab is closed before the injected script can report in,
-            // the game would otherwise wait until the long bridge timeout.
-            StartLivenessWatchdog(TimeSpan.FromSeconds(10));
+            if (embedded)
+            {
+                StopLivenessWatchdog();
+                CancelPendingClose();
+            }
+            else
+            {
+                // If the browser tab is closed before the injected script can report in,
+                // the game would otherwise wait until the long bridge timeout.
+                StartLivenessWatchdog(TimeSpan.FromSeconds(10));
+            }
         }
 
         public async Task<WebAppletPageResult> WaitForResultAsync(TimeSpan timeout)
@@ -277,24 +333,40 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 "nx.system=nx.system||{};" +
                 "nx.system.setUploadFile=function(input){" +
                 "if(!input){return;}" +
+                "var tries=0;" +
                 "function load(){fetch(CFG.baseUrl+'/__applet/screenshot',{cache:'no-store'}).then(function(r){" +
                 "if(!r.ok){throw new Error('screenshot '+r.status);}return r.blob();}).then(function(blob){" +
                 "var file=new File([blob],CFG.screenshotName,{type:blob.type||CFG.screenshotType||'image/jpeg'});" +
-                "var dt=new DataTransfer();dt.items.add(file);" +
-                "try{input.files=dt.files;}catch(e){}" +
-                "if(!input.files||!input.files.length){try{Object.defineProperty(input,'files',{value:dt.files,configurable:true});}catch(e){}}" +
+                // The browser of the console has no DataTransfer.items: the page gets the file in a plain list.
+                "try{var dt=new DataTransfer();dt.items.add(file);input.files=dt.files;}catch(e){}" +
+                "if(!input.files||!input.files.length){Object.defineProperty(input,'files',{value:[file],configurable:true});}" +
                 "input.dispatchEvent(new Event('change',{bubbles:true}));" +
-                "}).catch(function(e){console.warn('OpenPak web applet screenshot load failed',e);setTimeout(load,500);});}" +
+                "}).catch(function(e){" +
+                "if(++tries<5){setTimeout(load,500);return;}" +
+                "fetch(CFG.baseUrl+'/__applet/log',{method:'POST',body:'screenshot not loaded: '+e}).catch(function(){});" +
+                // Without a file, the page says that the capture can't be posted.
+                "input.dispatchEvent(new Event('change',{bubbles:true}));});}" +
                 "load();};" +
                 "nx.system.setNsaIdTokenAvailableCallback=function(cb){" +
                 "setTimeout(function(){if(CFG.token){cb(null,CFG.token);}else{cb('no_token',null);}},0);};" +
                 "nx.system.showError=function(e){console.warn('OpenPak web applet error',e);};" +
                 "nx.system.endApplet=function(){closeApplet(true);return true;};" +
                 "nx.footer=nx.footer||{};" +
-                "nx.footer.setAssign=function(id,label,handler){button(label||'Back',handler);};" +
-                "nx.footer.unsetAssign=function(){};" +
-                "nx.footer.setDefaultAssign=function(){};" +
-                "nx.playSystemSe=function(){};" +
+                // The browser of the console has its own button bar and sounds. Its B button goes back in the
+                // history, so a page that wants the button gets an entry of the history to go back from.
+                (_console ?
+                    "if(!nx.footer.setAssign){var onB=null,armed=false;" +
+                    "var arm=function(){if(onB&&!armed){armed=true;history.pushState({openpakB:1},'');}};" +
+                    "window.addEventListener('popstate',function(){armed=false;var h=onB;if(typeof h==='function'){try{h();}catch(_){}setTimeout(arm,0);}});" +
+                    "nx.footer.setAssign=function(id,label,handler){if(id==='B'){onB=handler;if(document.readyState==='complete'){arm();}else{window.addEventListener('load',function(){setTimeout(arm,0);});}}};" +
+                    "nx.footer.unsetAssign=function(id){if(id==='B'){onB=null;}};" +
+                    "nx.footer.setDefaultAssign=function(){};}" +
+                    "nx.playSystemSe=nx.playSystemSe||function(){};"
+                    :
+                    "nx.footer.setAssign=function(id,label,handler){button(label||'Back',handler);};" +
+                    "nx.footer.unsetAssign=function(){};" +
+                    "nx.footer.setDefaultAssign=function(){};" +
+                    "nx.playSystemSe=function(){};") +
                 (_shimKind == "Shop" ?
                     "nx.endApplet=function(){closeApplet(true);return true;};" +
                     "var shop=nx.shop=nx.shop||{};" +
@@ -350,29 +422,83 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             }
         }
 
+        private async Task<Stream> OpenStreamAsync(TcpClient client)
+        {
+            X509Certificate2 certificate = _certificate;
+
+            if (certificate == null)
+            {
+                return client.GetStream();
+            }
+
+            SslStream stream = new(client.GetStream());
+
+            try
+            {
+                await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, _cancellation.Token);
+
+                return stream;
+            }
+            catch
+            {
+                await stream.DisposeAsync();
+
+                throw;
+            }
+        }
+
+        // Lets the browser read all of the answer and close first: closing with something of it still
+        // unread resets the connection.
+        private static async Task CloseStreamAsync(TcpClient client, Stream stream)
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(2));
+
+            try
+            {
+                if (stream is SslStream sslStream)
+                {
+                    await sslStream.ShutdownAsync();
+                }
+
+                client.Client.Shutdown(SocketShutdown.Send);
+
+                byte[] rest = new byte[1024];
+
+                while (await client.Client.ReceiveAsync(rest, timeout.Token) > 0)
+                {
+                }
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
+            {
+            }
+        }
+
         private async Task HandleClientAsync(TcpClient client)
         {
             using (client)
             {
                 try
                 {
-                    NetworkStream stream = client.GetStream();
+                    await using Stream stream = await OpenStreamAsync(client);
                     HttpRequest request = await ReadRequestAsync(stream, _cancellation.Token);
                     if (request == null)
                     {
+                        Logger.Warning?.Print(LogClass.ServiceAm, "[OpenPak][webapplet] connection closed without a request");
+
                         return;
                     }
 
                     await HandleRequestAsync(stream, request);
+                    await CloseStreamAsync(client, stream);
                 }
                 catch (Exception ex)
                 {
-                    Logger.Debug?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] local request failed: {ex.GetType().Name}: {ex.Message}");
+                    Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] local request failed: {ex.GetType().Name}: {ex.Message}");
                 }
             }
         }
 
-        private static async Task<HttpRequest> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
+        private static async Task<HttpRequest> ReadRequestAsync(Stream stream, CancellationToken cancellationToken)
         {
             byte[] buffer = new byte[MaxHeaderBytes];
             int total = 0;
@@ -474,7 +600,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             return -1;
         }
 
-        private async Task HandleRequestAsync(NetworkStream stream, HttpRequest request)
+        private async Task HandleRequestAsync(Stream stream, HttpRequest request)
         {
             string target = request.Target ?? "/";
             string path = target;
@@ -508,7 +634,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                     CancelPendingClose();
                     RequestCancel();
                 }
-                else
+                else if (!_embedded)
                 {
                     ScheduleClose();
                 }
@@ -519,7 +645,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
 
             CancelPendingClose();
 
-            if (path.Equals(_localPagePath, StringComparison.OrdinalIgnoreCase))
+            if (!_embedded && path.Equals(_localPagePath, StringComparison.OrdinalIgnoreCase))
             {
                 // The inline script runs as soon as the page arrives; if the tab is
                 // closed during loading it never announces itself.
@@ -529,6 +655,15 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
                 }
 
                 StartLivenessWatchdog(TimeSpan.FromSeconds(4));
+            }
+
+            if (path.Equals("/__applet/log", StringComparison.OrdinalIgnoreCase))
+            {
+                string text = Encoding.UTF8.GetString(request.Body, 0, Math.Min(request.Body.Length, 500)).ReplaceLineEndings(" ");
+
+                Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] page: {text}");
+                await WriteResponseAsync(stream, 204, "text/plain", Array.Empty<byte>());
+                return;
             }
 
             if (path.Equals("/__applet/screenshot", StringComparison.OrdinalIgnoreCase))
@@ -585,6 +720,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             if (path.Equals(_localPagePath, StringComparison.OrdinalIgnoreCase))
             {
                 await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", _pageBytes);
+                Logger.Info?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] page served ({_pageBytes.Length} bytes)");
                 return;
             }
 
@@ -596,10 +732,58 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
 
             // Forward other page assets/requests to the same OpenPak applet host.
             OpenPakResponse upstream = OpenPakHttp.Send(request.Method, _upstreamHost, target, GetHeader(request, "Content-Type"), request.Body, GetForwardHeaders(request));
+
+            if (_shimKind == "Shop" && request.Method == "POST" && upstream.Status == 200)
+            {
+                NoteShopDownload(path, upstream.Body);
+            }
+
             await WriteProxyResponseAsync(stream, upstream);
         }
 
-        private void ProxyOpenPakRequest(NetworkStream stream, HttpRequest request, string target, string path)
+        /// <summary>The downloads the shop page registered and did not cancel: title by task.</summary>
+        public KeyValuePair<string, string>[] ShopDownloads
+        {
+            get
+            {
+                lock (_shopDownloads)
+                {
+                    return [.. _shopDownloads];
+                }
+            }
+        }
+
+        private void NoteShopDownload(string path, string answer)
+        {
+            const string Tasks = "/ashigaru/api/v1/tasks";
+            const string Cancel = "/cancel";
+
+            try
+            {
+                if (path == Tasks)
+                {
+                    using JsonDocument task = JsonDocument.Parse(answer);
+
+                    lock (_shopDownloads)
+                    {
+                        _shopDownloads[task.RootElement.GetProperty("id").GetString()] = task.RootElement.GetProperty("title_id").GetString();
+                    }
+                }
+                else if (path.StartsWith(Tasks + "/", StringComparison.Ordinal) && path.EndsWith(Cancel, StringComparison.Ordinal))
+                {
+                    lock (_shopDownloads)
+                    {
+                        _shopDownloads.Remove(path[(Tasks.Length + 1)..^Cancel.Length]);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+            {
+                Logger.Warning?.Print(LogClass.ServiceAm, $"[OpenPak][webapplet] shop download not understood: {ex.Message}");
+            }
+        }
+
+        private void ProxyOpenPakRequest(Stream stream, HttpRequest request, string target, string path)
         {
             string contentType = GetHeader(request, "Content-Type");
             List<KeyValuePair<string, string>> headers = GetForwardHeaders(request);
@@ -627,7 +811,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             return request.Headers.TryGetValue(name, out string value) ? value : string.Empty;
         }
 
-        private static async Task WriteProxyResponseAsync(NetworkStream stream, OpenPakResponse response)
+        private static async Task WriteProxyResponseAsync(Stream stream, OpenPakResponse response)
         {
             if (response.Status == 0)
             {
@@ -639,7 +823,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             await WriteResponseAsync(stream, response.Status, contentType, response.BodyBytes, null, response.Location);
         }
 
-        private static async Task WriteResponseAsync(NetworkStream stream, int status, string contentType, byte[] body, string fileName = null, string location = null)
+        private static async Task WriteResponseAsync(Stream stream, int status, string contentType, byte[] body, string fileName = null, string location = null)
         {
             StringBuilder builder = new();
             builder.Append("HTTP/1.1 ").Append(status).Append(' ').Append(ReasonPhrase(status)).Append("\r\n");
@@ -726,6 +910,7 @@ namespace Ryujinx.HLE.HOS.Applets.Browser
             _listener.Stop();
             _listener.Dispose();
             _cancellation.Dispose();
+            LocalPageAddress.Remove(Port);
         }
 
         private sealed class HttpRequest

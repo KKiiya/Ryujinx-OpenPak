@@ -64,6 +64,7 @@ namespace Ryujinx.HLE.HOS.Services.Ssl.Types
         SecurityCommunicationRootCA,
 
         OpenPak = 2000,
+        OpenPakLocalPages = 2001,
 
         All = uint.MaxValue,
     }

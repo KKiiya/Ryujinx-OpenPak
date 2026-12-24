@@ -114,12 +114,18 @@ namespace Ryujinx.Cpu
                 Mask |= level.Mask;
             }
             
-            _fillBlock = new MemoryBlock(MemoryBlock.GetPageSize() << 10, MemoryAllocationFlags.Mirrorable);
+            // Windows sets memory aside to describe every mapped page: a fill block mapped over the whole table (1 TiB
+            // for A64) takes 2 GiB for each process, and with the HOME Menu, a game and an applet running, the system
+            // ran out of it. There the pages stay unmapped, and the signal handler maps each one on its first use.
+            if (!OperatingSystem.IsWindows())
+            {
+                _fillBlock = new MemoryBlock(MemoryBlock.GetPageSize() << 10, MemoryAllocationFlags.Mirrorable);
+            }
             
             // We need to use the full size, as some games dynamically expand the code range (e.g. SSBU)
             // Limiting the size to only the requested code range will cause crashes
             // This should not be an issue tho, as the SparseBlock dynamically allocates memory as needed, and
-            // Falls back to the fill block in case guest code tries to call an unmapped function.
+            // Falls back to the fill value in case guest code tries to call an unmapped function.
             ulong bottomLevelSize = (1ul << Levels.Last().Length) * (ulong)sizeof(TEntry);
 
             _block = new TableSparseBlock(bottomLevelSize, EnsureMapped, InitLeafPage, _fillBlock);
@@ -231,7 +237,7 @@ namespace Ryujinx.Cpu
             }
 
             _block.Dispose();
-            _fillBlock.Dispose();
+            _fillBlock?.Dispose();
 
             _disposed = true;
         }

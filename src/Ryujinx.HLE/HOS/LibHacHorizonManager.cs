@@ -70,9 +70,25 @@ namespace Ryujinx.HLE.HOS
 #pragma warning restore IDE0055
         }
 
-        public void InitializeApplicationClient(ProgramId programId, in Npdm npdm)
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, HorizonClient> _clientsByPid = new();
+
+        /// <summary>
+        /// Ties the client just made for a program to its process. With the HOME Menu several programs run at
+        /// once, and each has its own file system permissions.
+        /// </summary>
+        public void SetProcessClient(ulong pid, HorizonClient client) => _clientsByPid[pid] = client;
+
+        public void RemoveProcessClient(ulong pid) => _clientsByPid.TryRemove(pid, out _);
+
+        public HorizonClient GetProcessClient(ulong pid) => _clientsByPid.TryGetValue(pid, out HorizonClient client) ? client : ApplicationClient;
+
+        public HorizonClient InitializeApplicationClient(ProgramId programId, in Npdm npdm)
         {
-            ApplicationClient = Server.CreateHorizonClient(new ProgramLocation(programId, StorageId.BuiltInUser), npdm.FsAccessControlData, npdm.FsAccessControlDescriptor);
+            HorizonClient client = Server.CreateHorizonClient(new ProgramLocation(programId, StorageId.BuiltInUser), npdm.FsAccessControlData, npdm.FsAccessControlDescriptor);
+
+            ApplicationClient = client;
+
+            return client;
         }
 
         private static AccessControlBits.Bits AccountFsPermissions => AccessControlBits.Bits.SystemSaveData |

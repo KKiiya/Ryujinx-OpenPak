@@ -367,6 +367,9 @@ namespace Ryujinx.Ava.UI.Applet
             return sent;
         }
 
+        public IDisposable DisplayWebApplet(string title, Uri url, Action onClosed)
+            => WebAppletWindow.Open(_parent, title, url, onClosed);
+
         public UserProfile ShowPlayerSelectDialog()
         {
             UserId selected = UserId.Null;

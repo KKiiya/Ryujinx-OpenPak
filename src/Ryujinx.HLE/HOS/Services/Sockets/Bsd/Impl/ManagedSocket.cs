@@ -251,6 +251,11 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd.Impl
                 remoteEndPoint = redirected;
             }
 
+            if (Applets.Browser.LocalPageAddress.TryRedirect(remoteEndPoint, out IPEndPoint page))
+            {
+                remoteEndPoint = page;
+            }
+
             bool isLDNPrivateIP = remoteEndPoint.Address.ToString().StartsWith("192.168.")
                                   || IPAddress.IsLoopback(remoteEndPoint.Address)
                                   || (remoteEndPoint.Address.IsIPv4MappedToIPv6 && IPAddress.IsLoopback(remoteEndPoint.Address.MapToIPv4()));

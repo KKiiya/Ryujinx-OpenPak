@@ -30,14 +30,14 @@ namespace Ryujinx.Horizon.Arp.Ipc
                 {
                     _applicationInstanceManager.Entries[1] = new ApplicationInstance();
 
-                    registrar = new Registrar(_applicationInstanceManager.Entries[1]);
+                    registrar = new Registrar(_applicationInstanceManager.Entries[1], 1);
                 }
             }
             else
             {
                 _applicationInstanceManager.Entries[0] = new ApplicationInstance();
 
-                registrar = new Registrar(_applicationInstanceManager.Entries[0]);
+                registrar = new Registrar(_applicationInstanceManager.Entries[0], 0);
             }
 
             return Result.Success;
@@ -51,7 +51,12 @@ namespace Ryujinx.Horizon.Arp.Ipc
                 _applicationInstanceManager.Entries[applicationInstanceId] = null;
             }
 
-            Os.SignalSystemEvent(ref _applicationInstanceManager.SystemEvent);
+            // The emulator itself frees the place of a game of the HOME Menu, from a thread without
+            // system calls: the place is free, there is only no way to signal it from there.
+            if (HorizonStatic.Syscall != null)
+            {
+                Os.SignalSystemEvent(ref _applicationInstanceManager.SystemEvent);
+            }
 
             return Result.Success;
         }

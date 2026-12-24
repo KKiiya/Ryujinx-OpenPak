@@ -87,6 +87,12 @@ namespace Ryujinx.HLE.HOS.Services.Fs
         {
             _pid = context.Request.HandleDesc.PId;
 
+            // The permissions are those of the program that calls, not of the last one loaded: with the overlay
+            // loading right after a game, the game was refused the microSD card.
+            HorizonClient client = context.Device.System.LibHacHorizonManager.GetProcessClient(_pid);
+            using SharedRef<LibHac.FsSrv.Sf.IFileSystemProxy> fileSystemProxy = client.Fs.Impl.GetFileSystemProxyServiceObject();
+            _baseFileSystemProxy.SetByMove(ref fileSystemProxy.Ref);
+
             return ResultCode.Success;
         }
 

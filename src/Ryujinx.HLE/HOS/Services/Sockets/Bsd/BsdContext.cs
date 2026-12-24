@@ -88,6 +88,9 @@ namespace Ryujinx.HLE.HOS.Services.Sockets.Bsd
 
         public void BuildMask(List<IFileDescriptor> fds, Span<byte> mask)
         {
+            // Only the descriptors that are ready are returned: the buffer of the program may still hold older bits.
+            mask.Clear();
+
             foreach (IFileDescriptor descriptor in fds)
             {
                 int fd = _fds.IndexOf(descriptor);

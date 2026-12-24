@@ -18,6 +18,9 @@ namespace Ryujinx.HLE.HOS
         public string UpdatePath;
         public string[] DlcPaths = [];
 
+        // When it was last played (UTC), if ever: the HOME Menu shows the latest first.
+        public DateTime? LastPlayed;
+
         private static long SizeOf(string path)
         {
             try
@@ -50,6 +53,11 @@ namespace Ryujinx.HLE.HOS
         /// </summary>
         public static Func<HomeMenuTitle, bool> Delete { get; set; }
 
+        /// <summary>
+        /// A game of the HOME Menu starts or ends: records when it was last played (set by the interface).
+        /// </summary>
+        public static Action<ulong> Played { get; set; }
+
         public static void SetProvider(Func<IReadOnlyList<HomeMenuTitle>> provider)
         {
             _provider = provider;
@@ -78,6 +86,25 @@ namespace Ryujinx.HLE.HOS
             catch (Exception)
             {
                 return [];
+            }
+        }
+
+        /// <summary>
+        /// The titles as the console orders them: the last played first. Those never played follow, in library order.
+        /// </summary>
+        public static IEnumerable<HomeMenuTitle> TitlesByLastPlayed()
+            => System.Linq.Enumerable.OrderByDescending(Titles(), title => title.LastPlayed ?? DateTime.MinValue);
+
+        public static void NotifyPlayed(ulong id)
+        {
+            try
+            {
+                Played?.Invoke(id);
+            }
+            catch (Exception e)
+            {
+                // The game goes on: only its place in the list is lost.
+                Ryujinx.Common.Logging.Logger.Warning?.Print(Ryujinx.Common.Logging.LogClass.Service, $"[home] play date of {id:X16} not saved ({e.Message})");
             }
         }
 

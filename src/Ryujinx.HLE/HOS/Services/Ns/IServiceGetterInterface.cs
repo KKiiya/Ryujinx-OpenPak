@@ -142,7 +142,7 @@ namespace Ryujinx.HLE.HOS.Services.Ns
             int capacity = (int)(context.Request.ReceiveBuff[0].Size / RecordSize);
             int count = 0;
 
-            foreach (Ryujinx.HLE.HOS.HomeMenuTitle title in Ryujinx.HLE.HOS.HomeMenuLibrary.Titles())
+            foreach (Ryujinx.HLE.HOS.HomeMenuTitle title in Ryujinx.HLE.HOS.HomeMenuLibrary.TitlesByLastPlayed())
             {
                 if (count == capacity)
                 {
