@@ -43,6 +43,9 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
         /// <summary>[OpenPak, HOME Menu work] The layer of the overlay applet, laid over the one on screen.</summary>
         public long OverlayLayerId { get; private set; }
 
+        // The layer of the overlay applet, back over the screen after an applet that draws over its caller.
+        private long _systemOverlayLayerId;
+
         private class Layer
         {
             public int ProducerBinderId;
@@ -265,6 +268,17 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
             {
                 layer.State = LayerState.ManagedClosed;
             }
+
+            if (OverlayLayerId == layerId)
+            {
+                if (_systemOverlayLayerId == layerId)
+                {
+                    _systemOverlayLayerId = 0;
+                }
+
+                OverlayLayerId = _systemOverlayLayerId;
+                _device.Gpu.Window.ClearOverlayThreadSafe();
+            }
         }
 
         public void SetRenderLayer(long layerId)
@@ -276,6 +290,18 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
                 Layer layer = layerId != 0 ? GetLayerByIdLocked(layerId) : null;
 
                 if (layer != null && Am.AppletAE.RealAppletManager.IsOverlay(layer.Owner))
+                {
+                    if (OverlayLayerId == _systemOverlayLayerId)
+                    {
+                        OverlayLayerId = layerId;
+                    }
+
+                    _systemOverlayLayerId = layerId;
+
+                    return;
+                }
+
+                if (layer != null && Am.AppletAE.RealAppletManager.DrawsOverCaller(layer.Owner))
                 {
                     OverlayLayerId = layerId;
 
@@ -482,6 +508,11 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
 
         private bool QueueOverlay(Layer layer, BufferItem item, NvMapHandle map, TextureCallbackInformation information)
         {
+            if (layer.State == LayerState.ManagedClosed)
+            {
+                return false; // closed while the GPU was still drawing
+            }
+
             return _device.Gpu.Window.SetOverlayThreadSafe(
                 layer.Owner,
                 map.Address + (ulong)item.GraphicBuffer.Object.Buffer.Surfaces[0].Offset,
@@ -564,7 +595,8 @@ namespace Ryujinx.HLE.HOS.Services.SurfaceFlinger
                 crop,
                 AcquireBuffer,
                 ReleaseBuffer,
-                textureCallbackInformation))
+                textureCallbackInformation,
+                keepScale: Vi.SystemSharedBuffer.Of(layer.Owner) != null))
             {
                 if (item.Fence.FenceCount == 0)
                 {

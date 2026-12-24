@@ -697,7 +697,10 @@ namespace Ryujinx.Graphics.Gpu.Image
                     _flushBufferImported = false;
                 }
 
-                Storage.BlacklistScale();
+                if (!Storage.KeepScale)
+                {
+                    Storage.BlacklistScale();
+                }
             }
 
             int sliceStart = handle.BaseSlice;

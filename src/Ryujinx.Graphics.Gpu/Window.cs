@@ -57,6 +57,11 @@ namespace Ryujinx.Graphics.Gpu
             public object UserObj { get; }
 
             /// <summary>
+            /// Indicates if the texture keeps its scale when its data is read back often.
+            /// </summary>
+            public bool KeepScale { get; }
+
+            /// <summary>
             /// Creates a new instance of the presentation texture.
             /// </summary>
             /// <param name="cache">Texture cache used to look for the texture to be presented</param>
@@ -66,6 +71,7 @@ namespace Ryujinx.Graphics.Gpu
             /// <param name="acquireCallback">Texture acquire callback</param>
             /// <param name="releaseCallback">Texture release callback</param>
             /// <param name="userObj">User defined object passed to the release callback, can be used to identify the texture</param>
+            /// <param name="keepScale">Indicates if the texture keeps its scale when its data is read back often</param>
             public PresentationTexture(
                 TextureCache cache,
                 TextureInfo info,
@@ -73,7 +79,8 @@ namespace Ryujinx.Graphics.Gpu
                 ImageCrop crop,
                 Action<GpuContext, object> acquireCallback,
                 Action<object> releaseCallback,
-                object userObj)
+                object userObj,
+                bool keepScale = false)
             {
                 Cache = cache;
                 Info = info;
@@ -82,6 +89,7 @@ namespace Ryujinx.Graphics.Gpu
                 AcquireCallback = acquireCallback;
                 ReleaseCallback = releaseCallback;
                 UserObj = userObj;
+                KeepScale = keepScale;
             }
         }
 
@@ -91,6 +99,7 @@ namespace Ryujinx.Graphics.Gpu
         // laid over each frame until the next one comes (its buffer is held until then).
         private PresentationTexture? _overlay;
         private readonly object _overlayLock = new();
+        private volatile bool _overlayRemoved;
 
         // [OpenPak] The notification of the emulator: its picture (RGBA, straight alpha), made a
         // texture on the next frame, and its place (parts of the picture).
@@ -135,6 +144,7 @@ namespace Ryujinx.Graphics.Gpu
         /// <param name="acquireCallback">Texture acquire callback</param>
         /// <param name="releaseCallback">Texture release callback</param>
         /// <param name="userObj">User defined object passed to the release callback</param>
+        /// <param name="keepScale">Indicates if the texture keeps its scale when its data is read back often</param>
         /// <exception cref="ArgumentException">Thrown when <paramref name="pid"/> is invalid</exception>
         /// <returns>True if the frame was added to the queue, false otherwise</returns>
         public bool EnqueueFrameThreadSafe(
@@ -150,7 +160,8 @@ namespace Ryujinx.Graphics.Gpu
             ImageCrop crop,
             Action<GpuContext, object> acquireCallback,
             Action<object> releaseCallback,
-            object userObj)
+            object userObj,
+            bool keepScale = false)
         {
             if (!_context.PhysicalMemoryRegistry.TryGetValue(pid, out PhysicalMemory physicalMemory))
             {
@@ -197,7 +208,8 @@ namespace Ryujinx.Graphics.Gpu
                 crop,
                 acquireCallback,
                 releaseCallback,
-                userObj));
+                userObj,
+                keepScale));
 
             return true;
         }
@@ -240,6 +252,23 @@ namespace Ryujinx.Graphics.Gpu
             previous?.ReleaseCallback(previous.Value.UserObj);
 
             return true;
+        }
+
+        /// <summary>
+        /// [OpenPak] Nothing is laid over the frames any more, the program that drew it is over.
+        /// </summary>
+        public void ClearOverlayThreadSafe()
+        {
+            PresentationTexture? previous;
+
+            lock (_overlayLock)
+            {
+                previous = _overlay;
+                _overlay = null;
+                _overlayRemoved = true;
+            }
+
+            previous?.ReleaseCallback(previous.Value.UserObj);
         }
 
         /// <summary>[OpenPak] The picture of the notification of the emulator (RGBA, straight alpha).</summary>
@@ -307,6 +336,12 @@ namespace Ryujinx.Graphics.Gpu
 
             if (overlay is not { } pt)
             {
+                if (_overlayRemoved)
+                {
+                    _overlayRemoved = false;
+                    _context.Renderer.Window.SetOverlay(null);
+                }
+
                 return;
             }
 
@@ -345,6 +380,11 @@ namespace Ryujinx.Graphics.Gpu
                 pt.AcquireCallback(_context, pt.UserObj);
 
                 Image.Texture texture = pt.Cache.FindOrCreateTexture(null, TextureSearchFlags.WithUpscale, pt.Info, 0, range: pt.Range);
+
+                if (pt.KeepScale)
+                {
+                    texture.Group.Storage.KeepScale = true;
+                }
 
                 pt.Cache.Tick();
 

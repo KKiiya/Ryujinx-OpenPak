@@ -106,6 +106,15 @@ namespace Ryujinx.Graphics.Gpu.Image
         /// </summary>
         public int InvalidatedSequence { get; private set; }
 
+        /// <summary>
+        /// True if the texture keeps its scale when its data is read back often.
+        /// </summary>
+        /// <remarks>
+        /// For the frame buffers of the HOME Menu and its applets: the system reads one each time an applet opens.
+        /// With only that one back at 1x, the picture shook as the frames went from one buffer to the next.
+        /// </remarks>
+        public bool KeepScale { get; set; }
+
         private int _depth;
         private int _layers;
         public int FirstLayer { get; private set; }
