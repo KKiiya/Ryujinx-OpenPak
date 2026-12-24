@@ -72,6 +72,12 @@ namespace Ryujinx.HLE.HOS.Kernel.Memory
         }
 
         /// <inheritdoc/>
+        protected override void PrepareForRelease(List<(ulong Address, ulong Size)> regions)
+        {
+            _cpuMemory.PrepareForRelease(regions);
+        }
+
+        /// <inheritdoc/>
         protected override Result UnmapMemory(ulong dst, ulong src, ulong pagesCount, KMemoryPermission oldDstPermission, KMemoryPermission newSrcPermission)
         {
             ulong size = pagesCount * PageSize;

@@ -413,6 +413,17 @@ namespace Ryujinx.Cpu.Jit
         }
 
         /// <inheritdoc/>
+        public void PrepareForRelease(IEnumerable<(ulong Address, ulong Size)> regions)
+        {
+            Tracking.EndProtection();
+
+            foreach ((ulong address, ulong size) in regions)
+            {
+                _addressSpace.Base.Reprotect(address, size, MemoryPermission.ReadAndWrite, false);
+            }
+        }
+
+        /// <inheritdoc/>
         public void TrackingReprotect(ulong va, ulong size, MemoryPermission protection, bool guest)
         {
             if (guest)

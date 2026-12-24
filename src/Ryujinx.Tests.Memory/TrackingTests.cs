@@ -43,6 +43,27 @@ namespace Ryujinx.Tests.Memory
         }
 
         [Test]
+        public void EndedProgramIsNotProtected()
+        {
+            int protections = 0;
+            _memoryManager.OnProtect += (_, _, _) => protections++;
+
+            RegionHandle handle = _tracking.BeginTracking(0, PageSize, 0);
+            handle.Reprotect();
+
+            Assert.NotZero(protections);
+
+            _tracking.EndProtection();
+            protections = 0;
+
+            handle.Reprotect();
+            _tracking.VirtualMemoryEvent(0, 4, true);
+            handle.Dispose();
+
+            Assert.Zero(protections);
+        }
+
+        [Test]
         public void SingleRegion()
         {
             RegionHandle handle = _tracking.BeginTracking(0, PageSize, 0);

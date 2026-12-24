@@ -748,6 +748,8 @@ namespace Ryujinx.HLE.HOS.Kernel.Memory
 
             if (size > HeapRegionEnd - HeapRegionStart || size > _heapCapacity)
             {
+                Ryujinx.Common.Logging.Logger.Warning?.Print(Ryujinx.Common.Logging.LogClass.KernelSvc, $"Heap of {size / 1024} KiB asked: the limit is {Math.Min(HeapRegionEnd - HeapRegionStart, _heapCapacity) / 1024} KiB");
+
                 return KernelResult.OutOfMemory;
             }
 
@@ -787,6 +789,8 @@ namespace Ryujinx.HLE.HOS.Kernel.Memory
                     if (result != Result.Success)
                     {
                         CleanUpForError();
+
+                        Ryujinx.Common.Logging.Logger.Warning?.Print(Ryujinx.Common.Logging.LogClass.KernelSvc, $"Heap of {size / 1024} KiB asked ({sizeDelta / 1024} KiB more): {region.GetFreePages() * PageSize / 1024} KiB free of {region.Size / 1024} KiB");
 
                         return result;
                     }
@@ -991,6 +995,14 @@ namespace Ryujinx.HLE.HOS.Kernel.Memory
         /// code, heap and stacks). Nothing did: one program ran for the whole session. With
         /// programs started and ended next to the HOME Menu, the pool emptied after the first.
         /// </summary>
+        // What is free of the pool this process takes its memory from.
+        public (ulong Free, ulong Total) GetPoolSize()
+        {
+            KMemoryRegionManager region = GetMemoryRegionManager();
+
+            return (region.GetFreePages() * PageSize, region.Size);
+        }
+
         public ulong ReleaseOwnedMemory()
         {
             ulong released = 0;
@@ -1014,7 +1026,11 @@ namespace Ryujinx.HLE.HOS.Kernel.Memory
                     // What services borrowed too (transfer memory: closed later, they give nothing back
                     // from a program that ended, see KTransferMemory). Not what an IPC request in
                     // flight holds.
-                    if (info.State is MemoryState.Heap or MemoryState.CodeStatic or MemoryState.CodeMutable or MemoryState.Stack &&
+                    // And the second views a program made of its own memory (a mod that hooks the game maps its
+                    // code again to write to it): each one keeps the pages from going back.
+                    if (info.State is MemoryState.Heap or MemoryState.CodeStatic or MemoryState.CodeMutable or MemoryState.Stack or
+                            MemoryState.ProcessMemory or MemoryState.ModCodeStatic or MemoryState.ModCodeMutable or
+                            MemoryState.CodeReadOnly or MemoryState.CodeWritable &&
                         info.IpcRefCount == 0 && (info.Attribute & MemoryAttribute.IpcMapped) == 0)
                     {
                         owned.Add((blockAddress, blockSize));
@@ -1027,6 +1043,8 @@ namespace Ryujinx.HLE.HOS.Kernel.Memory
 
                     address = blockAddress + blockSize;
                 }
+
+                PrepareForRelease(owned);
 
                 foreach ((ulong blockAddress, ulong blockSize) in owned)
                 {
@@ -1043,6 +1061,11 @@ namespace Ryujinx.HLE.HOS.Kernel.Memory
 
             return released;
         }
+
+        /// <summary>
+        /// Called before the memory of a process that ended is unmapped.
+        /// </summary>
+        protected virtual void PrepareForRelease(System.Collections.Generic.List<(ulong Address, ulong Size)> regions) { }
 
         public KMemoryInfo QueryMemory(ulong address)
         {

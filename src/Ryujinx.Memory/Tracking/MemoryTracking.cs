@@ -23,6 +23,8 @@ namespace Ryujinx.Memory.Tracking
 
         private readonly bool _singleByteGuestTracking;
 
+        private bool _protectionEnded;
+
         /// <summary>
         /// This lock must be obtained when traversing or updating the region-handle hierarchy.
         /// It is not required when reading dirty flags.
@@ -54,6 +56,17 @@ namespace Ryujinx.Memory.Tracking
 
             _virtualRegions = [];
             _guestVirtualRegions = [];
+        }
+
+        /// <summary>
+        /// Stops protecting memory, for a program that ended: nothing accesses it any more.
+        /// </summary>
+        public void EndProtection()
+        {
+            lock (TrackingLock)
+            {
+                _protectionEnded = true;
+            }
         }
 
         private (ulong address, ulong size) PageAlign(ulong address, ulong size)
@@ -365,7 +378,10 @@ namespace Ryujinx.Memory.Tracking
         /// <param name="guest">True if the protection is for guest access, false otherwise</param>
         internal void ProtectVirtualRegion(VirtualRegion region, MemoryPermission permission, bool guest)
         {
-            _memoryManager.TrackingReprotect(region.Address, region.Size, permission, guest);
+            if (!_protectionEnded)
+            {
+                _memoryManager.TrackingReprotect(region.Address, region.Size, permission, guest);
+            }
         }
 
         /// <summary>

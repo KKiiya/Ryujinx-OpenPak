@@ -235,5 +235,14 @@ namespace Ryujinx.Memory
         /// <param name="protection">Memory protection to set</param>
         /// <param name="guest">True if the protection is for guest access, false otherwise</param>
         void TrackingReprotect(ulong va, ulong size, MemoryPermission protection, bool guest);
+
+        /// <summary>
+        /// Indicates that the program using the memory ended, and that the given regions are about to be unmapped.
+        /// </summary>
+        /// <remarks>
+        /// Drops the protections kept for tracking, where restoring them on each unmap is slow.
+        /// </remarks>
+        /// <param name="regions">Mapped regions of the program</param>
+        void PrepareForRelease(IEnumerable<(ulong Address, ulong Size)> regions) { }
     }
 }
