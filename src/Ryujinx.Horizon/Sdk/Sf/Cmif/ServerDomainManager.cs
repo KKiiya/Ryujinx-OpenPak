@@ -84,10 +84,19 @@ namespace Ryujinx.Horizon.Sdk.Sf.Cmif
             private readonly ServerDomainManager _manager;
             private readonly LinkedList<EntryManager.Entry> _entries;
 
+            // The sessions that use the domain: a cloned session shares the one of the original.
+            private int _sessionCount;
+
             public Domain(ServerDomainManager manager)
             {
                 _manager = manager;
                 _entries = [];
+                _sessionCount = 1;
+            }
+
+            public void AddSession()
+            {
+                Interlocked.Increment(ref _sessionCount);
             }
 
             public override ServiceObjectHolder GetObject(int id)
@@ -136,6 +145,8 @@ namespace Ryujinx.Horizon.Sdk.Sf.Cmif
                     EntryManager.Entry entry = _manager._entryManager.AllocateEntry();
                     if (entry == null)
                     {
+                        UnreserveIds(outIds[..i]);
+
                         return SfResult.OutOfDomainEntries;
                     }
 
@@ -195,11 +206,42 @@ namespace Ryujinx.Horizon.Sdk.Sf.Cmif
                 }
             }
 
+            /// <summary>
+            /// Called when a session that uses the domain is closed. The last one gives the entries back:
+            /// they are shared by all the clients of the server, and most programs end without closing
+            /// their objects.
+            /// </summary>
             public void Dispose()
             {
-                foreach (EntryManager.Entry entry in _entries)
+                if (Interlocked.Decrement(ref _sessionCount) != 0)
                 {
-                    if (entry.Obj.ServiceObject is IDisposable disposableObj)
+                    return;
+                }
+
+                while (true)
+                {
+                    EntryManager.Entry entry;
+                    ServiceObjectHolder obj;
+
+                    lock (_manager._entryOwnerLock)
+                    {
+                        if (_entries.First == null)
+                        {
+                            break;
+                        }
+
+                        entry = _entries.First.Value;
+                        obj = entry.Obj;
+
+                        _entries.RemoveFirst();
+                        entry.Owner = null;
+                        entry.Obj = null;
+                        entry.Node = null;
+                    }
+
+                    _manager._entryManager.FreeEntry(entry);
+
+                    if (obj?.ServiceObject is IDisposable disposableObj)
                     {
                         disposableObj.Dispose();
                     }
@@ -234,6 +276,14 @@ namespace Ryujinx.Horizon.Sdk.Sf.Cmif
                 _domains.Add(domain);
                 return domain;
             }
+        }
+
+        /// <summary>
+        /// Notes one more session that uses the object, if it is a domain.
+        /// </summary>
+        public static void AddSession(IServiceObject obj)
+        {
+            (obj as Domain)?.AddSession();
         }
 
         public static void DestroyDomainServiceObject(DomainServiceObject obj)

@@ -12,7 +12,7 @@ namespace Ryujinx.Horizon.Prepo
 
         private const int PointerBufferSize = 0x80;
         private const int MaxDomains = 64;
-        private const int MaxDomainObjects = 16;
+        private const int MaxDomainObjects = 64;
         private const int MaxPortsCount = 6;
 
         private static readonly ManagerOptions _managerOptions = new(PointerBufferSize, MaxDomains, MaxDomainObjects, false);

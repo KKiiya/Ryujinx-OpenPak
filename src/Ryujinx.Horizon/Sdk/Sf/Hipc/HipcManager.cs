@@ -107,6 +107,7 @@ namespace Ryujinx.Horizon.Sdk.Sf.Hipc
             }
 
             Api.CreateSession(out int serverHandle, out clientHandle).AbortOnFailure();
+            ServerDomainManager.AddSession(clone.ServiceObject);
             manager.RegisterSession(serverHandle, clone).AbortOnFailure();
 
             return Result.Success;

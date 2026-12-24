@@ -10,7 +10,7 @@ namespace Ryujinx.Horizon.Friends
 
         private const int PointerBufferSize = 0xA00;
         private const int MaxDomains = 64;
-        private const int MaxDomainObjects = 16;
+        private const int MaxDomainObjects = 64;
         private const int MaxPortsCount = 5;
 
         private static readonly ManagerOptions _managerOptions = new(PointerBufferSize, MaxDomains, MaxDomainObjects, false);

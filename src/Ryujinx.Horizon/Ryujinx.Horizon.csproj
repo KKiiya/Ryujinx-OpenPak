@@ -16,4 +16,8 @@
     <PackageReference Include="Concentus" />
     <PackageReference Include="Ryujinx.LibHac" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ryujinx.Tests" />
+  </ItemGroup>
 </Project>
