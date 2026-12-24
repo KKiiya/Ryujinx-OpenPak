@@ -8,8 +8,7 @@ namespace Ryujinx.HLE.HOS
     /// <summary>
     /// Online patches built into the emulator for titles the signed NPLN patch catalog does not
     /// cover (see NplnPatchCatalog): Crash Team Racing (Demonware, not NPLN) and the HOME Menu
-    /// theme layouts. NPLN patches come only from the catalog, so a new game build no longer
-    /// needs an emulator release.
+    /// theme layouts. The NPLN patches for builds without a catalog patch are in NplnBuiltInPatches.
     /// Format IPS32: "IPS32", then {offset 4 bytes, size 2 bytes, data} records, then "EEOF".
     /// </summary>
     internal static class OpenPakS3Patches
