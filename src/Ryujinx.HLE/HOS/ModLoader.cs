@@ -947,6 +947,12 @@ namespace Ryujinx.HLE.HOS
 
                 if (OpenPakS3Patches.ApplyPatches(Convert.ToHexString(nso.BuildId).TrimEnd('0'), patch) == 0)
                 {
+                    // An NPLN game, or a version of one, that has no patch yet.
+                    if (NplnCertificateFinder.TryApply(Convert.ToHexString(nso.BuildId).TrimEnd('0'), nso.Program, (int)nso.TextOffset, (int)nso.TextSize))
+                    {
+                        count++;
+                    }
+
                     continue;
                 }
 
