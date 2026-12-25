@@ -125,7 +125,9 @@ namespace Ryujinx.Ava.Systems
 
             _archiveKind = OpenPakArchiveKindFromUrl(downloadUrl);
 
-            string updateFile = Path.Combine(_updateDir, "update.bin");
+            string updateFile = _archiveKind == ArchiveKind.AppImage
+                ? _appImagePath + ".update"
+                : Path.Combine(_updateDir, "update.bin");
 
             FATaskDialog taskDialog = new()
             {
@@ -143,11 +145,25 @@ namespace Ryujinx.Ava.Systems
                 try
                 {
                     await DownloadUpdateAsync(taskDialog, downloadUrl, updateFile);
-                    InstallUpdate(taskDialog, updateFile);
+
+                    if (_archiveKind == ArchiveKind.AppImage && OperatingSystem.IsLinux())
+                    {
+                        InstallAppImage(taskDialog, updateFile);
+                    }
+                    else
+                    {
+                        InstallUpdate(taskDialog, updateFile);
+                    }
                 }
                 catch (Exception ex)
                 {
                     downloadError = ex;
+
+                    if (_archiveKind == ArchiveKind.AppImage)
+                    {
+                        TryDeleteFile(updateFile);
+                    }
+
                     Logger.Warning?.Print(LogClass.Application, $"Update failed: {ex.Message}");
                     await Dispatcher.UIThread.InvokeAsync(() => taskDialog.Hide());
                 }
@@ -197,6 +213,10 @@ namespace Ryujinx.Ava.Systems
 
                 arguments.InsertRange(0, new List<string> { updaterScriptPath, baseBundlePath, newBundlePath, currentPid });
                 Process.Start("/bin/bash", arguments);
+            }
+            else if (_appImagePath is not null)
+            {
+                RestartAppImage(arguments);
             }
             else
             {
