@@ -1944,6 +1944,9 @@ namespace Ryujinx.Ava.UI.Windows
 
                 _isLoading = false;
                 _ = OpenPakOnlineCounts.RefreshAsync();
+
+                // [OpenPak] Covers a catalogue that finished downloading while the list was loading.
+                _ = OpenPakServiceCatalog.PublishAsync();
             })
             {
                 Name = "GUI.ApplicationLibraryThread",

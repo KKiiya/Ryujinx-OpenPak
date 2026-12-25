@@ -10,6 +10,7 @@ using LibHac.Ns;
 using LibHac.Tools.Fs;
 using LibHac.Tools.FsSystem;
 using LibHac.Tools.FsSystem.NcaUtils;
+using Ryujinx.Ava.Common;
 using Ryujinx.Ava.Common.Models;
 using Ryujinx.Ava.Systems.Configuration;
 using Ryujinx.Ava.Systems.Configuration.System;
@@ -801,6 +802,7 @@ namespace Ryujinx.Ava.Systems.AppLibrary
                         {
                             foreach (ApplicationData application in applications)
                             {
+                                OpenPakServiceCatalog.ApplyKnown(application);
                                 it.AddOrUpdate(application);
                                 LoadDlcForApplication(application);
                                 if (LoadTitleUpdatesForApplication(application))
@@ -1614,6 +1616,7 @@ namespace Ryujinx.Ava.Systems.AppLibrary
                 return;
 
             ApplicationData newApplication = newApplications.First(it => it.IdBase == appIdBase);
+            OpenPakServiceCatalog.ApplyKnown(newApplication);
             _applications.AddOrUpdate(newApplication);
         }
     }

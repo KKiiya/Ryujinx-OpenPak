@@ -119,6 +119,56 @@ namespace Ryujinx.Ava.Common
             }
         }
 
+        /// <summary>
+        /// Gives a game that isn't in the list yet the support info already known, so its label
+        /// appears together with the game instead of at the next refresh.
+        /// </summary>
+        public static void ApplyKnown(ApplicationData app)
+        {
+            ServiceListing listing;
+            lock (Sync)
+            {
+                if (_listings.Count == 0)
+                    return;
+
+                _listings.TryGetValue(app.IdBaseString, out listing);
+            }
+
+            Apply(app, listing, null, true);
+        }
+
+        /// <summary>Applies the support info already known to every listed game, without any request.</summary>
+        public static async Task PublishAsync()
+        {
+            if (_library == null)
+                return;
+
+            Dictionary<string, ServiceListing> snapshot = SnapshotListings();
+            bool valid = snapshot.Count > 0;
+            Dictionary<string, int> counts = OpenPakOnlineCounts.Snapshot();
+            bool countsFresh = OpenPakOnlineCounts.LastUpdated != default &&
+                DateTimeOffset.UtcNow - OpenPakOnlineCounts.LastUpdated <= TimeSpan.FromSeconds(60);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                foreach (ApplicationData app in _library.Applications.Items)
+                {
+                    snapshot.TryGetValue(app.IdBaseString, out ServiceListing listing);
+                    int? count = countsFresh && counts.TryGetValue(app.IdBaseString, out int n) ? n : null;
+                    Apply(app, listing, count, valid);
+                }
+            });
+        }
+
+        private static void Apply(ApplicationData app, ServiceListing listing, int? count, bool valid)
+        {
+            if (app.IsOpenPakCompatible)
+                return;
+
+            app.ApplyServiceAvailability(listing, count, valid);
+            app.ApplyServiceRequirements(valid);
+        }
+
         public static Task RefreshNowAsync() => RefreshAsync(true);
 
         public static async Task<ServiceLaunchDecision> EvaluateLaunchAsync(ApplicationData application)
@@ -181,8 +231,10 @@ namespace Ryujinx.Ava.Common
                     // Keep the last known catalogue when the public endpoint is unreachable.
                 }
 
+                // Don't make the support labels wait for the player counts.
+                await PublishAsync();
+
                 Dictionary<string, ServiceListing> snapshot = SnapshotListings();
-                bool valid = snapshot.Count > 0;
 
                 bool needed = await Dispatcher.UIThread.InvokeAsync(() =>
                 {
@@ -202,24 +254,8 @@ namespace Ryujinx.Ava.Common
                 {
                     _nextCounts = now.AddSeconds(30);
                     await OpenPakOnlineCounts.RefreshAsync();
+                    await PublishAsync();
                 }
-
-                Dictionary<string, int> counts = OpenPakOnlineCounts.Snapshot();
-                bool countsFresh = OpenPakOnlineCounts.LastUpdated != default &&
-                    DateTimeOffset.UtcNow - OpenPakOnlineCounts.LastUpdated <= TimeSpan.FromSeconds(60);
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    foreach (ApplicationData app in _library.Applications.Items)
-                    {
-                        if (app.IsOpenPakCompatible)
-                            continue;
-
-                        snapshot.TryGetValue(app.IdBaseString, out ServiceListing listing);
-                        int? count = countsFresh && counts.TryGetValue(app.IdBaseString, out int n) ? n : null;
-                        app.ApplyServiceAvailability(listing, count, valid);
-                        app.ApplyServiceRequirements(valid);
-                    }
-                });
             }
             catch
             {
