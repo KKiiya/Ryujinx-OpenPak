@@ -37,6 +37,7 @@ namespace Ryujinx.Ava.Systems
             SevenZip,
             TarGz,
             TarXz,
+            AppImage,
         }
 
         private static ArchiveKind _archiveKind;
@@ -103,6 +104,11 @@ namespace Ryujinx.Ava.Systems
             if (url.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
             {
                 return ArchiveKind.SevenZip;
+            }
+
+            if (url.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
+            {
+                return ArchiveKind.AppImage;
             }
 
             return url.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? ArchiveKind.Zip : ArchiveKind.Unknown;
@@ -708,7 +714,8 @@ namespace Ryujinx.Ava.Systems
 
                 bool nameMatches = name.Contains(platform, StringComparison.OrdinalIgnoreCase) &&
                     arches.Any(arch => name.Contains(arch, StringComparison.OrdinalIgnoreCase)) &&
-                    kind != ArchiveKind.Unknown;
+                    kind != ArchiveKind.Unknown &&
+                    (kind == ArchiveKind.AppImage) == (_appImagePath is not null);
 
                 if (nameMatches)
                 {
