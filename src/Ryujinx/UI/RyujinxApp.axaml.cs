@@ -47,8 +47,9 @@ namespace Ryujinx.Ava
             return clipboard != null;
         }
 
-        public static void SetTaskbarProgress(FATaskBarProgressBarState state) => MainWindow.PlatformFeatures.SetTaskBarProgressBarState(state);
-        public static void SetTaskbarProgressValue(ulong current, ulong total) => MainWindow.PlatformFeatures.SetTaskBarProgressBarValue(current, total);
+        // PlatformFeatures only exists on Windows; it is null on Linux and macOS.
+        public static void SetTaskbarProgress(FATaskBarProgressBarState state) => MainWindow.PlatformFeatures?.SetTaskBarProgressBarState(state);
+        public static void SetTaskbarProgressValue(ulong current, ulong total) => MainWindow.PlatformFeatures?.SetTaskBarProgressBarValue(current, total);
         public static void SetTaskbarProgressValue(long current, long total) => SetTaskbarProgressValue(Convert.ToUInt64(current), Convert.ToUInt64(total));
 
         public override void Initialize()
